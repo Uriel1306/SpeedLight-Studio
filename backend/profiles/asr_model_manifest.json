@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "name": "ivrit-ai/whisper-large-v3-turbo-ct2",
+  "revision": "72ad623a37947395efcc3933132353790e5a12f5",
+  "base_url": "https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ct2/resolve/72ad623a37947395efcc3933132353790e5a12f5/",
+  "files": [
+    {
+      "path": "config.json",
+      "size": 1405,
+      "sha256": "c805eff43fc2a1d00d5cfa315e4b2230895f34994257c185959808a116e7c4f0"
+    },
+    {
+      "path": "model.bin",
+      "size": 1617884968,
+      "sha256": "db2a2265aa012c16c7db9edda3d699c99f984efdd3f2e22a72a8ce7e9720f3a2"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 357,
+      "sha256": "654cf18d3e163b948ceaf9766da56ce0b52de265d58673cf61c9376f126bd499"
+    },
+    {
+      "path": "tokenizer.json",
+      "size": 2710337,
+      "sha256": "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd"
+    },
+    {
+      "path": "vocabulary.json",
+      "size": 1068114,
+      "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"
+    }
+  ]
+}
