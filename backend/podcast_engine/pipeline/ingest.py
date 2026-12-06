@@ -203,6 +203,9 @@ def run_ingest(ctx: jobs.JobContext) -> dict[str, str]:
         notes.append("W_VFR_CONFORMED")
     v_start, a_start = stream_start_times(video_path) if src_is_video(ctx) else (0.0, 0.0)
     info.audio_offset_sec = round(a_start - v_start, 6)
+    if not src_is_video(ctx):
+        info.audio_offset_sec, info.audio_sync_confidence = _sync_external(ctx, video_path, audio_path_of(ctx), info, notes)
+        info.audio_sync_method = "xcorr"
     src, n = audio_source(ctx, info if src_is_video(ctx) else probe(audio_path_of(ctx), check_cfr=False))
     a48, a16 = cache / "audio_48k.wav", cache / "audio_16k.wav"
     channels = 2 if _channels(ctx, src, n, info) >= 2 else 1
@@ -232,6 +235,27 @@ def run_ingest(ctx: jobs.JobContext) -> dict[str, str]:
     arts["media_info"] = ctx.rel(mi)
     ctx.state.stages[stage].warnings = notes
     return arts
+
+
+def _sync_external(ctx: jobs.JobContext, video: Path, recorder: Path, info: MediaInfo, notes: list[str]) -> tuple[float, float]:
+    """A separately started recorder: find where the camera's own sound sits in it (cross-correlation)."""
+    from . import audio_sync
+
+    cache = ctx.cache_dir
+    cam, rec = cache / "sync_cam_8k.wav", cache / "sync_rec_8k.wav"
+    sec = str(audio_sync.MAX_SEC)
+    run_ffmpeg(["-i", str(video), "-map", f"0:a:{min(ctx.state.inputs.audio_stream, max(len(info.audio) - 1, 0))}", "-t", sec,
+                "-ac", "1", "-ar", str(audio_sync.SYNC_SR), "-c:a", "pcm_s16le", str(cam)], cancel=ctx.cancel, stage="ingest")
+    run_ffmpeg(["-i", str(recorder), "-map", "0:a:0", "-t", sec, "-ac", "1", "-ar", str(audio_sync.SYNC_SR), "-c:a", "pcm_s16le", str(rec)],
+               cancel=ctx.cancel, stage="ingest")
+    offset, conf = audio_sync.estimate_from_files(cam, rec)
+    cam.unlink(missing_ok=True)
+    rec.unlink(missing_ok=True)
+    if conf < audio_sync.MIN_CONFIDENCE:
+        notes.append("W_AUDIO_SYNC_LOW")
+        ctx.warn("W_AUDIO_SYNC_LOW", confidence=round(conf, 1))
+        return 0.0, conf
+    return offset, conf
 
 
 def _audio_offset_filter(offset: float) -> list[str]:

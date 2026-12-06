@@ -37,4 +37,6 @@ class MediaInfo(Model):
     audio: list[AudioStream] = Field(default_factory=list)
     source_was_vfr: bool = False
     conformed_path: str | None = None        # project-relative CFR video produced by ingest (§5.2); None = use `path`
+    audio_sync_method: str = "embedded"      # "xcorr" when an external recorder was aligned to the camera
+    audio_sync_confidence: float | None = None
     audio_offset_sec: float = 0.0            # audio start minus video start in the original container

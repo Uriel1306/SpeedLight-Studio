@@ -166,3 +166,32 @@ def test_a_new_preview_cancels_the_previous_one_and_clean_blocks_previews(tmp_pa
     e._cleaning.add("x")
     e.handle(m.PreviewRequest(id="c", project_dir=str(pdir), src_in=2, src_out=7))
     assert out[-1]["type"] == "error" and out[-1]["code"] == "E_BUSY"
+
+
+def _speechlike(seconds: float, sr: int, seed: int = 1):
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(seconds * sr)) / sr
+    return (rng.standard_normal(len(t)) * (0.2 + 0.8 * (np.sin(2 * np.pi * 0.7 * t) > 0))).astype("float64")
+
+
+@pytest.mark.parametrize("rec_start", [0.0, 8.766, 12.5, 17.0])
+def test_external_audio_is_aligned_by_cross_correlation(rec_start):
+    """The camera heard x[10 s..40 s]; the recorder file starts at x[rec_start]. Expected: trim (negative) when the recorder
+    started earlier than the camera, delay (positive) when it started later."""
+    from podcast_engine.pipeline import audio_sync as asy
+
+    sr = asy.SYNC_SR
+    x = _speechlike(80, sr)
+    cam = x[10 * sr: 40 * sr]
+    rec = x[int(rec_start * sr): int(rec_start * sr) + 45 * sr]
+    off, conf = asy.estimate_offset(cam, rec, sr)
+    assert abs(off - (rec_start - 10.0)) < 2 / sr and conf > asy.MIN_CONFIDENCE
+
+
+def test_unrelated_audio_has_low_confidence():
+    from podcast_engine.pipeline import audio_sync as asy
+
+    sr = asy.SYNC_SR
+    assert asy.estimate_offset(_speechlike(20, sr, 1), _speechlike(30, sr, 2), sr)[1] < asy.MIN_CONFIDENCE
