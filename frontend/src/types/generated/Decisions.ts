@@ -1,0 +1,126 @@
+/* GENERATED from backend/schemas by scripts/gen-types.mjs. DO NOT EDIT. */
+
+export type AudioPatches = {
+  [k: string]: unknown;
+}[];
+export type Chapters = {
+  [k: string]: unknown;
+}[];
+export type DriftSec = number;
+export type Samples = number;
+export type AfterKeep = string | null;
+export type Asset = string;
+export type Line = number | null;
+export type Mode = "insert_external" | "source_segment";
+export type Position = string;
+export type SlotReport = string[] | null;
+export type Inserts = InsertDecision[];
+export type Confidence = "green" | "yellow" | "red";
+export type Id = string;
+export type Lines = number[];
+export type Source = string;
+export type Provenance = Provenance1[];
+export type Tags = string[];
+export type WEnd = number;
+export type WStart = number;
+export type Keeps = Keep[];
+export type AtWord = number | null;
+export type Category = "CAM" | "NOTE" | "SPONSOR" | "BEAT";
+export type Line1 = number | null;
+export type Note = string;
+export type Markers = MarkerDecision[];
+export type Mode1 = "auto" | "rough_cut";
+export type RejectedShorts = {
+  [k: string]: unknown;
+}[];
+export type SchemaVersion = number;
+export type Semantics = string;
+export type Shorts = {
+  [k: string]: unknown;
+}[];
+export type Alternatives = {
+  [k: string]: unknown;
+}[];
+export type Anchor = string;
+export type Confidence1 = "green" | "yellow" | "red";
+export type Dt = number | null;
+export type Margin = number;
+export type Notes = string[];
+export type Quote = string;
+export type Score = number;
+export type Time = number | null;
+export type Word = number | null;
+export type Snaps = SnapRecord[];
+export type Lines1 = number[];
+export type WEnd1 = number;
+export type WStart1 = number;
+export type SponsorBlocks = SponsorBlock[];
+export type UnresolvedLines = number[];
+
+export interface Decisions {
+  audio_patches: AudioPatches;
+  chapters: Chapters;
+  cut_reasons: CutReasons;
+  drift: Drift;
+  inserts: Inserts;
+  keeps: Keeps;
+  markers: Markers;
+  mode: Mode1;
+  rejected_shorts: RejectedShorts;
+  schema_version: SchemaVersion;
+  semantics: Semantics;
+  shorts: Shorts;
+  snaps: Snaps;
+  sponsor_blocks: SponsorBlocks;
+  unresolved_lines: UnresolvedLines;
+}
+export interface CutReasons {
+  [k: string]: number;
+}
+export interface Drift {
+  drift_sec: DriftSec;
+  samples: Samples;
+}
+export interface InsertDecision {
+  after_keep: AfterKeep;
+  asset: Asset;
+  line: Line;
+  mode: Mode;
+  position: Position;
+  slot_report: SlotReport;
+}
+export interface Keep {
+  confidence: Confidence;
+  id: Id;
+  provenance: Provenance;
+  tags: Tags;
+  w_end: WEnd;
+  w_start: WStart;
+}
+export interface Provenance1 {
+  lines: Lines;
+  source: Source;
+}
+export interface MarkerDecision {
+  at_word: AtWord;
+  category: Category;
+  line: Line1;
+  note: Note;
+}
+export interface SnapRecord {
+  alternatives: Alternatives;
+  anchor: Anchor;
+  confidence: Confidence1;
+  dt: Dt;
+  margin: Margin;
+  notes: Notes;
+  quote: Quote;
+  score: Score;
+  time: Time;
+  word: Word;
+}
+export interface SponsorBlock {
+  lines: Lines1;
+  w_end: WEnd1;
+  w_start: WStart1;
+}

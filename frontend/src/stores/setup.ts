@@ -1,0 +1,81 @@
+// Per-project Setup choices + "inherit from the most recent project" (KISS-5). Pure helpers over a Storage-like object.
+import type { RunSettings } from "../types/protocol";
+
+export type Mode = "rough_cut" | "auto";
+export interface SetupChoices {
+  mode: Mode;
+  allowCloud: boolean;
+  shorts: { min_count: number; max_count: number; min_duration_sec: number; max_duration_sec: number };
+  shortsOn: boolean;
+  provider: "gemini" | "anthropic";
+  model: string | null;
+  pauseForReview: boolean;
+}
+
+export const DEFAULT_CHOICES: SetupChoices = {
+  mode: "rough_cut", allowCloud: true, shorts: { min_count: 3, max_count: 8, min_duration_sec: 30, max_duration_sec: 60 }, shortsOn: true,
+  provider: "gemini", model: null, pauseForReview: false,
+};
+
+export interface StorageLike {
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+}
+
+const LAST = "ps.setup.last";
+const key = (dir: string) => `ps.setup.${dir}`;
+
+export function saveChoices(store: StorageLike, dir: string, name: string, c: SetupChoices, now = Date.now()): void {
+  try {
+    store.setItem(key(dir), JSON.stringify(c));
+    store.setItem(LAST, JSON.stringify({ dir, name, at: now }));
+  } catch {
+    /* storage full or disabled: the choices still apply to this session, starting a job must not fail because of it */
+  }
+}
+
+export interface Loaded {
+  choices: SetupChoices;
+  inheritedFrom: string | null;
+}
+
+/** Own saved choices win; otherwise the most recent OTHER project's choices; otherwise the defaults. */
+export function loadChoices(store: StorageLike, dir: string): Loaded {
+  const parse = (raw: string | null): SetupChoices | null => {
+    if (!raw) return null;
+    try {
+      const v = JSON.parse(raw) as Partial<SetupChoices>;
+      if (!v || typeof v !== "object") return null;
+      const merged = { ...DEFAULT_CHOICES, ...v, shorts: { ...DEFAULT_CHOICES.shorts, ...(v.shorts ?? {}) } };
+      if (merged.provider !== "gemini" && merged.provider !== "anthropic") merged.provider = DEFAULT_CHOICES.provider;
+      if (merged.mode !== "auto" && merged.mode !== "rough_cut") merged.mode = DEFAULT_CHOICES.mode;
+      if (typeof merged.model !== "string") merged.model = null;
+      return merged;
+    } catch {
+      return null;
+    }
+  };
+  const own = parse(store.getItem(key(dir)));
+  if (own) return { choices: own, inheritedFrom: null };
+  try {
+    const last = JSON.parse(store.getItem(LAST) ?? "null") as { dir: string; name: string } | null;
+    if (last && last.dir !== dir) {
+      const inherited = parse(store.getItem(key(last.dir)));
+      if (inherited) return { choices: inherited, inheritedFrom: last.name };
+    }
+  } catch {
+    /* corrupt pointer: defaults */
+  }
+  return { choices: DEFAULT_CHOICES, inheritedFrom: null };
+}
+
+/** The `settings` object of `start_job`. The privacy switch itself lives in project.json, so it is NOT sent here. */
+export function toRunSettings(c: SetupChoices): RunSettings {
+  const s: RunSettings = {};
+  if (c.mode === "auto") {
+    s.shorts = c.shortsOn ? c.shorts : { ...c.shorts, min_count: 0, max_count: 0 };
+    if (c.model) s.llm = { provider: c.provider, model: c.model };
+  }
+  s.outputs = ["master", "srt_full", "transcript_txt", "xmeml", "fcpxml", "otio", "edl_markers", "report", ...(c.mode === "auto" && c.shortsOn ? ["shorts"] : [])];
+  return s;
+}

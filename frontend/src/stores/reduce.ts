@@ -1,0 +1,204 @@
+// Pure event reducers: engine events in, UI state out. No React, no I/O (unit-tested in reduce.test.ts).
+import { STAGES, type EpisodeMetrics, type Event, type EventOf, type ProjectSummary, type StageName } from "../types/protocol";
+
+export type StageStatus = "pending" | "running" | "done" | "cached" | "failed";
+export interface StageView {
+  status: StageStatus;
+  percent: number;
+  chunk: number | null;
+  chunks: number | null;
+  etaSec: number | null;
+}
+export type JobStatus = "idle" | "starting" | "running" | "awaiting_review" | "done" | "failed" | "cancelled";
+
+export interface JobView {
+  id: string | null;
+  status: JobStatus;
+  stages: Record<StageName, StageView>;
+  memoryTier: string | null;
+  freeRamGb: number | null;
+  rssMb: number | null;
+  warnings: { code: string; args: Record<string, unknown> }[];
+  autoFixes: string[];
+  error: { code: string; he_message: string; stage: string | null; retryable: boolean; details: Record<string, unknown> } | null;
+  outputs: { kind: string; path: string }[];
+  durationSec: number | null;
+  review: { keeps: number } | null;
+  driftSec: number | null;
+}
+
+export type EngineHealth = "starting" | "ready" | "down";
+export interface AppData {
+  engine: { health: EngineHealth; reason: string | null; logPath: string | null; version: string | null };
+  hardware: EventOf<"hardware"> | null;
+  workspace: { path: string | null; id: string | null; marker: boolean };
+  projects: ProjectSummary[];
+  job: JobView;
+  metrics: Record<string, EpisodeMetrics | null>;
+  models: Record<string, EventOf<"models">["items"]>;
+  modelsLoading: Record<string, boolean>;
+  modelTest: Record<string, EventOf<"model_test"> | "pending" | null>;
+  keys: { gemini: boolean; anthropic: boolean };
+  lastCleaned: { dir: string; freed: number } | null;
+  modelDownload: { done: number; total: number; file: string; finished: boolean } | null;
+  startReqId: string | null;                 // the start_job command id: an error answering it fails the job instead of hanging "starting"
+  viewer: { path: string; content: string } | null;
+  persona: EventOf<"persona"> | null;
+  assets: EventOf<"assets_map"> | null;
+  lastError: { code: string; he_message: string; re: string | null } | null;
+  review: EventOf<"review_data"> | null;
+  preview: { path: string; src_in: number; src_out: number } | null;
+  editor: { personaOk: boolean | null; personaErrors: { path?: string; message?: string }[]; saved: string | null };
+  rawEvents: number;
+}
+
+const blankStage = (): StageView => ({ status: "pending", percent: 0, chunk: null, chunks: null, etaSec: null });
+
+export function blankJob(): JobView {
+  return {
+    id: null, status: "idle", stages: Object.fromEntries(STAGES.map((s) => [s, blankStage()])) as Record<StageName, StageView>,
+    memoryTier: null, freeRamGb: null, rssMb: null, warnings: [], autoFixes: [], error: null, outputs: [], durationSec: null, review: null, driftSec: null,
+  };
+}
+
+export function initialData(): AppData {
+  return {
+    engine: { health: "starting", reason: null, logPath: null, version: null }, hardware: null,
+    workspace: { path: null, id: null, marker: false }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
+    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, assets: null,
+    lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0,
+  };
+}
+
+/** Warnings that are the engine silently repairing something: shown in the X-Ray drawer, not as alarms. */
+export const AUTO_FIX_CODES = new Set(["W_VFR_DETECTED", "W_VFR_CONFORMED", "W_TIER_CHANGED", "W_REVIEW_AUTO_APPROVED", "W_NO_ROOM_TONE"]);
+
+const isStage = (s: string): s is StageName => (STAGES as readonly string[]).includes(s);
+
+function upsertProject(list: ProjectSummary[], p: ProjectSummary): ProjectSummary[] {
+  const i = list.findIndex((x) => x.dir === p.dir);
+  if (i < 0) return [...list, p];
+  const next = list.slice();
+  next[i] = p;
+  return next;
+}
+
+const JOB_SCOPED = new Set<string>(["stage", "progress", "warning", "log", "job_done", "job_cancelled", "artifact"]);
+
+export function reduce(s: AppData, e: Event): AppData {
+  const d = { ...s, rawEvents: s.rawEvents + 1 };
+  if (JOB_SCOPED.has(e.type) && "job" in e && e.job && d.job.id && e.job !== d.job.id) return d;      // a late event of an earlier job
+  switch (e.type) {
+    case "hello":
+      return { ...d, engine: { ...d.engine, health: "ready", reason: null, version: e.engine_version } };
+    case "hardware":
+      return { ...d, hardware: e, job: { ...d.job, freeRamGb: e.ram_free_gb } };
+    case "workspace_info":
+      return { ...d, workspace: { path: e.path, id: e.workspace_id, marker: e.marker_present } };
+    case "projects":
+      return { ...d, projects: e.items };
+    case "project_created":
+    case "project_meta":
+    case "inputs_selected":
+    case "pong":
+    case "ack":
+    case "heartbeat":
+      return e.type === "heartbeat" ? { ...d, job: { ...d.job, rssMb: e.rss_mb }, rawEvents: s.rawEvents } : d;
+    case "project_scan":
+      return { ...d, projects: upsertProject(d.projects, e.summary) };
+    case "cache_cleaned":
+      return { ...d, projects: upsertProject(d.projects, e.summary), lastCleaned: { dir: e.summary.dir, freed: e.freed_bytes } };
+    case "episode_metrics":
+      return { ...d, metrics: { ...d.metrics, [e.project_dir]: e.metrics as EpisodeMetrics | null } };
+    case "models":
+      return { ...d, models: { ...d.models, [e.provider]: e.items }, modelsLoading: { ...d.modelsLoading, [e.provider]: false } };
+    case "model_test":
+      return { ...d, modelTest: { ...d.modelTest, [e.provider]: e } };
+    case "text":
+      return { ...d, viewer: { path: e.path, content: e.content } };
+    case "persona":
+      return { ...d, persona: e, editor: { ...d.editor, personaOk: e.errors.length === 0, personaErrors: e.errors as never } };
+    case "persona_validation":
+      return { ...d, editor: { ...d.editor, personaOk: e.ok, personaErrors: e.errors as never } };
+    case "persona_saved":
+    case "assets_map_saved":
+      return { ...d, editor: { ...d.editor, saved: e.path } };
+    case "model_download":
+      return { ...d, modelDownload: { done: e.done_bytes, total: e.total_bytes, file: e.file, finished: e.finished } };
+    case "review_data":
+      return { ...d, review: e };
+    case "preview_ready":
+      return { ...d, preview: { path: e.path, src_in: e.src_in, src_out: e.src_out } };
+    case "assets_map":
+      return { ...d, assets: e };
+    case "job_accepted": {
+      const job = blankJob();
+      return { ...d, job: { ...job, id: e.job, status: "running", memoryTier: e.memory_tier, freeRamGb: d.job.freeRamGb,
+                              warnings: e.warnings.map((w) => ({ code: w.code as string, args: (w.args ?? {}) as Record<string, unknown> })) } };
+    }
+    case "stage": {
+      if (!isStage(e.stage)) return d;
+      const cur = d.job.stages[e.stage];
+      const status: StageStatus = e.status === "started" ? "running" : e.status === "done" ? "done" : e.status === "skipped_cached" ? "cached" : "failed";
+      const percent = status === "done" || status === "cached" ? 100 : status === "running" ? 0 : cur.percent;
+      return { ...d, job: { ...d.job, status: d.job.status === "idle" ? "running" : d.job.status, stages: { ...d.job.stages, [e.stage]: { ...cur, status, percent } } } };
+    }
+    case "progress": {
+      if (!isStage(e.stage)) return d;
+      const cur = d.job.stages[e.stage];
+      const args = e.detail_args as Record<string, unknown>;
+      const num = (k: string) => (typeof args[k] === "number" ? (args[k] as number) : null);
+      return {
+        ...d,
+        job: {
+          ...d.job, rssMb: e.rss_mb ?? d.job.rssMb,
+          stages: { ...d.job.stages, [e.stage]: { ...cur, status: cur.status === "pending" ? "running" : cur.status, percent: e.percent, etaSec: e.eta_sec,
+                                                   chunk: num("chunk") ?? cur.chunk, chunks: num("chunks") ?? cur.chunks } },
+        },
+      };
+    }
+    case "warning":
+    case "log": {
+      const code = e.code;
+      const args = (e.args ?? {}) as Record<string, unknown>;
+      const fix = AUTO_FIX_CODES.has(code);
+      const job = { ...d.job };
+      if (fix) job.autoFixes = [...job.autoFixes, code];
+      if (e.type === "warning" && !fix) job.warnings = [...job.warnings, { code, args }];
+      if (code === "I_REPORT_DRIFT" && typeof args["drift_sec"] === "number") job.driftSec = args["drift_sec"] as number;
+      if (code === "W_TIER_CHANGED" && typeof args["tier"] === "string") job.memoryTier = args["tier"] as string;
+      return { ...d, job };
+    }
+    case "artifact":
+      return d;
+    case "job_done":
+      return { ...d, job: { ...d.job, status: "done", outputs: e.outputs as { kind: string; path: string }[], durationSec: e.duration_sec } };
+    case "job_cancelled":
+      return { ...d, job: { ...d.job, status: "cancelled" } };
+    case "error": {
+      if (e.job && d.job.id && e.job !== d.job.id) return d;                    // a late error of an earlier job
+      const err = { code: e.code, he_message: e.he_message, stage: e.stage ?? null, retryable: e.retryable, details: e.details as Record<string, unknown> };
+      // A job-scoped error ends the job; a command error (no job) is only a toast.
+      if (e.job) {
+        const stages = { ...d.job.stages };
+        if (e.stage && isStage(e.stage)) stages[e.stage] = { ...stages[e.stage], status: "failed" };
+        return { ...d, job: { ...d.job, status: "failed", error: err, stages }, lastError: { code: e.code, he_message: e.he_message, re: e.re } };
+      }
+      const modelsLoading = { ...d.modelsLoading };
+      for (const k of Object.keys(modelsLoading)) modelsLoading[k] = false;
+      const modelTest = Object.fromEntries(Object.entries(d.modelTest).map(([k, v]) => [k, v === "pending" ? null : v]));
+      const job = d.job.status === "starting" && e.re && e.re === d.startReqId ? { ...d.job, status: "failed" as JobStatus, error: err } : d.job;
+      return { ...d, job, modelsLoading, modelTest, lastError: { code: e.code, he_message: e.he_message, re: e.re } };
+    }
+    default:
+      return d;
+  }
+}
+
+export function engineDown(s: AppData, reason: string, logPath: string | null): AppData {
+  const job = s.job.status === "running" || s.job.status === "starting" ? { ...s.job, status: "failed" as JobStatus,
+    error: { code: "E_ENGINE_DOWN", he_message: "המנוע נעצר באמצע העיבוד. אפשר להמשיך מהנקודה שבה נעצר.", stage: null, retryable: true, details: { reason } } } : s.job;
+  const modelsLoading = Object.fromEntries(Object.keys(s.modelsLoading).map((k) => [k, false]));
+  const modelTest = Object.fromEntries(Object.entries(s.modelTest).map(([k, v]) => [k, v === "pending" ? null : v]));
+  return { ...s, engine: { ...s.engine, health: "down", reason, logPath }, job, modelsLoading, modelTest, modelDownload: null };
+}

@@ -1,0 +1,212 @@
+{
+ "errors": {
+  "E_API_AUTH": {
+   "he": "מפתח ה-API נדחה על ידי הספק",
+   "retryable": false
+  },
+  "E_API_KEY_MISSING": {
+   "he": "חסר מפתח API לספק הבינה המלאכותית שנבחר",
+   "retryable": false
+  },
+  "E_API_MODEL_UNAVAILABLE": {
+   "he": "המודל שנבחר אינו קיים או שאין למפתח גישה אליו",
+   "retryable": false
+  },
+  "E_API_NETWORK": {
+   "he": "אין חיבור לרשת",
+   "retryable": true
+  },
+  "E_API_OVERLOADED": {
+   "he": "השירות עמוס כרגע",
+   "retryable": true
+  },
+  "E_API_RATE_LIMIT": {
+   "he": "חרגתם ממכסת הבקשות. נסו שוב בעוד רגע",
+   "retryable": true
+  },
+  "E_API_REFUSAL": {
+   "he": "הספק סירב לעבד את התוכן",
+   "retryable": false
+  },
+  "E_API_SDK_MISSING": {
+   "he": "רכיב ה-SDK של ספק הבינה המלאכותית חסר בהתקנה. התקינו מחדש את התוכנה",
+   "retryable": false
+  },
+  "E_ASR_CRASH": {
+   "he": "מנוע התמלול קרס. ניתן להמשיך מהקטע האחרון שהושלם",
+   "retryable": true
+  },
+  "E_ASR_INIT": {
+   "he": "אתחול התמלול נכשל: סוג החישוב הנדרש לא נתמך במחשב זה",
+   "retryable": false
+  },
+  "E_ASSETS_INVALID": {
+   "he": "מפת הנכסים אינה תקינה",
+   "retryable": false
+  },
+  "E_ASSET_MISSING": {
+   "he": "קובץ נכס חסר (פתיח/ביט)",
+   "retryable": false
+  },
+  "E_BUSY": {
+   "he": "עיבוד אחר כבר רץ",
+   "retryable": true
+  },
+  "E_CANCELLED": {
+   "he": "העיבוד בוטל",
+   "retryable": false
+  },
+  "E_CHUNK_PLAN": {
+   "he": "תכנון קטעי התמלול נכשל",
+   "retryable": false
+  },
+  "E_DISK_SPACE": {
+   "he": "אין מספיק מקום פנוי בדיסק",
+   "retryable": false
+  },
+  "E_FFPROBE": {
+   "he": "קריאת פרטי המדיה נכשלה",
+   "retryable": false
+  },
+  "E_FS_UNSUPPORTED": {
+   "he": "מערכת הקבצים (FAT32) אינה תומכת בקבצים גדולים מ-4GB. בחרו כונן NTFS או exFAT",
+   "retryable": false
+  },
+  "E_INIT_REQUIRED": {
+   "he": "המנוע טרם אותחל",
+   "retryable": false
+  },
+  "E_INPUT_NOT_SETTLED": {
+   "he": "הקובץ עדיין מועתק או נעול. המתינו לסיום ההעתקה",
+   "retryable": true
+  },
+  "E_INTERNAL": {
+   "he": "שגיאה פנימית במנוע",
+   "retryable": false
+  },
+  "E_INVALID_ARGUMENT": {
+   "he": "ערך לא תקין בהגדרות",
+   "retryable": false
+  },
+  "E_LLM_INVALID_OUTPUT": {
+   "he": "תשובת הבינה המלאכותית אינה תקינה",
+   "retryable": true
+  },
+  "E_LOCAL_ONLY": {
+   "he": "הפרויקט במצב מקומי בלבד (NDA): לא נשלח מידע לשירותי ענן",
+   "retryable": false
+  },
+  "E_LOW_RAM": {
+   "he": "אין מספיק זיכרון פנוי",
+   "retryable": true
+  },
+  "E_MODEL_DOWNLOAD": {
+   "he": "הורדת המודל נכשלה",
+   "retryable": true
+  },
+  "E_MODEL_MISSING": {
+   "he": "מודל התמלול לא נמצא. הורידו אותו במסך ההגדרות",
+   "retryable": false
+  },
+  "E_NOT_IMPLEMENTED": {
+   "he": "הפעולה טרם מומשה",
+   "retryable": false
+  },
+  "E_OUTPUT_LOCKED": {
+   "he": "קובץ התוצר נעול על ידי תוכנה אחרת",
+   "retryable": true
+  },
+  "E_PATH_POLICY": {
+   "he": "הנתיב אינו מותר",
+   "retryable": false
+  },
+  "E_PERSONA_INVALID": {
+   "he": "קובץ הפרסונה אינו תקין",
+   "retryable": false
+  },
+  "E_PROJECT_LOCKED": {
+   "he": "הפרויקט פתוח בתהליך אחר",
+   "retryable": true
+  },
+  "E_PROTOCOL": {
+   "he": "הודעה לא תקינה בין הממשק למנוע",
+   "retryable": false
+  },
+  "E_RENDER_FAILED": {
+   "he": "יצירת הסרטון נכשלה",
+   "retryable": true
+  },
+  "E_REPORT_EMPTY": {
+   "he": "דוח העריכה ריק",
+   "retryable": false
+  },
+  "E_REPORT_MISSING": {
+   "he": "לא נבחר דוח עריכה למצב רף קאט",
+   "retryable": false
+  },
+  "E_REPORT_PARSE": {
+   "he": "לא ניתן לקרוא את דוח העריכה",
+   "retryable": false
+  },
+  "E_SMARTCUT_FALLBACK": {
+   "he": "חיתוך חכם לא זמין, נעשה קידוד מלא",
+   "retryable": true
+  },
+  "E_SOURCE_CHANGED": {
+   "he": "קובץ המקור השתנה מאז העיבוד האחרון",
+   "retryable": false
+  },
+  "E_SOURCE_NOT_FOUND": {
+   "he": "קובץ המקור לא נמצא",
+   "retryable": false
+  },
+  "E_STATE_CORRUPT": {
+   "he": "קובץ מצב הפרויקט פגום",
+   "retryable": false
+  },
+  "E_STORAGE_UNAVAILABLE": {
+   "he": "הכונן אינו זמין (נותק באמצע העבודה?). חברו אותו שוב והמשיכו",
+   "retryable": true
+  },
+  "E_TIMELINE_EMPTY": {
+   "he": "לא נותרו קטעים לשמירה לפי הדוח",
+   "retryable": false
+  },
+  "E_UNSUPPORTED_MEDIA": {
+   "he": "סוג הקובץ אינו נתמך",
+   "retryable": false
+  },
+  "E_WORKSPACE_MARKER_MISMATCH": {
+   "he": "התיקייה שנבחרה שייכת לסביבת עבודה אחרת",
+   "retryable": false
+  },
+  "E_WORKSPACE_NOT_FOUND": {
+   "he": "תיקיית סביבת העבודה לא נמצאה. ייתכן שהכונן החליף אות",
+   "retryable": true
+  },
+  "E_WORKSPACE_NOT_WRITABLE": {
+   "he": "אין הרשאת כתיבה לתיקיית סביבת העבודה",
+   "retryable": false
+  }
+ },
+ "warnings": {
+  "W_ANCHORS_NEED_REVIEW": "חלק מעוגני הדוח אינם ודאיים ודורשים בדיקה",
+  "W_ASSET_MISSING": "קובץ נכס חסר: הוא לא ייכנס לסרטון",
+  "W_AUTO_LOCAL_ONLY": "מצב מקומי בלבד: בוצע ניקוי דטרמיניסטי בלבד, ללא הצעות בינה מלאכותית וללא קליפים",
+  "W_CACHE_REDIRECTED": "קבצי העבודה הזמניים הועברו לכונן אחר כי אין מספיק מקום בכונן הפרויקט",
+  "W_CHUNK_NO_SILENCE": "לא נמצאה שקיקה בין קטעי התמלול; נוספה חפיפה קצרה",
+  "W_JOIN_REENCODED": "חיבור ללא קידוד מחדש לא היה אפשרי: הווידאו קודד מחדש",
+  "W_LLM_FREE_TIER": "בגרסה החינמית של Gemini גוגל עשויה להשתמש בתוכן לשיפור המוצרים שלה",
+  "W_LLM_REMOVAL_CAP": "המודל הציע להסיר יותר ממחצית הפרק, ולכן ההצעה התעלמה. נותרו רק ניקוי מילות מילוי ושתיקות",
+  "W_LLM_UNKNOWN_ID": "המודל החזיר מזהי משפט לא קיימים; הם התעלמו",
+  "W_LOW_RAM": "מעט זיכרון פנוי. סגרו דפדפנים ותוכנות כבדות כדי להאיץ את העיבוד",
+  "W_NO_ROOM_TONE": "לא נמצא קטע שקט מספיק לשימוש כרעש חדר",
+  "W_REVIEW_AUTO_APPROVED": "הסקירה אושרה אוטומטית (ממשק CLI)",
+  "W_REVIEW_OVERRIDES_STALE": "ההחלטות השתנו מאז הסקירה הקודמת, ולכן שינויי הסקירה הישנים לא הוחלו",
+  "W_SHORTS_UNDER_MIN": "נמצאו פחות קליפים מהמינימום שהוגדר בפרסונה",
+  "W_STAGE_NOT_IMPLEMENTED": "שלבים נוספים טרם מומשו בגרסה זו",
+  "W_TIER_CHANGED": "זיכרון פנוי השתנה: תוכנית העיבוד עודכנה",
+  "W_VFR_CONFORMED": "הווידאו הומר לקצב פריימים קבוע (CFR) לפני העריכה",
+  "W_VFR_DETECTED": "קצב הפריימים של הווידאו אינו קבוע (VFR)"
+ }
+}

@@ -1,0 +1,350 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { App } from "../App";
+import { nav, useApp } from "../stores/app";
+import { setupBridge, summary, type MockBridge } from "../test/mockBridge";
+
+let bridge: MockBridge;
+const flush = () => act(async () => { await Promise.resolve(); });
+const emit = async (e: Record<string, unknown>) => { await act(async () => { bridge.emit(e); }); };
+
+beforeEach(async () => { bridge = await setupBridge(); });
+
+async function mountWithProject(over: Record<string, unknown> = {}) {
+  render(<App />);
+  await flush();
+  await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+  await emit({ type: "projects", root: "C:/ws", items: [summary(over)] });
+}
+
+describe("Hub + KISS-1 cleanup", () => {
+  it("shows the storage footer and cleans the cache only after confirmation", async () => {
+    await mountWithProject();
+    const footer = screen.getByTestId("storage-footer");
+    expect(footer.textContent).toContain("14.2 GB");
+    expect(footer.textContent).toContain("נקה קובצי ביניים (5.8 GB)");
+    fireEvent.click(within(footer).getByRole("button", { name: /נקה קובצי ביניים/ }));
+    expect(bridge.commands("clean_project_cache")).toHaveLength(0);                     // nothing happens before the confirmation
+    expect(footer.textContent).toContain("התמלול והתוצרים נשארים");
+    fireEvent.click(within(footer).getByRole("button", { name: "כן, נקה" }));
+    await flush();
+    expect(bridge.commands("clean_project_cache")).toEqual([expect.objectContaining({ project_dir: "C:/ws/פרק 81" })]);
+    await emit({ type: "cache_cleaned", freed_bytes: 5_800_000_000, summary: summary({ cache_bytes: 0, total_bytes: 8_400_000_000 }) });
+    expect(screen.getByRole("status").textContent).toContain("5.8 GB");
+    expect(screen.getByTestId("storage-footer").textContent).toContain("8.4 GB");
+    expect(within(screen.getByTestId("storage-footer")).getByRole("button", { name: /נקה קובצי ביניים/ })).toBeDisabled();
+  });
+
+  it("does not offer cleanup while a job holds the project", async () => {
+    await mountWithProject({ locked_by: { pid: 4 }, stage: "running", stage_percent: 10 });
+    expect(within(screen.getByTestId("storage-footer")).getByRole("button", { name: /נקה קובצי ביניים/ })).toBeDisabled();
+  });
+
+  it("opens Shorts_Rationale.md in the read-only viewer", async () => {
+    await mountWithProject({ stage: "done", outputs: [{ kind: "shorts_rationale", name: "Shorts_Rationale.md", path: "output/Shorts_Rationale.md", size: 5, mtime: 1 }] });
+    fireEvent.click(screen.getByRole("button", { name: "נימוקי הקליפים" }));
+    await flush();
+    expect(bridge.commands("preview_text")).toEqual([expect.objectContaining({ path: "C:/ws/פרק 81/output/Shorts_Rationale.md" })]);
+    await emit({ type: "text", path: "C:/ws/פרק 81/output/Shorts_Rationale.md", content: "# נימוקי בחירת הקליפים\nהוק חזק" });
+    expect(screen.getByTestId("viewer-text").textContent).toContain("הוק חזק");
+    expect(screen.getByTestId("viewer-text")).toHaveAttribute("dir", "rtl");
+    expect(screen.queryByRole("textbox", { name: /viewer/ })).toBeNull();                 // read-only: no editable field
+  });
+});
+
+describe("Setup + KISS-5", () => {
+  it("inherits the previous project's choices and shows the readiness light", async () => {
+    localStorage.setItem("ps.setup.C:/ws/פרק 80", JSON.stringify({ mode: "auto", shorts: { min_count: 2, max_count: 4, min_duration_sec: 20, max_duration_sec: 45 } }));
+    localStorage.setItem("ps.setup.last", JSON.stringify({ dir: "C:/ws/פרק 80", name: "פרק 80", at: 1 }));
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    expect(screen.getByTestId("inherited").textContent).toContain("פרק 80");
+    expect(useApp.getState().choices.mode).toBe("auto");
+    expect(screen.getByTestId("readiness").textContent).toContain("🔴");                 // auto mode, no Gemini key
+    expect(screen.getByRole("button", { name: "התחלת עיבוד" })).toBeDisabled();
+  });
+
+  it("goes green and starts the job with the chosen settings; names a missing asset when red", async () => {
+    await mountWithProject({ missing_assets: ["פתיח"] });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    expect(screen.getByTestId("readiness").textContent).toBe("🔴 חסר קובץ 'פתיח' שהוזכר בדוח");
+    await emit({ type: "project_scan", summary: summary() });
+    expect(screen.getByTestId("readiness").textContent).toBe("🟢 הכול מוכן להרצה");
+    fireEvent.click(screen.getByRole("button", { name: "התחלת עיבוד" }));
+    await flush();
+    expect(bridge.commands("start_job")).toEqual([expect.objectContaining({ project_dir: "C:/ws/פרק 81", mode: "rough_cut" })]);
+    expect(screen.getByRole("heading", { name: /מעבד/ })).toBeInTheDocument();
+  });
+
+  it("the privacy switch is stored per project through the engine", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    fireEvent.click(screen.getByLabelText(/אופליין מלא: שום דבר לא נשלח/));
+    await flush();
+    expect(bridge.commands("update_project_meta")).toEqual([expect.objectContaining({ allow_cloud: false })]);
+  });
+});
+
+describe("Live Processing 'Quiet X-Ray' (KISS-3)", () => {
+  it("shows per-stage badges, the privacy badge and a collapsed drawer", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); nav.go("processing"); });
+    await emit({ type: "job_accepted", job: "j", stages: [], memory_tier: "standard", warnings: [] });
+    await emit({ type: "stage", job: "j", stage: "ingest", status: "skipped_cached" });
+    await emit({ type: "stage", job: "j", stage: "transcribe", status: "started" });
+    await emit({ type: "progress", job: "j", stage: "transcribe", percent: 33, eta_sec: 120, detail_code: "asr_chunk", detail_args: { chunk: 4, chunks: 12 }, rss_mb: 900 });
+    await emit({ type: "warning", job: "j", code: "W_VFR_CONFORMED", args: {}, severity: "low" });
+    await emit({ type: "log", job: "j", level: "info", code: "I_REPORT_DRIFT", args: { drift_sec: 3.2 } });
+    expect(within(screen.getByTestId("stage-ingest")).getByText("מהקאש")).toBeInTheDocument();
+    expect(within(screen.getByTestId("stage-transcribe")).getByText("רץ (4/12)")).toBeInTheDocument();
+    expect(within(screen.getByTestId("stage-export")).getByText("ממתין")).toBeInTheDocument();
+    expect(screen.getByTestId("privacy-badge").textContent).toContain("אופליין מלא");
+    expect(screen.queryByTestId("xray-drawer")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /מה קורה מאחורה/ }));
+    const d = screen.getByTestId("xray-drawer");
+    expect(d.textContent).toContain("standard");
+    expect(d.textContent).toContain("VFR→CFR");
+    expect(d.textContent).toContain("Δt = +3.2");
+    await emit({ type: "stage", job: "j", stage: "transcribe", status: "done" });
+    expect(within(screen.getByTestId("stage-transcribe")).getByText("הושלם")).toBeInTheDocument();
+  });
+
+  it("a crash mid-job shows the crash card and resumes", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); nav.go("processing"); });
+    await emit({ type: "job_accepted", job: "j", stages: [], memory_tier: "low", warnings: [] });
+    await act(async () => { bridge.status({ state: "crashed", exit_code: 1, log_path: "C:/logs/engine.log" }); });
+    expect(screen.getByTestId("crash-card").textContent).toContain("ההתקדמות נשמרה");
+    expect(screen.getByTestId("error-card").textContent).toContain("המנוע נעצר");
+  });
+});
+
+describe("Review: 4-metric strip + short rationale (KISS-2/4)", () => {
+  it("renders the strip and the one-line rationale under each short", async () => {
+    await mountWithProject({ stage: "done", outputs: [{ kind: "master", name: "Full_Podcast_Clean.mp4", path: "output/Full_Podcast_Clean.mp4", size: 1, mtime: 1 }] });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    await emit({ type: "episode_metrics", project_dir: "C:/ws/פרק 81", metrics: { schema_version: 1, raw_duration_sec: 6840, clean_duration_sec: 5170, saved_sec: 1670,
+      saved_percent: 24.4, cut_count: 42, cuts_by_reason: {}, inserts: 0, shorts_count: 6, chapters_count: 5, confidence: { green: 38, yellow: 2, red: 0 }, mode: "auto", run_sec: 144,
+      stages: { transcribe: { seconds: 0, cached: true } } } });
+    await emit({ type: "review_data", project_dir: "C:/ws/פרק 81", source_duration_sec: 6840, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+      keeps: [{ id: "K01", start_sec: 0, end_sec: 60, confidence: "yellow", tags: ["sponsor"] }, { id: "K02", start_sec: 70, end_sec: 90, confidence: "green", tags: [] }],
+      shorts: [{ id: "Short_01", title_he: "הוק", virality: 90, start_sec: 100, end_sec: 140, fit: "in_range", rationale_line: "פתיחה חזקה (ציון 90)" }] });
+    expect(screen.getByTestId("metric-time").textContent).toBe("01:54:00 ← 01:26:10 (-24%)");
+    expect(screen.getByTestId("metric-counts").textContent).toBe("42 חיתוכים • 6 שורטס");
+    expect(screen.getByTestId("metric-health").textContent).toBe("🟢 38 🟡 2 🔴 0");
+    expect(screen.getByTestId("metric-run").textContent).toBe("2.4 דק׳ (תמלול מהקאש)");
+    expect(screen.getByTestId("rationale-Short_01").textContent).toBe("פתיחה חזקה (ציון 90)");
+    fireEvent.click(screen.getByLabelText("לכלול K01"));
+    fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
+    await flush();
+    expect(bridge.commands("submit_review")).toEqual([expect.objectContaining({ review: expect.objectContaining({ drop_keeps: ["K01"], drop_shorts: [] }) })]);
+    expect(bridge.commands("start_job")).toHaveLength(0);                                   // nothing re-runs before the engine accepted the edits
+    await emit({ type: "ack", re: bridge.commands("submit_review")[0]!["id"] });
+    await flush();
+    expect(bridge.commands("start_job")).toEqual([expect.objectContaining({ from_stage: "review" })]);
+  });
+});
+
+describe("Live model discovery + real verification (UPGRADE-1)", () => {
+  it("lists models from the engine, refreshes on demand, and reports the real test result", async () => {
+    bridge.natives["api_key_status"] = () => ({ gemini: true, anthropic: false });
+    render(<App />);
+    await flush();
+    await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+    await act(async () => { nav.go("settings"); });
+    await flush();
+    expect(bridge.invoked.find((i) => i.cmd === "list_models")?.args).toMatchObject({ provider: "gemini", forceRefresh: false });
+    await emit({ type: "models", provider: "gemini", items: [
+      { id: "gemini-3.8-flash", display_name: "Gemini 3.8 Flash", input_token_limit: 1048576, output_token_limit: 65536 },
+      { id: "gemini-3.8-pro", display_name: "Gemini 3.8 Pro", input_token_limit: 2000000, output_token_limit: 65536 }] });
+    const dd = screen.getAllByLabelText("מודל")[0] as HTMLSelectElement;
+    expect([...dd.options].map((o) => o.value)).toEqual(["gemini-3.8-flash", "gemini-3.8-pro"]);
+    fireEvent.change(dd, { target: { value: "gemini-3.8-pro" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "רענן רשימה" })[0]!);
+    await flush();
+    expect(bridge.invoked.filter((i) => i.cmd === "list_models").pop()?.args).toMatchObject({ forceRefresh: true });
+    fireEvent.click(screen.getAllByRole("button", { name: "בדוק מודל נבחר" })[0]!);
+    await flush();
+    expect(bridge.invoked.find((i) => i.cmd === "test_model")?.args).toMatchObject({ provider: "gemini", modelId: "gemini-3.8-pro" });
+    expect(screen.getAllByTestId("model-test-status")[0]!.textContent).toBe("בודק…");
+    await emit({ type: "model_test", provider: "gemini", model_id: "gemini-3.8-pro", ok: true, latency_ms: 780, error_code: null, message_he: "המודל זמין ותקין (780ms)" });
+    expect(screen.getAllByTestId("model-test-status")[0]!.textContent).toBe("🟢 המודל זמין ותקין (780ms)");
+    await emit({ type: "model_test", provider: "gemini", model_id: "gemini-3.8-pro", ok: false, latency_ms: null, error_code: "E_API_RATE_LIMIT", message_he: "חרגתם ממכסת הבקשות. נסו שוב בעוד רגע" });
+    expect(screen.getAllByTestId("model-test-status")[0]!.textContent).toContain("🔴 חרגתם ממכסת הבקשות");
+  });
+
+  it("a custom model id wins over the list and the key is never echoed back", async () => {
+    bridge.natives["api_key_status"] = () => ({ gemini: true, anthropic: false });
+    render(<App />);
+    await flush();
+    await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+    await act(async () => { nav.go("settings"); });
+    fireEvent.change(screen.getAllByLabelText("מזהה מודל מותאם")[0]!, { target: { value: "gemini-4-experimental" } });
+    fireEvent.change(screen.getAllByLabelText("מפתח API")[0]!, { target: { value: "TYPED-SECRET" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "בדוק מודל נבחר" })[0]!);
+    await flush();
+    const call = bridge.invoked.find((i) => i.cmd === "test_model")!;
+    expect(call.args).toMatchObject({ modelId: "gemini-4-experimental", apiKey: "TYPED-SECRET" });
+    expect(document.body.textContent).not.toContain("TYPED-SECRET");                       // never rendered as text (only inside the password input)
+    expect(JSON.stringify(bridge.sent)).not.toContain("TYPED-SECRET");                    // and never travels through engine_send
+  });
+});
+
+describe("First-run model download", () => {
+  it("offers the download on E_MODEL_MISSING, shows progress and finishes", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); nav.go("processing"); });
+    await emit({ type: "job_accepted", job: "j", stages: [], memory_tier: "low", warnings: [] });
+    await emit({ type: "error", job: "j", code: "E_MODEL_MISSING", he_message: "מודל התמלול לא נמצא", stage: "transcribe", retryable: false, details: {} });
+    fireEvent.click(screen.getByRole("button", { name: "הורדת מודל התמלול" }));
+    await flush();
+    expect(bridge.commands("download_model")).toHaveLength(1);
+    await emit({ type: "model_download", done_bytes: 500, total_bytes: 1000, file: "model.bin", finished: false });
+    expect(screen.getByTestId("model-download").textContent).toContain("model.bin");
+    await emit({ type: "model_download", done_bytes: 1000, total_bytes: 1000, file: "", finished: true });
+    expect(screen.getByTestId("model-download").textContent).toContain("הורד ואומת");
+  });
+});
+
+describe("Critic regressions (privacy truth, error surfacing, stale replies)", () => {
+  it("the privacy switch always follows project.json, not an inherited or stored copy", async () => {
+    localStorage.setItem("ps.setup.C:/ws/other", JSON.stringify({ allowCloud: false, mode: "auto" }));
+    localStorage.setItem("ps.setup.last", JSON.stringify({ dir: "C:/ws/other", name: "אחר", at: 1 }));
+    await mountWithProject({ allow_cloud: true });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    expect(useApp.getState().choices.allowCloud).toBe(true);
+    await emit({ type: "project_scan", summary: summary({ allow_cloud: false }) });
+    expect(useApp.getState().choices.allowCloud).toBe(false);
+  });
+
+  it("a start_job rejected before any job exists fails the job visibly instead of spinning forever", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    await act(async () => { await (await import("../stores/app")).actions.start(); });
+    const id = bridge.commands("start_job")[0]!["id"];
+    await emit({ type: "error", re: id, code: "E_BUSY", he_message: "עיבוד אחר כבר רץ", retryable: true, details: {} });
+    expect(screen.getByTestId("error-card").textContent).toContain("עיבוד אחר כבר רץ");
+  });
+
+  it("a rejected submit_review never starts the re-run, and a double click sends one submission", async () => {
+    await mountWithProject({ stage: "done", outputs: [{ kind: "master", name: "m.mp4", path: "output/m.mp4", size: 1, mtime: 1 }] });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    await emit({ type: "review_data", project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
+      keeps: [{ id: "K01", start_sec: 0, end_sec: 5, confidence: "green", tags: [] }, { id: "K02", start_sec: 6, end_sec: 9, confidence: "green", tags: [] }] });
+    fireEvent.click(screen.getByLabelText("לכלול K01"));
+    const btn = screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    await flush();
+    expect(bridge.commands("submit_review")).toHaveLength(1);
+    await emit({ type: "error", re: bridge.commands("submit_review")[0]!["id"], code: "E_INVALID_ARGUMENT", he_message: "ערך לא תקין", retryable: false, details: {} });
+    await flush();
+    expect(bridge.commands("start_job")).toHaveLength(0);
+    expect(screen.getByTestId("toast").textContent).toContain("ערך לא תקין");
+  });
+
+  it("reopening a project paused for review returns to Review and lets the user approve without edits", async () => {
+    await mountWithProject({ stage: "awaiting_review" });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    expect(useApp.getState().screen).toBe("review");
+    expect(useApp.getState().pausedForReview).toBe(true);
+    expect(bridge.commands("get_review").length).toBeGreaterThan(0);
+  });
+
+  it("a done project loads its own saved choices before a review re-export", async () => {
+    localStorage.setItem("ps.setup.C:/ws/פרק 81", JSON.stringify({ mode: "auto" }));
+    await mountWithProject({ stage: "done", outputs: [{ kind: "master", name: "m.mp4", path: "output/m.mp4", size: 1, mtime: 1 }] });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    expect(useApp.getState().choices.mode).toBe("auto");
+  });
+
+  it("a rejected start_job send fails the job instead of leaving it starting", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    bridge.failSends = true;
+    await act(async () => { await (await import("../stores/app")).actions.start(); });
+    expect(useApp.getState().job.status).toBe("failed");
+  });
+
+  it("leaving a screen closes the file viewer", async () => {
+    await mountWithProject();
+    useApp.setState({ viewer: { path: "x", content: "y" } });
+    act(() => nav.go("hub"));
+    expect(useApp.getState().viewer).toBeNull();
+  });
+
+  it("dropping every keep is blocked", async () => {
+    await mountWithProject({ stage: "done", outputs: [{ kind: "master", name: "m.mp4", path: "output/m.mp4", size: 1, mtime: 1 }] });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    await emit({ type: "review_data", project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
+      keeps: [{ id: "K01", start_sec: 0, end_sec: 5, confidence: "green", tags: [] }] });
+    fireEvent.click(screen.getByLabelText("לכלול K01"));
+    expect(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" })).toBeDisabled();
+  });
+
+  it("review_data and previews of another project / an older request are ignored", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    await emit({ type: "review_data", project_dir: "C:/ws/אחר", source_duration_sec: 1, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [], keeps: [] });
+    expect(useApp.getState().review).toBeNull();
+    useApp.getState().preview;
+    (await import("../stores/app")).actions.preview(10, 20);
+    await emit({ type: "preview_ready", project_dir: "C:/ws/פרק 81", path: "C:/x/old.mp4", src_in: 1, src_out: 5 });
+    expect(useApp.getState().preview).toBeNull();
+    await emit({ type: "preview_ready", project_dir: "C:/ws/פרק 81", path: "C:/x/new.mp4", src_in: 10, src_out: 20 });
+    expect(useApp.getState().preview?.path).toBe("C:/x/new.mp4");
+  });
+
+  it("events of an earlier job cannot pollute the current one", async () => {
+    await mountWithProject();
+    await emit({ type: "job_accepted", job: "new", stages: [], memory_tier: "low", warnings: [] });
+    await emit({ type: "stage", job: "old", stage: "transcribe", status: "done" });
+    expect(useApp.getState().job.stages.transcribe.status).toBe("pending");
+    await emit({ type: "job_done", job: "old", outputs: [], duration_sec: 1 });
+    expect(useApp.getState().job.status).toBe("running");
+  });
+
+  it("a model-test result is shown only for the model it was run on, and failures clear 'pending'", async () => {
+    await mountWithProject();
+    await emit({ type: "model_test", provider: "gemini", model_id: "gemini-3.8-pro", ok: true, latency_ms: 780, error_code: null, message_he: "המודל זמין ותקין (780ms)" });
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "models", provider: "gemini", items: [{ id: "gemini-3.8-flash", display_name: "Flash", input_token_limit: 1000, output_token_limit: 100 },
+                                                           { id: "gemini-3.8-pro", display_name: "Pro", input_token_limit: 1000, output_token_limit: 100 }] });
+    expect(screen.queryByText(/המודל זמין ותקין/)).toBeNull();                 // effective model is flash, the result is for pro
+    await act(async () => { await (await import("../stores/app")).actions.testModel("gemini", "gemini-3.8-flash"); });
+    await emit({ type: "error", re: "tm-x", code: "E_API_KEY_MISSING", he_message: "חסר מפתח", retryable: false, details: {} });
+    expect(useApp.getState().modelTest["gemini"]).not.toBe("pending");
+  });
+
+  it("pause-for-review stops after decide, opens Review, and 'אישור וייצוא' continues from review", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    await act(async () => { (await import("../stores/app")).actions.setChoices({ pauseForReview: true }); });
+    await act(async () => { await (await import("../stores/app")).actions.start(); });
+    expect(bridge.commands("start_job")[0]).toMatchObject({ until_stage: "decide" });
+    await emit({ type: "job_accepted", job: "j", stages: [], memory_tier: "low", warnings: [] });
+    await emit({ type: "job_done", job: "j", outputs: [], duration_sec: 5 });
+    expect(useApp.getState().screen).toBe("review");
+    expect(bridge.commands("get_review").length).toBeGreaterThan(0);
+    await emit({ type: "review_data", project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
+      keeps: [{ id: "K01", start_sec: 0, end_sec: 5, confidence: "green", tags: [] }] });
+    fireEvent.click(screen.getByRole("button", { name: "אישור וייצוא" }));
+    await flush();
+    await emit({ type: "ack", re: bridge.commands("submit_review")[0]!["id"] });
+    await flush();
+    expect(bridge.commands("start_job")[1]).toMatchObject({ from_stage: "review" });
+    expect(bridge.commands("start_job")[1]!["until_stage"]).toBeUndefined();
+  });
+
+  it("the typed API key is never written to localStorage", async () => {
+    bridge.natives["api_key_status"] = () => ({ gemini: false, anthropic: false });
+    await mountWithProject();
+    await act(async () => { nav.go("settings"); });
+    fireEvent.change(screen.getAllByLabelText("מפתח API")[0]!, { target: { value: "TYPED-SECRET" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "שמירת מפתח" })[0]!);
+    await flush();
+    expect(JSON.stringify({ ...localStorage })).not.toContain("TYPED-SECRET");
+    expect(bridge.invoked.find((i) => i.cmd === "set_api_key")?.args).toMatchObject({ provider: "gemini", key: "TYPED-SECRET" });
+  });
+});

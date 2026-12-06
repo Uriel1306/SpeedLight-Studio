@@ -1,0 +1,299 @@
+import { create } from "zustand";
+
+import * as engine from "../engine";
+import type { CommandInput, RunSettings } from "../types/protocol";
+import { blankJob, engineDown, initialData, reduce, type AppData } from "./reduce";
+import { DEFAULT_CHOICES, loadChoices, saveChoices, toRunSettings, type SetupChoices, type StorageLike } from "./setup";
+
+export type Screen = "hub" | "setup" | "processing" | "review" | "settings";
+
+interface UiState {
+  screen: Screen;
+  currentDir: string | null;
+  choices: SetupChoices;
+  inheritedFrom: string | null;
+  setupLoadedFor: string | null;
+  submitting: boolean;
+  previewReq: { a: number; b: number } | null;
+  jobDir: string | null;
+  pausedForReview: boolean;     // the run stops after `decide` so a human can review before optimize/export
+}
+
+export type Store = AppData & UiState;
+
+const uiDefaults = (): UiState => ({ screen: "hub", currentDir: null, choices: DEFAULT_CHOICES, inheritedFrom: null, setupLoadedFor: null, submitting: false,
+  previewReq: null, jobDir: null, pausedForReview: false });
+
+export const useApp = create<Store>(() => ({ ...initialData(), ...uiDefaults() }));
+
+const get = () => useApp.getState();
+const set = (p: Partial<Store>) => useApp.setState(p);
+
+export function storage(): StorageLike {
+  try {
+    return window.localStorage;
+  } catch {
+    const m = new Map<string, string>();
+    return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
+  }
+}
+
+export const nav = {
+  go(screen: Screen): void {
+    set({ screen, viewer: null, ...(screen === "hub" ? { lastCleaned: null } : {}) });
+  },
+  async open(dir: string): Promise<void> {
+    const p = get().projects.find((x) => x.dir === dir);
+    set({ currentDir: dir, review: null, preview: null, previewReq: null, modelDownload: null });
+    await actions.scan(dir);
+    void engine.invokeNative("watch_project", { projectDir: dir }).catch(() => undefined);
+    const done = p?.outputs.some((o) => o.kind === "master");
+    const awaiting = p?.stage === "awaiting_review";
+    const { choices, inheritedFrom } = loadChoices(storage(), dir);
+    // The privacy switch lives in project.json (the engine enforces THAT one): never trust a stored or inherited copy.
+    const loaded = { ...choices, allowCloud: p?.allow_cloud ?? choices.allowCloud };
+    if (awaiting) {                                   // a run paused after `decide`: back to the review it is waiting for
+      set({ screen: "review", choices: loaded, inheritedFrom, pausedForReview: true });
+      void engine.send({ type: "get_review", project_dir: dir } as never);
+    } else if (done) {
+      void actions.metrics(dir);
+      set({ screen: "review", choices: loaded, inheritedFrom, pausedForReview: false });
+    } else {
+      set({ screen: "setup", choices: loaded, inheritedFrom, setupLoadedFor: dir });
+    }
+  },
+};
+
+let lastFromStage: string | undefined;
+
+/** Send a start_job; a dead engine must end the "starting" state instead of leaving it spinning. */
+async function sendJob(cmd: Record<string, unknown>): Promise<void> {
+  try {
+    await engine.send(cmd as never);
+  } catch (err) {
+    useApp.setState((s) => ({ job: { ...s.job, status: "failed", error: { code: "E_ENGINE_DOWN", he_message: "המנוע אינו זמין. הפעילו אותו מחדש ונסו שוב.", stage: null, retryable: true, details: {} } }, lastError: lastErrorOf(err) }) as Partial<Store>);
+  }
+}
+
+export const actions = {
+  send: (c: CommandInput) => engine.send(c as never),
+
+  async connect(path: string): Promise<void> {
+    await engine.send({ type: "workspace_connect", path, create_marker: true } as never);   // set_workspace follows the engine's `workspace_info`
+  },
+  async pickWorkspace(): Promise<void> {
+    const p = await engine.invokeNative<string | null>("pick_folder");
+    if (p) await actions.connect(p);
+  },
+  async createProject(name: string): Promise<void> {
+    await engine.send({ type: "create_project", display_name: name } as never);
+    await engine.send({ type: "list_projects" } as never);
+  },
+  scan: (dir: string) => engine.send({ type: "scan_project", project_dir: dir } as never),
+  metrics: (dir: string) => engine.send({ type: "get_episode_metrics", project_dir: dir } as never),
+
+  /** KISS-1: delete the heavy scratch only; the engine keeps transcript.json, metadata and output/. */
+  downloadModel: () => engine.send({ type: "download_model" } as never),
+  cleanCache: (dir: string) => engine.send({ type: "clean_project_cache", project_dir: dir } as never),
+
+  setChoices(patch: Partial<SetupChoices>): void {
+    const next = { ...get().choices, ...patch };
+    set({ choices: next });
+    const dir = get().currentDir;
+    if (dir) saveChoices(storage(), dir, get().projects.find((p) => p.dir === dir)?.display_name ?? dir, next);
+  },
+  async setPrivacy(allow: boolean): Promise<void> {
+    const dir = get().currentDir;
+    actions.setChoices({ allowCloud: allow });
+    if (dir) await engine.send({ type: "update_project_meta", project_dir: dir, allow_cloud: allow } as never);
+  },
+
+  async start(settingsOverride?: RunSettings, fromStage?: string): Promise<void> {
+    const { currentDir, choices } = get();
+    if (!currentDir) return;
+    const name = get().projects.find((p) => p.dir === currentDir)?.display_name ?? currentDir;
+    saveChoices(storage(), currentDir, name, choices);
+    const id = engine.nextId("job");
+    set({ screen: "processing", jobDir: currentDir, startReqId: id, modelDownload: null, pausedForReview: choices.pauseForReview, review: null, preview: null });
+    useApp.setState({ job: { ...blankJob(), status: "starting" } });
+    lastFromStage = fromStage;
+    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: settingsOverride ?? toRunSettings(choices),
+                    ...(choices.pauseForReview && !fromStage ? { until_stage: "decide" } : {}), ...(fromStage ? { from_stage: fromStage } : {}) });
+  },
+  cancel: () => engine.send({ type: "cancel" } as never),
+  /** Human edits from Review: engine stores them in review.json, then optimize+export re-run from the saved decisions. */
+  async submitReview(dropKeeps: string[], dropShorts: string[]): Promise<void> {
+    const { currentDir, choices, submitting } = get();
+    if (!currentDir || submitting) return;
+    set({ submitting: true });
+    try {
+      // The engine must accept the edits BEFORE the re-run, or the run would silently export without them.
+      await request({ type: "submit_review", review: { project_dir: currentDir, drop_keeps: dropKeeps, drop_shorts: dropShorts } });
+    } catch (err) {
+      set({ submitting: false, lastError: lastErrorOf(err) });
+      return;
+    }
+    const id = engine.nextId("job");
+    set({ submitting: false, pausedForReview: false, jobDir: currentDir, startReqId: id, screen: "processing", modelDownload: null });
+    useApp.setState({ job: { ...blankJob(), status: "starting" } });
+    lastFromStage = "review";
+    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(choices), from_stage: "review" });
+  },
+  async resume(): Promise<void> {
+    await actions.start(undefined, lastFromStage);
+  },
+
+  async view(path: string): Promise<void> {
+    await engine.send({ type: "preview_text", path } as never);
+  },
+  closeViewer: () => set({ viewer: null }),
+  reveal: (path: string) => engine.invokeNative("reveal", { path }),
+
+  // ---------------------------------------------------------------- AI keys & live models
+  async refreshKeys(): Promise<void> {
+    try {
+      set({ keys: (await engine.invokeNative<{ gemini: boolean; anthropic: boolean } | null>("api_key_status")) ?? { gemini: false, anthropic: false } });
+    } catch {
+      /* keychain unavailable: leave as is */
+    }
+  },
+  async saveKey(provider: "gemini" | "anthropic", key: string): Promise<boolean> {
+    try {
+      await engine.invokeNative("set_api_key", { provider, key });
+    } catch {
+      set({ lastError: { code: "E_API_KEY_MISSING", he_message: "שמירת המפתח במחזיק המפתחות של Windows נכשלה", re: null } });
+      return false;
+    }
+    await actions.refreshKeys();
+    return true;
+  },
+  async deleteKey(provider: "gemini" | "anthropic"): Promise<void> {
+    try {
+      await engine.invokeNative("delete_api_key", { provider });
+    } catch {
+      set({ lastError: { code: "E_API_KEY_MISSING", he_message: "מחיקת המפתח נכשלה", re: null } });
+    }
+    await actions.refreshKeys();
+  },
+  async listModels(provider: "gemini" | "anthropic", forceRefresh = false, apiKey?: string): Promise<void> {
+    set({ modelsLoading: { ...get().modelsLoading, [provider]: true } });
+    try {
+      await engine.invokeNative("list_models", { requestId: engine.nextId("lm"), provider, forceRefresh, apiKey: apiKey || null, projectDir: get().currentDir });
+    } catch {
+      set({ modelsLoading: { ...get().modelsLoading, [provider]: false } });
+    }
+  },
+  async testModel(provider: "gemini" | "anthropic", modelId: string, apiKey?: string): Promise<void> {
+    set({ modelTest: { ...get().modelTest, [provider]: "pending" } });
+    try {
+      await engine.invokeNative("test_model", { requestId: engine.nextId("tm"), provider, modelId, apiKey: apiKey || null, projectDir: get().currentDir });
+    } catch {
+      set({ modelTest: { ...get().modelTest, [provider]: null } });
+    }
+  },
+  async restartEngine(): Promise<boolean> {
+    set({ engine: { ...get().engine, health: "starting", reason: null } });
+    try {
+      await engine.invokeNative("engine_restart");
+      return true;
+    } catch {
+      set({ engine: { ...get().engine, health: "down", reason: "spawn_failed" } });
+      return false;
+    }
+  },
+  /** A preview of [a, b] source seconds; only the reply for the LATEST request is shown. */
+  preview(a: number, b: number): void {
+    const dir = get().currentDir;
+    if (!dir) return;
+    set({ previewReq: { a, b } });
+    void engine.send({ type: "preview_request", project_dir: dir, src_in: a, src_out: b } as never);
+  },
+  dismissError: () => set({ lastError: null }),
+};
+
+const waiters = new Map<string, { ok: () => void; fail: (e: Error) => void }>();
+
+/** Send a command and wait for its `ack` (resolves) or its `error` (rejects). */
+function request(cmd: CommandInput, timeoutMs = 15000): Promise<void> {
+  const id = engine.nextId("rq");
+  return new Promise<void>((ok, fail) => {
+    const timer = setTimeout(() => { waiters.delete(id); fail(Object.assign(new Error("timeout"), { code: "E_PROTOCOL", he: "המנוע לא ענה בזמן" })); }, timeoutMs);
+    waiters.set(id, { ok: () => { clearTimeout(timer); ok(); }, fail: (e) => { clearTimeout(timer); fail(e); } });
+    engine.send({ ...(cmd as object), id } as never).catch((e: unknown) => { clearTimeout(timer); waiters.delete(id); fail(e as Error); });
+  });
+}
+
+function lastErrorOf(err: unknown): { code: string; he_message: string; re: string | null } {
+  const e = err as { code?: string; he?: string };
+  return { code: e.code ?? "E_INTERNAL", he_message: e.he ?? "הפעולה נכשלה", re: null };
+}
+
+interface EngineSnapshot { running: boolean; ready: boolean; job_active: boolean; status?: { state: string; reason?: string; log_path?: string } }
+
+let started = false;
+/** Wire the engine bridge into the store once. Returns an unsubscribe function. */
+export async function bootstrap(): Promise<() => void> {
+  if (started) return () => undefined;
+  started = true;
+  const offE = await engine.onEvent((e) => {
+    if (e.re && waiters.has(e.re) && (e.type === "ack" || e.type === "error")) {
+      const w = waiters.get(e.re)!;
+      waiters.delete(e.re);
+      if (e.type === "ack") w.ok();
+      else w.fail(Object.assign(new Error(e.code), { code: e.code, he: e.he_message }));
+    }
+    useApp.setState((s) => {
+      // Replies for a project/request the user already left must not repaint the screen.
+      if (e.type === "review_data" && e.project_dir !== s.currentDir) return s;
+      if (e.type === "preview_ready" && (e.project_dir !== s.currentDir || !s.previewReq || s.previewReq.a !== e.src_in)) return s;
+      const next = reduce(s, e) as Store;
+      if (e.type === "project_scan" && e.summary.dir === s.currentDir) {
+        return { ...next, choices: { ...next.choices, allowCloud: e.summary.allow_cloud } };       // project.json is the truth
+      }
+      return next;
+    });
+    if (e.type === "workspace_info") {
+      void engine.invokeNative("set_workspace", { path: e.path }).catch(() => undefined);         // only a path the engine accepted
+      void engine.send({ type: "list_projects" } as never);
+    }
+    if (e.type === "job_done") {
+      const dir = get().jobDir ?? get().currentDir;
+      if (dir) {
+        void actions.scan(dir);
+        void actions.metrics(dir);
+        void engine.send({ type: "list_projects" } as never);
+      }
+      if (get().pausedForReview && dir && get().screen === "processing") {                                     // the run stopped after `decide` on purpose
+        useApp.setState((s) => ({ screen: "review", job: { ...s.job, status: "awaiting_review" }, currentDir: dir, ...(s.currentDir !== dir ? { review: null } : {}) }));
+        void engine.send({ type: "get_review", project_dir: dir } as never);
+      }
+    }
+    if (e.type === "hello") void actions.refreshKeys();
+  });
+  const offS = await engine.onStatus((st) => {
+    if (st.state === "starting") return;
+    useApp.setState((s) => engineDown(s, st.reason ?? st.state, st.log_path ?? null) as Store);
+  });
+  // The shell may have started (or failed) the engine before this listener existed: read what was missed.
+  void engine.invokeNative<EngineSnapshot | undefined>("engine_status").then((snap) => {
+    if (!snap || typeof snap !== "object") return;
+    const st = snap.status;
+    if (st && st.state !== "starting" && st.state !== "idle") {
+      useApp.setState((s) => engineDown(s, st.reason ?? st.state, st.log_path ?? null) as Store);
+    } else if (snap.ready && get().engine.health !== "ready") {
+      useApp.setState((s) => ({ ...s, engine: { ...s.engine, health: "ready", reason: null } }) as Store);
+      void actions.refreshKeys();
+    }
+  }).catch(() => undefined);
+  return () => {
+    offE();
+    offS();
+    started = false;
+  };
+}
+
+export function resetForTests(): void {
+  started = false;
+  waiters.clear();
+  useApp.setState({ ...initialData(), ...uiDefaults() }, true);
+}

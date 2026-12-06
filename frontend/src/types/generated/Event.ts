@@ -1,0 +1,924 @@
+/* GENERATED from backend/schemas by scripts/gen-types.mjs. DO NOT EDIT. */
+
+export type Event =
+  | Hello
+  | Hardware
+  | Ack
+  | Pong
+  | WorkspaceInfo
+  | WorkspaceFound
+  | WorkspaceNotFound
+  | Projects
+  | ProjectCreated
+  | ProjectMetaEv
+  | ProjectScan
+  | CacheCleaned
+  | EpisodeMetricsEv
+  | ReviewDataEv
+  | PreviewReady
+  | ModelDownloadEv
+  | ModelsEv
+  | ModelTestEv
+  | InputsSelected
+  | Text
+  | PersonaEv
+  | PersonaValidation
+  | PersonaSaved
+  | AssetsMapEv
+  | AssetsMapSaved
+  | JobAccepted
+  | StageEv
+  | Progress
+  | Log
+  | Warning_
+  | Artifact
+  | JobDone
+  | JobCancelled
+  | ErrorEv
+  | Heartbeat;
+export type EngineVersion = string;
+export type Id = string | null;
+export type Job = string | null;
+export type Pid = number;
+export type Protocol = number;
+export type Re = string | null;
+export type Ts = string | null;
+export type Type = "hello";
+export type V = number;
+export type AsrDevice = string;
+export type ComputeType = string;
+export type Cpu = string | null;
+export type EstRtf = number | null;
+export type Gpu = string | null;
+export type Id1 = string | null;
+export type Job1 = string | null;
+export type MemoryTier = string;
+export type RamFreeGb = number;
+export type RamTotalGb = number;
+export type Re1 = string | null;
+export type Ts1 = string | null;
+export type Type1 = "hardware";
+export type V1 = number;
+export type Warnings = {
+  [k: string]: unknown;
+}[];
+export type Id2 = string | null;
+export type Job2 = string | null;
+export type Re2 = string | null;
+export type Ts2 = string | null;
+export type Type2 = "ack";
+export type V2 = number;
+export type Id3 = string | null;
+export type Job3 = string | null;
+export type Re3 = string | null;
+export type Ts3 = string | null;
+export type Type3 = "pong";
+export type V3 = number;
+export type CreatedMarker = boolean;
+export type Id4 = string | null;
+export type Job4 = string | null;
+export type MarkerPresent = boolean;
+export type Path = string;
+export type Re4 = string | null;
+export type Ts4 = string | null;
+export type Type4 = "workspace_info";
+export type V4 = number;
+export type WorkspaceId = string | null;
+export type Id5 = string | null;
+export type Job5 = string | null;
+export type Path1 = string;
+export type Re5 = string | null;
+export type Ts5 = string | null;
+export type Type5 = "workspace_found";
+export type V5 = number;
+export type WorkspaceId1 = string;
+export type Id6 = string | null;
+export type Job6 = string | null;
+export type Re6 = string | null;
+export type Ts6 = string | null;
+export type Type6 = "workspace_not_found";
+export type V6 = number;
+export type WorkspaceId2 = string;
+export type Id7 = string | null;
+export type AllowCloud = boolean;
+export type CacheBytes = number;
+export type CreatedAt = string | null;
+export type Dir = string;
+export type DisplayName = string;
+export type Kind = "video" | "audio" | "report" | "insert" | "other";
+export type Mtime = number;
+export type Name = string;
+export type Path2 = string;
+export type Settled = boolean;
+export type Size = number;
+export type Inputs = InputFileInfo[];
+export type LastErrorCode = string | null;
+export type LockedBy = {
+  [k: string]: unknown;
+} | null;
+export type MissingAssets = string[];
+export type Kind1 = string;
+export type Mtime1 = number;
+export type Name1 = string;
+export type Path3 = string;
+export type Size1 = number;
+export type Outputs = OutputFileInfo[];
+export type ProjectId = string | null;
+export type Stage =
+  | "awaiting_input"
+  | "ready"
+  | "ingest"
+  | "transcribe"
+  | "transcribed"
+  | "decide"
+  | "awaiting_review"
+  | "optimize"
+  | "export"
+  | "done"
+  | "failed"
+  | "adoptable";
+export type StagePercent = number | null;
+export type TotalBytes = number;
+export type Items = ProjectSummary[];
+export type Job7 = string | null;
+export type Re7 = string | null;
+export type Root = string;
+export type Ts7 = string | null;
+export type Type7 = "projects";
+export type V7 = number;
+export type Dir1 = string;
+export type Id8 = string | null;
+export type Job8 = string | null;
+export type AllowCloud1 = boolean;
+export type CreatedAt1 = string;
+export type DisplayName1 = string;
+export type ProjectId1 = string;
+export type SchemaVersion = number;
+export type WorkspaceId3 = string | null;
+export type ProjectId2 = string;
+export type Re8 = string | null;
+export type Ts8 = string | null;
+export type Type8 = "project_created";
+export type V8 = number;
+export type Id9 = string | null;
+export type Job9 = string | null;
+export type Re9 = string | null;
+export type Ts9 = string | null;
+export type Type9 = "project_meta";
+export type V9 = number;
+export type Id10 = string | null;
+export type Job10 = string | null;
+export type Re10 = string | null;
+export type Ts10 = string | null;
+export type Type10 = "project_scan";
+export type V10 = number;
+export type FreedBytes = number;
+export type Id11 = string | null;
+export type Job11 = string | null;
+export type Re11 = string | null;
+export type Ts11 = string | null;
+export type Type11 = "cache_cleaned";
+export type V11 = number;
+export type Id12 = string | null;
+export type Job12 = string | null;
+export type Metrics = {
+  [k: string]: unknown;
+} | null;
+export type ProjectDir = string;
+export type Re12 = string | null;
+export type Ts12 = string | null;
+export type Type12 = "episode_metrics";
+export type V12 = number;
+export type AtSec = number;
+export type TitleHe = string;
+export type Chapters = ReviewChapter[];
+export type DriftSec = number;
+export type Id13 = string | null;
+export type Job13 = string | null;
+export type Confidence = "green" | "yellow" | "red";
+export type EndSec = number;
+export type Id14 = string;
+export type StartSec = number;
+export type Tags = string[];
+export type Keeps = ReviewKeep[];
+export type AtSec1 = number;
+export type Category = string;
+export type Note = string;
+export type Markers = ReviewMarker[];
+export type ProjectDir1 = string;
+export type Re13 = string | null;
+export type EndSec1 = number;
+export type Fit = string;
+export type Id15 = string;
+export type RationaleLine = string;
+export type StartSec1 = number;
+export type TitleHe1 = string;
+export type Virality = number;
+export type Shorts = ReviewShort[];
+export type SourceDurationSec = number;
+export type EndSec2 = number;
+export type StartSec2 = number;
+export type SponsorBlocks = ReviewSpan[];
+export type Ts13 = string | null;
+export type Type13 = "review_data";
+export type UnresolvedLines = number;
+export type V13 = number;
+export type Id16 = string | null;
+export type Job14 = string | null;
+export type Path4 = string;
+export type ProjectDir2 = string;
+export type Re14 = string | null;
+export type SrcIn = number;
+export type SrcOut = number;
+export type Ts14 = string | null;
+export type Type14 = "preview_ready";
+export type V14 = number;
+export type DoneBytes = number;
+export type File = string;
+export type Finished = boolean;
+export type Id17 = string | null;
+export type Job15 = string | null;
+export type Re15 = string | null;
+export type TotalBytes1 = number;
+export type Ts15 = string | null;
+export type Type15 = "model_download";
+export type V15 = number;
+export type Id18 = string | null;
+export type DisplayName2 = string;
+export type Id19 = string;
+export type InputTokenLimit = number | null;
+export type OutputTokenLimit = number | null;
+export type Items1 = ModelItem[];
+export type Job16 = string | null;
+export type Provider = string;
+export type Re16 = string | null;
+export type Ts16 = string | null;
+export type Type16 = "models";
+export type V16 = number;
+export type ErrorCode = string | null;
+export type Id20 = string | null;
+export type Job17 = string | null;
+export type LatencyMs = number | null;
+export type MessageHe = string;
+export type ModelId = string;
+export type Ok = boolean;
+export type Provider1 = string;
+export type Re17 = string | null;
+export type Ts17 = string | null;
+export type Type17 = "model_test";
+export type V17 = number;
+export type Id21 = string | null;
+export type Job18 = string | null;
+export type Re18 = string | null;
+export type Audio = string[];
+export type AudioStream = number;
+export type Report = string | null;
+export type SchemaVersion1 = number;
+export type Video = string[];
+export type Ts18 = string | null;
+export type Type18 = "inputs_selected";
+export type V18 = number;
+export type Content = string;
+export type Id22 = string | null;
+export type Job19 = string | null;
+export type Path5 = string;
+export type Re19 = string | null;
+export type Ts19 = string | null;
+export type Type19 = "text";
+export type V19 = number;
+export type Errors = {
+  [k: string]: unknown;
+}[];
+export type Id23 = string | null;
+export type IsDefault = boolean;
+export type Job20 = string | null;
+export type Parsed = {
+  [k: string]: unknown;
+} | null;
+export type Re20 = string | null;
+export type Scope = string;
+export type Ts20 = string | null;
+export type Type20 = "persona";
+export type V20 = number;
+export type YamlText = string;
+export type Errors1 = {
+  [k: string]: unknown;
+}[];
+export type Id24 = string | null;
+export type Job21 = string | null;
+export type Ok1 = boolean;
+export type Re21 = string | null;
+export type Ts21 = string | null;
+export type Type21 = "persona_validation";
+export type V21 = number;
+export type Id25 = string | null;
+export type Job22 = string | null;
+export type Path6 = string;
+export type Re22 = string | null;
+export type Sha256 = string;
+export type Ts22 = string | null;
+export type Type22 = "persona_saved";
+export type V22 = number;
+export type Errors2 = {
+  [k: string]: unknown;
+}[];
+export type Id26 = string | null;
+export type IsDefault1 = boolean;
+export type Job23 = string | null;
+export type Parsed1 = {
+  [k: string]: unknown;
+} | null;
+export type Re23 = string | null;
+export type Scope1 = string;
+export type Ts23 = string | null;
+export type Type23 = "assets_map";
+export type V23 = number;
+export type YamlText1 = string;
+export type Id27 = string | null;
+export type Job24 = string | null;
+export type Path7 = string;
+export type Re24 = string | null;
+export type Sha2561 = string;
+export type Ts24 = string | null;
+export type Type24 = "assets_map_saved";
+export type V24 = number;
+export type Id28 = string | null;
+export type Job25 = string | null;
+export type MemoryTier1 = string;
+export type Re25 = string | null;
+export type Stages = string[];
+export type Ts25 = string | null;
+export type Type25 = "job_accepted";
+export type V25 = number;
+export type Warnings1 = {
+  [k: string]: unknown;
+}[];
+export type Id29 = string | null;
+export type Job26 = string | null;
+export type Re26 = string | null;
+export type Stage1 = string;
+export type Status = "started" | "done" | "skipped_cached" | "failed";
+export type Ts26 = string | null;
+export type Type26 = "stage";
+export type V26 = number;
+export type DetailCode = string | null;
+export type EtaSec = number | null;
+export type Id30 = string | null;
+export type Job27 = string | null;
+export type Percent = number;
+export type Re27 = string | null;
+export type RssMb = number | null;
+export type Stage2 = string;
+export type Ts27 = string | null;
+export type Type27 = "progress";
+export type V27 = number;
+export type Code = string;
+export type Id31 = string | null;
+export type Job28 = string | null;
+export type Level = "info" | "warn";
+export type Re28 = string | null;
+export type Ts28 = string | null;
+export type Type28 = "log";
+export type V28 = number;
+export type Code1 = string;
+export type Id32 = string | null;
+export type Job29 = string | null;
+export type Re29 = string | null;
+export type Severity = "low" | "high";
+export type Ts29 = string | null;
+export type Type29 = "warning";
+export type V29 = number;
+export type Id33 = string | null;
+export type Job30 = string | null;
+export type Kind2 = string;
+export type Path8 = string;
+export type Re30 = string | null;
+export type Ts30 = string | null;
+export type Type30 = "artifact";
+export type V30 = number;
+export type DurationSec = number;
+export type Id34 = string | null;
+export type Job31 = string | null;
+export type LlmCostUsd = number | null;
+export type Outputs1 = {
+  [k: string]: unknown;
+}[];
+export type Re31 = string | null;
+export type Ts31 = string | null;
+export type Type31 = "job_done";
+export type V31 = number;
+export type Id35 = string | null;
+export type Job32 = string | null;
+export type Re32 = string | null;
+export type Stage3 = string | null;
+export type Ts32 = string | null;
+export type Type32 = "job_cancelled";
+export type V32 = number;
+export type Code2 = string;
+export type HeMessage = string;
+export type Id36 = string | null;
+export type Job33 = string | null;
+export type Re33 = string | null;
+export type Retryable = boolean;
+export type Stage4 = string | null;
+export type Ts33 = string | null;
+export type Type33 = "error";
+export type V33 = number;
+export type Id37 = string | null;
+export type Job34 = string | null;
+export type Re34 = string | null;
+export type RssMb1 = number;
+export type Ts34 = string | null;
+export type Type34 = "heartbeat";
+export type V34 = number;
+
+export interface Hello {
+  capabilities: Capabilities;
+  engine_version: EngineVersion;
+  id: Id;
+  job: Job;
+  pid: Pid;
+  protocol: Protocol;
+  re: Re;
+  ts: Ts;
+  type: Type;
+  v: V;
+}
+export interface Capabilities {
+  [k: string]: unknown;
+}
+export interface Hardware {
+  asr_device: AsrDevice;
+  compute_type: ComputeType;
+  cpu: Cpu;
+  est_rtf: EstRtf;
+  gpu: Gpu;
+  id: Id1;
+  job: Job1;
+  memory_tier: MemoryTier;
+  ram_free_gb: RamFreeGb;
+  ram_total_gb: RamTotalGb;
+  re: Re1;
+  ts: Ts1;
+  type: Type1;
+  v: V1;
+  warnings: Warnings;
+}
+export interface Ack {
+  id: Id2;
+  job: Job2;
+  re: Re2;
+  ts: Ts2;
+  type: Type2;
+  v: V2;
+}
+export interface Pong {
+  id: Id3;
+  job: Job3;
+  re: Re3;
+  ts: Ts3;
+  type: Type3;
+  v: V3;
+}
+export interface WorkspaceInfo {
+  created_marker: CreatedMarker;
+  id: Id4;
+  job: Job4;
+  marker_present: MarkerPresent;
+  path: Path;
+  re: Re4;
+  ts: Ts4;
+  type: Type4;
+  v: V4;
+  workspace_id: WorkspaceId;
+}
+export interface WorkspaceFound {
+  id: Id5;
+  job: Job5;
+  path: Path1;
+  re: Re5;
+  ts: Ts5;
+  type: Type5;
+  v: V5;
+  workspace_id: WorkspaceId1;
+}
+export interface WorkspaceNotFound {
+  id: Id6;
+  job: Job6;
+  re: Re6;
+  ts: Ts6;
+  type: Type6;
+  v: V6;
+  workspace_id: WorkspaceId2;
+}
+export interface Projects {
+  id: Id7;
+  items: Items;
+  job: Job7;
+  re: Re7;
+  root: Root;
+  ts: Ts7;
+  type: Type7;
+  v: V7;
+}
+export interface ProjectSummary {
+  allow_cloud: AllowCloud;
+  cache_bytes: CacheBytes;
+  created_at: CreatedAt;
+  dir: Dir;
+  display_name: DisplayName;
+  inputs: Inputs;
+  last_error_code: LastErrorCode;
+  locked_by: LockedBy;
+  missing_assets: MissingAssets;
+  outputs: Outputs;
+  project_id: ProjectId;
+  stage: Stage;
+  stage_percent: StagePercent;
+  total_bytes: TotalBytes;
+}
+export interface InputFileInfo {
+  kind: Kind;
+  mtime: Mtime;
+  name: Name;
+  path: Path2;
+  settled: Settled;
+  size: Size;
+}
+export interface OutputFileInfo {
+  kind: Kind1;
+  mtime: Mtime1;
+  name: Name1;
+  path: Path3;
+  size: Size1;
+}
+export interface ProjectCreated {
+  dir: Dir1;
+  id: Id8;
+  job: Job8;
+  meta: ProjectMeta;
+  project_id: ProjectId2;
+  re: Re8;
+  ts: Ts8;
+  type: Type8;
+  v: V8;
+}
+/**
+ * Immutable identity + the one persistent privacy flag. `allow_cloud` lives ONLY here.
+ */
+export interface ProjectMeta {
+  allow_cloud: AllowCloud1;
+  created_at: CreatedAt1;
+  display_name: DisplayName1;
+  project_id: ProjectId1;
+  schema_version: SchemaVersion;
+  workspace_id: WorkspaceId3;
+}
+export interface ProjectMetaEv {
+  id: Id9;
+  job: Job9;
+  meta: ProjectMeta;
+  re: Re9;
+  ts: Ts9;
+  type: Type9;
+  v: V9;
+}
+export interface ProjectScan {
+  id: Id10;
+  job: Job10;
+  re: Re10;
+  summary: ProjectSummary;
+  ts: Ts10;
+  type: Type10;
+  v: V10;
+}
+export interface CacheCleaned {
+  freed_bytes: FreedBytes;
+  id: Id11;
+  job: Job11;
+  re: Re11;
+  summary: ProjectSummary;
+  ts: Ts11;
+  type: Type11;
+  v: V11;
+}
+export interface EpisodeMetricsEv {
+  id: Id12;
+  job: Job12;
+  metrics: Metrics;
+  project_dir: ProjectDir;
+  re: Re12;
+  ts: Ts12;
+  type: Type12;
+  v: V12;
+}
+export interface ReviewDataEv {
+  chapters: Chapters;
+  drift_sec: DriftSec;
+  id: Id13;
+  job: Job13;
+  keeps: Keeps;
+  markers: Markers;
+  project_dir: ProjectDir1;
+  re: Re13;
+  shorts: Shorts;
+  source_duration_sec: SourceDurationSec;
+  sponsor_blocks: SponsorBlocks;
+  ts: Ts13;
+  type: Type13;
+  unresolved_lines: UnresolvedLines;
+  v: V13;
+}
+export interface ReviewChapter {
+  at_sec: AtSec;
+  title_he: TitleHe;
+}
+export interface ReviewKeep {
+  confidence: Confidence;
+  end_sec: EndSec;
+  id: Id14;
+  start_sec: StartSec;
+  tags: Tags;
+}
+export interface ReviewMarker {
+  at_sec: AtSec1;
+  category: Category;
+  note: Note;
+}
+export interface ReviewShort {
+  end_sec: EndSec1;
+  fit: Fit;
+  id: Id15;
+  rationale_line: RationaleLine;
+  start_sec: StartSec1;
+  title_he: TitleHe1;
+  virality: Virality;
+}
+export interface ReviewSpan {
+  end_sec: EndSec2;
+  start_sec: StartSec2;
+}
+export interface PreviewReady {
+  id: Id16;
+  job: Job14;
+  path: Path4;
+  project_dir: ProjectDir2;
+  re: Re14;
+  src_in: SrcIn;
+  src_out: SrcOut;
+  ts: Ts14;
+  type: Type14;
+  v: V14;
+}
+export interface ModelDownloadEv {
+  done_bytes: DoneBytes;
+  file: File;
+  finished: Finished;
+  id: Id17;
+  job: Job15;
+  re: Re15;
+  total_bytes: TotalBytes1;
+  ts: Ts15;
+  type: Type15;
+  v: V15;
+}
+export interface ModelsEv {
+  id: Id18;
+  items: Items1;
+  job: Job16;
+  provider: Provider;
+  re: Re16;
+  ts: Ts16;
+  type: Type16;
+  v: V16;
+}
+export interface ModelItem {
+  display_name: DisplayName2;
+  id: Id19;
+  input_token_limit: InputTokenLimit;
+  output_token_limit: OutputTokenLimit;
+}
+export interface ModelTestEv {
+  error_code: ErrorCode;
+  id: Id20;
+  job: Job17;
+  latency_ms: LatencyMs;
+  message_he: MessageHe;
+  model_id: ModelId;
+  ok: Ok;
+  provider: Provider1;
+  re: Re17;
+  ts: Ts17;
+  type: Type17;
+  v: V17;
+}
+export interface InputsSelected {
+  id: Id21;
+  job: Job18;
+  re: Re18;
+  selection: Selection;
+  ts: Ts18;
+  type: Type18;
+  v: V18;
+}
+/**
+ * `.studio/selection.json`: which input/ files the user chose in Setup.
+ */
+export interface Selection {
+  audio: Audio;
+  audio_stream: AudioStream;
+  report: Report;
+  schema_version: SchemaVersion1;
+  video: Video;
+}
+export interface Text {
+  content: Content;
+  id: Id22;
+  job: Job19;
+  path: Path5;
+  re: Re19;
+  ts: Ts19;
+  type: Type19;
+  v: V19;
+}
+export interface PersonaEv {
+  errors: Errors;
+  id: Id23;
+  is_default: IsDefault;
+  job: Job20;
+  parsed: Parsed;
+  re: Re20;
+  scope: Scope;
+  ts: Ts20;
+  type: Type20;
+  v: V20;
+  yaml_text: YamlText;
+}
+export interface PersonaValidation {
+  errors: Errors1;
+  id: Id24;
+  job: Job21;
+  ok: Ok1;
+  re: Re21;
+  ts: Ts21;
+  type: Type21;
+  v: V21;
+}
+export interface PersonaSaved {
+  id: Id25;
+  job: Job22;
+  path: Path6;
+  re: Re22;
+  sha256: Sha256;
+  ts: Ts22;
+  type: Type22;
+  v: V22;
+}
+export interface AssetsMapEv {
+  availability: Availability;
+  errors: Errors2;
+  id: Id26;
+  is_default: IsDefault1;
+  job: Job23;
+  parsed: Parsed1;
+  re: Re23;
+  scope: Scope1;
+  ts: Ts23;
+  type: Type23;
+  v: V23;
+  yaml_text: YamlText1;
+}
+export interface Availability {
+  [k: string]: boolean;
+}
+export interface AssetsMapSaved {
+  id: Id27;
+  job: Job24;
+  path: Path7;
+  re: Re24;
+  sha256: Sha2561;
+  ts: Ts24;
+  type: Type24;
+  v: V24;
+}
+export interface JobAccepted {
+  id: Id28;
+  job: Job25;
+  memory_tier: MemoryTier1;
+  re: Re25;
+  stages: Stages;
+  ts: Ts25;
+  type: Type25;
+  v: V25;
+  warnings: Warnings1;
+}
+export interface StageEv {
+  id: Id29;
+  job: Job26;
+  re: Re26;
+  stage: Stage1;
+  status: Status;
+  ts: Ts26;
+  type: Type26;
+  v: V26;
+}
+export interface Progress {
+  detail_args: DetailArgs;
+  detail_code: DetailCode;
+  eta_sec: EtaSec;
+  id: Id30;
+  job: Job27;
+  percent: Percent;
+  re: Re27;
+  rss_mb: RssMb;
+  stage: Stage2;
+  ts: Ts27;
+  type: Type27;
+  v: V27;
+}
+export interface DetailArgs {
+  [k: string]: unknown;
+}
+export interface Log {
+  args: Args;
+  code: Code;
+  id: Id31;
+  job: Job28;
+  level: Level;
+  re: Re28;
+  ts: Ts28;
+  type: Type28;
+  v: V28;
+}
+export interface Args {
+  [k: string]: unknown;
+}
+export interface Warning_ {
+  args: Args1;
+  code: Code1;
+  id: Id32;
+  job: Job29;
+  re: Re29;
+  severity: Severity;
+  ts: Ts29;
+  type: Type29;
+  v: V29;
+}
+export interface Args1 {
+  [k: string]: unknown;
+}
+export interface Artifact {
+  id: Id33;
+  job: Job30;
+  kind: Kind2;
+  path: Path8;
+  re: Re30;
+  ts: Ts30;
+  type: Type30;
+  v: V30;
+}
+export interface JobDone {
+  duration_sec: DurationSec;
+  id: Id34;
+  job: Job31;
+  llm_cost_usd: LlmCostUsd;
+  outputs: Outputs1;
+  re: Re31;
+  ts: Ts31;
+  type: Type31;
+  v: V31;
+}
+export interface JobCancelled {
+  id: Id35;
+  job: Job32;
+  re: Re32;
+  stage: Stage3;
+  ts: Ts32;
+  type: Type32;
+  v: V32;
+}
+export interface ErrorEv {
+  code: Code2;
+  details: Details;
+  he_message: HeMessage;
+  id: Id36;
+  job: Job33;
+  re: Re33;
+  retryable: Retryable;
+  stage: Stage4;
+  ts: Ts33;
+  type: Type33;
+  v: V33;
+}
+export interface Details {
+  [k: string]: unknown;
+}
+export interface Heartbeat {
+  id: Id37;
+  job: Job34;
+  re: Re34;
+  rss_mb: RssMb1;
+  ts: Ts34;
+  type: Type34;
+  v: V34;
+}
