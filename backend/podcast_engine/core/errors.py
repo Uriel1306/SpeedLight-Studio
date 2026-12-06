@@ -27,6 +27,7 @@ CATALOG: dict[str, tuple[str, bool]] = {
     "E_LOW_RAM": ("אין מספיק זיכרון פנוי", True),
     "E_MODEL_MISSING": ("מודל התמלול לא נמצא. הורידו אותו במסך ההגדרות", False),
     "E_MODEL_DOWNLOAD": ("הורדת המודל נכשלה", True),
+    "E_INVALID_ARGUMENT": ("ערך לא תקין בהגדרות", False),
     "E_API_KEY_MISSING": ("חסר מפתח API לספק הבינה המלאכותית שנבחר", False),
     "E_API_AUTH": ("מפתח ה-API נדחה על ידי הספק", False),
     "E_API_RATE_LIMIT": ("חרגתם ממכסת הבקשות. נסו שוב בעוד רגע", True),
@@ -67,6 +68,9 @@ WARNINGS: dict[str, str] = {
     "W_ANCHORS_NEED_REVIEW": "חלק מעוגני הדוח אינם ודאיים ודורשים בדיקה",
     "W_TIER_CHANGED": "זיכרון פנוי השתנה: תוכנית העיבוד עודכנה",
     "W_JOIN_REENCODED": "חיבור ללא קידוד מחדש לא היה אפשרי: הווידאו קודד מחדש",
+    "W_SHORTS_UNDER_MIN": "נמצאו פחות קליפים מהמינימום שהוגדר בפרסונה",
+    "W_LLM_UNKNOWN_ID": "המודל החזיר מזהי משפט לא קיימים; הם התעלמו",
+    "W_AUTO_LOCAL_ONLY": "מצב מקומי בלבד: בוצע ניקוי דטרמיניסטי בלבד, ללא הצעות בינה מלאכותית וללא קליפים",
     "W_STAGE_NOT_IMPLEMENTED": "שלבים נוספים טרם מומשו בגרסה זו",
 }
 

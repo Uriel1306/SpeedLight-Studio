@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "hypothesis"]
+dev = ["pytest", "hypothesis", "opentimelineio>=0.17"]   # OTIO only validates the hand-written .otio in tests
 
 [tool.uv]
 package = false

@@ -136,3 +136,31 @@ def test_srt_has_bom_and_a_rlm_on_every_text_line():
 def test_decisions_roundtrip_with_patches():
     d = Decisions(keeps=[Keep(id="K01", w_start=1, w_end=2, confidence="green")], audio_patches=[{"w_start": 1, "w_end": 1, "line": 2}])
     assert Decisions.model_validate(json.loads(d.model_dump_json())).audio_patches[0]["line"] == 2
+
+
+def test_sponsor_markers_at_programme_start_end_and_mid():
+    first = omap([(10, 60), (100, 140)], sponsor_blocks=[SponsorBlock(w_start=10, w_end=60)])
+    sp0 = [m for m in first.markers if m["category"] == "SPONSOR"][0]["master_frame"]
+    assert 0 <= sp0 <= 10                                                          # inside the padded first segment
+
+    first.master_frames = 600 * 50
+    first.markers = [{"category": "SPONSOR", "master_frame": 0, "note": "ספונסר"},
+                     {"category": "BEAT", "master_frame": 60 * 50, "note": "ביט"},
+                     {"category": "SPONSOR_END", "master_frame": 120 * 50, "note": "המשך"}]
+    assert cw.youtube_chapters(first)[0] == (0, "ספונסר")                           # a programme that opens with a sponsor
+
+    last = omap([(10, 60), (100, 140)], sponsor_blocks=[SponsorBlock(w_start=100, w_end=140)])
+    assert not [m for m in last.markers if m["category"] == "SPONSOR_END"]            # nothing follows: no 'continue' chapter
+
+    mid = omap([(10, 60), (100, 140), (200, 260)], sponsor_blocks=[SponsorBlock(w_start=100, w_end=140)])
+    end = [m for m in mid.markers if m["category"] == "SPONSOR_END"][0]["master_frame"]
+    seg = mid.segments[1]
+    assert end == seg.master_in + (3520 - seg.src_in) and end <= seg.master_in + seg.length        # right after word 140 (ends 70.4 s)
+
+
+def test_sponsor_end_inside_a_merged_segment_is_the_block_end_not_the_segment_end():
+    m = omap([(10, 60), (100, 140), (141, 190), (250, 300)], sponsor_blocks=[SponsorBlock(w_start=100, w_end=140)])
+    seg = next(s for s in m.segments if s.src_in <= 2500 < s.src_out)                   # word 100 starts at 50.0 s = frame 2500
+    assert seg.length > 1500                                                           # keeps 2 and 3 merged into one segment
+    end = [x for x in m.markers if x["category"] == "SPONSOR_END"][0]["master_frame"]
+    assert abs(end - (seg.master_in + (3520 - seg.src_in))) <= 1 and end < seg.master_in + seg.length - 20

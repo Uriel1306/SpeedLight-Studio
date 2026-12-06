@@ -422,6 +422,8 @@ Every mode produces the same thing:
 
 This is the single mapping from source to master. The SRT, the transcript TXT, every NLE timeline, the timecodes report and the Shorts are all derived from it. It is multi-track-ready: v1 has one video plus one audio source.
 
+`markers[]` of the offset map is `{category, master_frame, note}` with category `CAM | NOTE | SPONSOR | BEAT` (from the report) plus `SPONSOR_END` (derived by `optimize`: the first frame after a Sponsor Shield block, a "המשך" chapter). `audio_patches[]` = `{master_in, frames}`; `roomtone_path` is the tile used for patches and for assets without sound. The NLE writers (`nle_common.py`) map categories to a tag and a Resolve colour: CAM Blue, NOTE Yellow, SPONSOR Red, SPONSOR_END Pink, BEAT Green.
+
 ```jsonc
 { "schema_version": 1,
   "fps": { "num": 50, "den": 1 },             // master rate = the verified CFR rate of the primary video

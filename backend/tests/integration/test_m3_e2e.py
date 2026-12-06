@@ -47,6 +47,35 @@ def solid_spans(words: list[dict], targets: list[tuple[int, int]], n_quote: int 
     return out
 
 
+def check_nle(out: Path, omap: OffsetMap, master_frames: int) -> None:
+    """The four NLE files of a real run agree with offset_map.json and with the rendered master, frame for frame."""
+    import xml.etree.ElementTree as ET
+    from fractions import Fraction
+
+    assert master_frames == omap.master_frames
+    x = ET.parse(out / "Edit_Timeline_Premiere.xml").getroot()
+    assert int(x.findtext("sequence/duration")) == omap.master_frames
+    vc = x.findall("sequence/media/video/track/clipitem")
+    assert [(int(c.findtext("start")), int(c.findtext("end"))) for c in vc] == [(s.master_in, s.master_in + s.length) for s in omap.segments]
+    src = [s for s in omap.segments if s.kind == "source"]
+    assert [(int(c.findtext("in")), int(c.findtext("out"))) for c in vc] == [(s.src_in, s.src_out) for s in src]
+    assert all(int(c.findtext("duration")) > int(c.findtext("out")) - int(c.findtext("in")) for c in vc)        # open handles
+    assert all(p.isascii() and p.startswith("file:///") for p in (e.text for e in x.iter("pathurl")))
+    f = ET.parse(out / "Edit_Timeline.fcpxml").getroot()
+    fd = Fraction(omap.fps.den, omap.fps.num)
+    spine = f.find("library/event/project/sequence/spine")
+    assert [Fraction(c.get("offset").rstrip("s")) for c in spine.findall("asset-clip")] == [s.master_in * fd for s in omap.segments]
+    j = json.loads((out / "Edit_Timeline.otio").read_text(encoding="utf-8"))
+    assert j["metadata"]["podcaststudio"]["frames"] == omap.master_frames
+    try:
+        import opentimelineio as otio
+        assert otio.adapters.read_from_file(str(out / "Edit_Timeline.otio")).duration().to_frames() == omap.master_frames
+    except ImportError:
+        pass
+    edl = (out / "Markers_Resolve.edl").read_text(encoding="utf-8")
+    assert edl.count("|D:1") == len(omap.markers) and edl.startswith("TITLE:")
+
+
 def luma_at(path: Path, idx: int) -> float:
     with av.open(str(path)) as c:
         for i, f in enumerate(c.decode(video=0)):
@@ -104,8 +133,10 @@ def test_vfr_goes_through_rough_cut_to_a_frame_exact_master(vfr_transcribed, tmp
     assert len(inner) > 0 and np.abs(inner).max() <= np.abs(tone).max() * 1.05 + 1e-4
 
     out = pdir / "output"
-    assert sorted(f.name for f in out.iterdir()) == ["Full_Podcast_Clean.mp4", "Full_Podcast_Clean.srt", "Full_Podcast_Transcript.txt",
-                                                      "timecodes_report.txt"]
+    assert sorted(f.name for f in out.iterdir()) == sorted([
+        "Full_Podcast_Clean.mp4", "Full_Podcast_Clean.srt", "Full_Podcast_Transcript.txt", "timecodes_report.txt",
+        "Edit_Timeline_Premiere.xml", "Edit_Timeline.fcpxml", "Edit_Timeline.otio", "Markers_Resolve.edl"])
+    check_nle(out, omap, frames)
     srt = (out / "Full_Podcast_Clean.srt").read_bytes()
     assert srt.startswith(b"\xef\xbb\xbf1\n")
     for block in srt[3:].decode("utf-8").strip().split("\n\n"):
@@ -131,8 +162,12 @@ def test_sponsor_segment_flows_into_decisions_offset_map_and_timecodes(vfr_trans
     words = H.load_words(pdir)
     n = len(words)
     spans = solid_spans(words, [(5, 30), (45, 80), (100, n - 3)])
-    a = spans[1][0]
-    term = " ".join(H.clean(words[i]["text"]) for i in (a, a + 1))                     # two real words of keep 2's opening quote
+    texts = [H.clean(w["text"]) for w in words]
+    pairs = [" ".join(texts[i:i + 2]) for i in range(len(texts) - 1)]
+    a = next(i for i in range(spans[1][0], spans[1][1] - 1) if pairs[i].count(" ") == 1 and pairs.count(pairs[i]) == 1
+             and all(len(t) >= 3 for t in texts[i:i + 2]))                              # a pair that occurs exactly once overall
+    term = pairs[a]
+    spans[1] = (a, spans[1][1])                                                          # keep 2 opens with the sponsor term
     example = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
     head, _, tail = example.partition("sponsors:")
     rest = tail.split("sponsor_block_gap_sec:", 1)[1]
@@ -151,9 +186,13 @@ def test_sponsor_segment_flows_into_decisions_offset_map_and_timecodes(vfr_trans
     end = [m for m in omap.markers if m["category"] == "SPONSOR_END"]
     seg2 = [s for s in omap.segments if s.kind == "source"][1]
     assert len(sp) == 1 and 0 <= sp[0]["master_frame"] - seg2.master_in <= 10
-    assert len(end) == 1 and end[0]["master_frame"] > sp[0]["master_frame"]
+    seg2_end = seg2.master_in + seg2.length
+    assert len(end) == 1 and seg2_end - 15 <= end[0]["master_frame"] <= seg2_end             # right after the sponsor keep's last word
 
     tcs = (pdir / "output" / "timecodes_report.txt").read_text(encoding="utf-8")
     assert "SPONSOR" in tcs.split("# markers", 1)[1].split("# EDL", 1)[0]
     chap = tcs.split("# YouTube chapters\n", 1)[1].strip().splitlines()
     assert [c.split(" ", 1)[1] for c in chap] == ["פתיחה", "ספונסר", "המשך"] and chap[0].startswith("0:00 ")
+    fps = omap.fps.num // omap.fps.den
+    mm = lambda f: f"{f // fps // 60}:{f // fps % 60:02d}"  # noqa: E731
+    assert chap[1].split(" ", 1)[0] == mm(sp[0]["master_frame"]) and chap[2].split(" ", 1)[0] == mm(end[0]["master_frame"])

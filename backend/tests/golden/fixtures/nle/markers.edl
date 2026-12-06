@@ -1,0 +1,17 @@
+TITLE: Full_Podcast_Clean
+FCM: NON-DROP FRAME
+
+001  001      V     C        00:00:01:03 00:00:01:04 00:00:01:03 00:00:01:04  
+ |C:ResolveColorYellow |M:[NOTE] לשים לב / לקול |D:1
+
+002  001      V     C        00:00:27:29 00:00:27:30 00:00:27:29 00:00:27:30  
+ |C:ResolveColorRed |M:[SPONSOR] ספונסר |D:1
+
+003  001      V     C        00:00:28:29 00:00:28:30 00:00:28:29 00:00:28:30  
+ |C:ResolveColorBlue |M:[CAM] עינת בשני הפריימים |D:1
+
+004  001      V     C        00:00:47:49 00:00:48:00 00:00:47:49 00:00:48:00  
+ |C:ResolveColorPink |M:[SPONSOR] המשך |D:1
+
+005  001      V     C        00:00:50:30 00:00:50:31 00:00:50:30 00:00:50:31  
+ |C:ResolveColorGreen |M:[BEAT] meunyan_beat |D:1

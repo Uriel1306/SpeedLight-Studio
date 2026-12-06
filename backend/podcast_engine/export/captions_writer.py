@@ -139,7 +139,11 @@ def youtube_chapters(omap: OffsetMap, min_sec: int = 10, min_count: int = 3) -> 
     pts = {0: "פתיחה"}
     for m in sorted(omap.markers, key=lambda m: m["master_frame"]):
         if m["category"] in ("SPONSOR", "SPONSOR_END", "BEAT"):
-            pts.setdefault(int(m["master_frame"]), (m.get("note") or m["category"]).strip() or m["category"])
+            f, label = int(m["master_frame"]), (m.get("note") or m["category"]).strip() or m["category"]
+            if f == 0:
+                pts[0] = label                                    # a programme that opens with a sponsor keeps that label
+            else:
+                pts.setdefault(f, label)
     frames = sorted(pts)
     out: list[tuple[int, str]] = []
     for f in frames:

@@ -1,0 +1,675 @@
+{
+  "OTIO_SCHEMA": "Timeline.1",
+  "global_start_time": {
+    "OTIO_SCHEMA": "RationalTime.1",
+    "rate": 50.0,
+    "value": 0
+  },
+  "metadata": {
+    "podcaststudio": {
+      "fps": "50/1",
+      "frames": 3928,
+      "height": 1080,
+      "markers": [
+        {
+          "category": "NOTE",
+          "frame": 53,
+          "note": "לשים לב | לקול",
+          "resolve_color": "Yellow"
+        },
+        {
+          "category": "SPONSOR",
+          "frame": 1379,
+          "note": "ספונסר",
+          "resolve_color": "Red"
+        },
+        {
+          "category": "CAM",
+          "frame": 1429,
+          "note": "עינת בשני הפריימים",
+          "resolve_color": "Blue"
+        },
+        {
+          "category": "SPONSOR_END",
+          "frame": 2399,
+          "note": "המשך",
+          "resolve_color": "Pink"
+        },
+        {
+          "category": "BEAT",
+          "frame": 2530,
+          "note": "meunyan_beat",
+          "resolve_color": "Green"
+        }
+      ],
+      "sample_rate": 48000,
+      "width": 1920
+    }
+  },
+  "name": "Full_Podcast_Clean",
+  "tracks": {
+    "OTIO_SCHEMA": "Stack.1",
+    "children": [
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "children": [
+          {
+            "OTIO_SCHEMA": "Clip.2",
+            "active_media_reference_key": "DEFAULT_MEDIA",
+            "effects": [],
+            "enabled": true,
+            "markers": [
+              {
+                "OTIO_SCHEMA": "Marker.2",
+                "color": "YELLOW",
+                "comment": "לשים לב | לקול",
+                "marked_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 1
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 300
+                  }
+                },
+                "metadata": {
+                  "podcaststudio": {
+                    "category": "NOTE",
+                    "resolve_color": "Yellow"
+                  }
+                },
+                "name": "[NOTE] לשים לב | לקול"
+              }
+            ],
+            "media_references": {
+              "DEFAULT_MEDIA": {
+                "OTIO_SCHEMA": "ExternalReference.1",
+                "available_image_bounds": null,
+                "available_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 20000
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 0
+                  }
+                },
+                "metadata": {},
+                "name": "video_cfr.mp4",
+                "target_url": "file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/video_cfr.mp4"
+              }
+            },
+            "metadata": {
+              "podcaststudio": {
+                "audio_lead_frames": 0,
+                "kind": "source",
+                "master_in": 0,
+                "segment": 1
+              }
+            },
+            "name": "K01",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 1276
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 247
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Clip.2",
+            "active_media_reference_key": "DEFAULT_MEDIA",
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "media_references": {
+              "DEFAULT_MEDIA": {
+                "OTIO_SCHEMA": "ExternalReference.1",
+                "available_image_bounds": null,
+                "available_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 100
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 0
+                  }
+                },
+                "metadata": {},
+                "name": "k1.v.mp4",
+                "target_url": "file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/conform/k1.v.mp4"
+              }
+            },
+            "metadata": {
+              "podcaststudio": {
+                "audio_lead_frames": 0,
+                "kind": "asset",
+                "master_in": 1276,
+                "segment": 2
+              }
+            },
+            "name": "intro",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 100
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 0
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Clip.2",
+            "active_media_reference_key": "DEFAULT_MEDIA",
+            "effects": [],
+            "enabled": true,
+            "markers": [
+              {
+                "OTIO_SCHEMA": "Marker.2",
+                "color": "RED",
+                "comment": "ספונסר",
+                "marked_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 1
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 2500
+                  }
+                },
+                "metadata": {
+                  "podcaststudio": {
+                    "category": "SPONSOR",
+                    "resolve_color": "Red"
+                  }
+                },
+                "name": "[SPONSOR] ספונסר"
+              },
+              {
+                "OTIO_SCHEMA": "Marker.2",
+                "color": "BLUE",
+                "comment": "עינת בשני הפריימים",
+                "marked_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 1
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 2550
+                  }
+                },
+                "metadata": {
+                  "podcaststudio": {
+                    "category": "CAM",
+                    "resolve_color": "Blue"
+                  }
+                },
+                "name": "[CAM] עינת בשני הפריימים"
+              },
+              {
+                "OTIO_SCHEMA": "Marker.2",
+                "color": "PINK",
+                "comment": "המשך",
+                "marked_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 1
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 3520
+                  }
+                },
+                "metadata": {
+                  "podcaststudio": {
+                    "category": "SPONSOR_END",
+                    "resolve_color": "Pink"
+                  }
+                },
+                "name": "[SPONSOR] המשך"
+              }
+            ],
+            "media_references": {
+              "DEFAULT_MEDIA": {
+                "OTIO_SCHEMA": "ExternalReference.1",
+                "available_image_bounds": null,
+                "available_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 20000
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 0
+                  }
+                },
+                "metadata": {},
+                "name": "video_cfr.mp4",
+                "target_url": "file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/video_cfr.mp4"
+              }
+            },
+            "metadata": {
+              "podcaststudio": {
+                "audio_lead_frames": 2,
+                "kind": "source",
+                "master_in": 1376,
+                "segment": 3
+              }
+            },
+            "name": "K02",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 1026
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 2497
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Clip.2",
+            "active_media_reference_key": "DEFAULT_MEDIA",
+            "effects": [],
+            "enabled": true,
+            "markers": [
+              {
+                "OTIO_SCHEMA": "Marker.2",
+                "color": "GREEN",
+                "comment": "meunyan_beat",
+                "marked_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 1
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 5125
+                  }
+                },
+                "metadata": {
+                  "podcaststudio": {
+                    "category": "BEAT",
+                    "resolve_color": "Green"
+                  }
+                },
+                "name": "[BEAT] meunyan_beat"
+              }
+            ],
+            "media_references": {
+              "DEFAULT_MEDIA": {
+                "OTIO_SCHEMA": "ExternalReference.1",
+                "available_image_bounds": null,
+                "available_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 20000
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 0
+                  }
+                },
+                "metadata": {},
+                "name": "video_cfr.mp4",
+                "target_url": "file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/video_cfr.mp4"
+              }
+            },
+            "metadata": {
+              "podcaststudio": {
+                "audio_lead_frames": 2,
+                "kind": "source",
+                "master_in": 2402,
+                "segment": 4
+              }
+            },
+            "name": "K03",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 1526
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 4997
+              }
+            }
+          }
+        ],
+        "effects": [],
+        "enabled": true,
+        "kind": "Video",
+        "markers": [],
+        "metadata": {},
+        "name": "V1",
+        "source_range": null
+      },
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "children": [
+          {
+            "OTIO_SCHEMA": "Clip.2",
+            "active_media_reference_key": "DEFAULT_MEDIA",
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "media_references": {
+              "DEFAULT_MEDIA": {
+                "OTIO_SCHEMA": "ExternalReference.1",
+                "available_image_bounds": null,
+                "available_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 20000
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 0
+                  }
+                },
+                "metadata": {},
+                "name": "audio_48k.wav",
+                "target_url": "file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/audio_48k.wav"
+              }
+            },
+            "metadata": {
+              "podcaststudio": {
+                "audio_lead_frames": 0,
+                "kind": "source",
+                "master_in": 0,
+                "segment": 1
+              }
+            },
+            "name": "K01 (A)",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 1276
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 247
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Clip.2",
+            "active_media_reference_key": "DEFAULT_MEDIA",
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "media_references": {
+              "DEFAULT_MEDIA": {
+                "OTIO_SCHEMA": "ExternalReference.1",
+                "available_image_bounds": null,
+                "available_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 100
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 0
+                  }
+                },
+                "metadata": {},
+                "name": "k1.a.wav",
+                "target_url": "file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/conform/k1.a.wav"
+              }
+            },
+            "metadata": {
+              "podcaststudio": {
+                "audio_lead_frames": 0,
+                "kind": "asset",
+                "master_in": 1276,
+                "segment": 2
+              }
+            },
+            "name": "intro (A)",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 100
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 0
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Gap.1",
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "metadata": {},
+            "name": "",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 1024
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 0
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Clip.2",
+            "active_media_reference_key": "DEFAULT_MEDIA",
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "media_references": {
+              "DEFAULT_MEDIA": {
+                "OTIO_SCHEMA": "ExternalReference.1",
+                "available_image_bounds": null,
+                "available_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 20000
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 0
+                  }
+                },
+                "metadata": {},
+                "name": "audio_48k.wav",
+                "target_url": "file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/audio_48k.wav"
+              }
+            },
+            "metadata": {
+              "podcaststudio": {
+                "audio_lead_frames": 2,
+                "kind": "source",
+                "master_in": 2402,
+                "segment": 4
+              }
+            },
+            "name": "K03 (A)",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 1528
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 4995
+              }
+            }
+          }
+        ],
+        "effects": [],
+        "enabled": true,
+        "kind": "Audio",
+        "markers": [],
+        "metadata": {},
+        "name": "A1",
+        "source_range": null
+      },
+      {
+        "OTIO_SCHEMA": "Track.1",
+        "children": [
+          {
+            "OTIO_SCHEMA": "Gap.1",
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "metadata": {},
+            "name": "",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 1374
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 0
+              }
+            }
+          },
+          {
+            "OTIO_SCHEMA": "Clip.2",
+            "active_media_reference_key": "DEFAULT_MEDIA",
+            "effects": [],
+            "enabled": true,
+            "markers": [],
+            "media_references": {
+              "DEFAULT_MEDIA": {
+                "OTIO_SCHEMA": "ExternalReference.1",
+                "available_image_bounds": null,
+                "available_range": {
+                  "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 20000
+                  },
+                  "start_time": {
+                    "OTIO_SCHEMA": "RationalTime.1",
+                    "rate": 50.0,
+                    "value": 0
+                  }
+                },
+                "metadata": {},
+                "name": "audio_48k.wav",
+                "target_url": "file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/audio_48k.wav"
+              }
+            },
+            "metadata": {
+              "podcaststudio": {
+                "audio_lead_frames": 2,
+                "kind": "source",
+                "master_in": 1376,
+                "segment": 3
+              }
+            },
+            "name": "K02 (A)",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 1028
+              },
+              "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 50.0,
+                "value": 2495
+              }
+            }
+          }
+        ],
+        "effects": [],
+        "enabled": true,
+        "kind": "Audio",
+        "markers": [],
+        "metadata": {},
+        "name": "A2",
+        "source_range": null
+      }
+    ],
+    "effects": [],
+    "enabled": true,
+    "markers": [],
+    "metadata": {},
+    "name": "tracks",
+    "source_range": null
+  }
+}

@@ -171,16 +171,17 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
         if not tr.words:
             break
         f = tb.time_to_frame(tb.float_to_fraction(tr.words[min(sb.w_start, len(tr.words) - 1)].start), rate, "floor")
-        mf = off.src_frame_to_master(omap, "V1", f)
-        if mf is None:
-            nxt = [x for x in off.source_segments(omap) if x.src_in >= f]
-            mf = nxt[0].master_in if nxt else None
+        mf = off.src_frame_to_master(omap, "V1", f)               # a block is made of keeps, so its first word is always kept
         if mf is not None and not any(m["category"] == "SPONSOR" and m["master_frame"] == mf for m in omap.markers):
             omap.markers.append({"category": "SPONSOR", "master_frame": mf, "note": "ספונסר"})
         f1 = tb.time_to_frame(tb.float_to_fraction(tr.words[min(sb.w_end, len(tr.words) - 1)].end), rate, "ceil")
         e = off.src_frame_to_master(omap, "V1", max(0, f1 - 1))
-        if e is not None and e + 1 < omap.master_frames:        # programme continues after the block: a chapter of its own
-            omap.markers.append({"category": "SPONSOR_END", "master_frame": e + 1, "note": "המשך"})
+        holder = next((x for x in omap.segments if e is not None and x.master_in <= e < x.master_in + x.length), None)
+        if holder is not None:
+            mk = min(e + 1, holder.master_in + holder.length)         # the frame after the block's last kept word
+            tail = holder.master_in + holder.length - mk
+            if holder is not omap.segments[-1] or tail > (c.pads.after_ms * rate.num) // (1000 * rate.den) + 1:
+                omap.markers.append({"category": "SPONSOR_END", "master_frame": mk, "note": "המשך"})   # programme goes on after it
     errs = off.check_invariants(omap, total_frames)
     if errs:
         raise EngineError("E_INTERNAL", details={"offset_map": errs[:5]})

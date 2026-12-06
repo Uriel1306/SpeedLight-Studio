@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.9">
+  <resources>
+    <format id="r1" name="FFVideoFormat1080p50" frameDuration="1/50s" width="1920" height="1080" />
+    <asset id="r2" name="video_cfr.mp4" start="0s" duration="400s" hasVideo="1" hasAudio="0" format="r1">
+      <media-rep kind="original-source" src="file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/video_cfr.mp4" />
+    </asset>
+    <asset id="r3" name="k1.v.mp4" start="0s" duration="2s" hasVideo="1" hasAudio="0" format="r1">
+      <media-rep kind="original-source" src="file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/conform/k1.v.mp4" />
+    </asset>
+    <asset id="r4" name="audio_48k.wav" start="0s" duration="400s" hasVideo="0" hasAudio="1" audioSources="1" audioChannels="1" audioRate="48000">
+      <media-rep kind="original-source" src="file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/audio_48k.wav" />
+    </asset>
+    <asset id="r5" name="k1.a.wav" start="0s" duration="2s" hasVideo="0" hasAudio="1" audioSources="1" audioChannels="1" audioRate="48000">
+      <media-rep kind="original-source" src="file:///C:/Users/%D7%A2%D7%95%D7%96%D7%A8/Documents/%D7%A9%D7%91%20%D7%99%D7%90/%D7%A4%D7%A8%D7%95%D7%99%D7%A7%D7%98%20%D7%91%D7%93%D7%99%D7%A7%D7%94/.studio/cache/conform/k1.a.wav" />
+    </asset>
+  </resources>
+  <library>
+    <event name="Full_Podcast_Clean">
+      <project name="Full_Podcast_Clean">
+        <sequence format="r1" duration="1964/25s" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+          <spine>
+            <asset-clip ref="r2" offset="0s" name="K01" start="247/50s" duration="638/25s" format="r1" tcFormat="NDF">
+              <asset-clip ref="r4" lane="-1" offset="247/50s" name="K01 (A)" start="247/50s" duration="638/25s" />
+              <marker start="6s" duration="1/50s" value="[NOTE] לשים לב | לקול" />
+            </asset-clip>
+            <asset-clip ref="r3" offset="638/25s" name="intro" start="0s" duration="2s" format="r1" tcFormat="NDF">
+              <asset-clip ref="r5" lane="-1" offset="0s" name="intro (A)" start="0s" duration="2s" />
+            </asset-clip>
+            <asset-clip ref="r2" offset="688/25s" name="K02" start="2497/50s" duration="513/25s" format="r1" tcFormat="NDF">
+              <asset-clip ref="r4" lane="-1" offset="499/10s" name="K02 (A)" start="499/10s" duration="514/25s" />
+              <marker start="50s" duration="1/50s" value="[SPONSOR] ספונסר" />
+              <marker start="51s" duration="1/50s" value="[CAM] עינת בשני הפריימים" />
+              <marker start="352/5s" duration="1/50s" value="[SPONSOR] המשך" />
+            </asset-clip>
+            <asset-clip ref="r2" offset="1201/25s" name="K03" start="4997/50s" duration="763/25s" format="r1" tcFormat="NDF">
+              <asset-clip ref="r4" lane="-1" offset="999/10s" name="K03 (A)" start="999/10s" duration="764/25s" />
+              <marker start="205/2s" duration="1/50s" value="[BEAT] meunyan_beat" />
+            </asset-clip>
+          </spine>
+        </sequence>
+      </project>
+    </event>
+  </library>
+</fcpxml>

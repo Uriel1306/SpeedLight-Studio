@@ -7,12 +7,13 @@ from ..core import paths
 from ..core.atomic import write_bytes_atomic
 from ..core.errors import EngineError
 from ..export import captions_writer as cw
+from ..export import edl_markers, fcpxml_writer, nle_common, otio_writer, xmeml_writer
 from ..export.master_render import render_master
 from ..models.timeline import Decisions, OffsetMap
 from . import jobs
 from .decide import load_transcript
 
-VERSION = "2"
+VERSION = "3"
 
 
 def cache_key(ctx: jobs.JobContext) -> str:
@@ -54,7 +55,35 @@ def run_export(ctx: jobs.JobContext) -> dict[str, str]:
     write_bytes_atomic(files["srt"], cw.write_srt(cues, sub.rtl_mode == "rlm", sub.bom))
     write_bytes_atomic(files["txt"], cw.write_txt(tr, omap, sub.bom))
     write_bytes_atomic(files["timecodes"], cw.write_timecodes(omap, {k.id: k.confidence for k in dec.keeps}))
+    files.update(write_nle(ctx, omap, out_dir))
     return {k: ctx.rel(v) for k, v in files.items()}
+
+
+def write_nle(ctx: jobs.JobContext, omap: OffsetMap, out_dir: Path) -> dict[str, Path]:
+    """Premiere xmeml, FCPXML, OTIO and Resolve marker EDL, all from the same offset map (open handles on whole files)."""
+    import soundfile as sf
+
+    from ..core import offsets as off
+    from .optimize import load_media_info, video_frames
+
+    info = load_media_info(ctx)
+    rate = off.rate_of(omap)
+    a1 = next((s for s in omap.sources if s.id == "A1"), None)
+    frames = {"V1": video_frames(info, rate)}
+    ch = 1
+    if a1 is not None:
+        with sf.SoundFile(str(ctx.project_dir / a1.path)) as f:
+            frames["A1"] = -(-f.frames * rate.num // (f.samplerate * rate.den))      # ceil: never shorter than a clip's out
+            ch = f.channels
+    v = info.video
+    tl = nle_common.build(omap, ctx.project_dir.resolve(), "Full_Podcast_Clean", frames, (v.width, v.height) if v else (1920, 1080), ch)
+    outs = {"xmeml": ("Edit_Timeline_Premiere.xml", xmeml_writer.write), "fcpxml": ("Edit_Timeline.fcpxml", fcpxml_writer.write),
+            "otio": ("Edit_Timeline.otio", otio_writer.write), "edl_markers": ("Markers_Resolve.edl", edl_markers.write)}
+    res = {}
+    for key, (fname, fn) in outs.items():
+        res[key] = out_dir / fname
+        write_bytes_atomic(res[key], fn(tl))
+    return res
 
 
 IMPL = jobs.StageImpl(VERSION, cache_key, run_export)

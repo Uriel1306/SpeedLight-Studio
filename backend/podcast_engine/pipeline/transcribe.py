@@ -18,7 +18,7 @@ from ..models.transcript import Sentence, Transcript, Word
 from . import jobs
 from .asr_worker import chunk_path
 
-VERSION = "1"
+VERSION = "2"
 SEARCH_SEC = 15.0
 VALLEY_WIN = 30                 # 30 × 10 ms envelope samples = 300 ms
 QUIET_DBFS = -45.0
@@ -62,7 +62,8 @@ def _valley(env: np.ndarray, lo: int, hi: int) -> tuple[int, float]:
     return lo + j + VALLEY_WIN // 2, float(20 * np.log10(max(means[j], 1e-9)))
 
 
-def plan_chunks(env: np.ndarray, total_sec: float, chunk_sec: float, *, start_sec: float = 0.0, first_idx: int = 0) -> Plan:
+def plan_chunks(env: np.ndarray, total_sec: float, chunk_sec: float, *, start_sec: float = 0.0, first_idx: int = 0,
+                prev_overlap: bool = False) -> Plan:
     """Chunk cores tile [start_sec, total_sec). Each boundary is snapped to the quietest 300 ms valley within
     ±SEARCH_SEC of the nominal one; a boundary that is not quiet gets OVERLAP_SEC of decode overlap each side."""
     if chunk_sec < 30 or total_sec <= 0:
@@ -83,7 +84,7 @@ def plan_chunks(env: np.ndarray, total_sec: float, chunk_sec: float, *, start_se
             overlap_end = level > QUIET_DBFS
             if overlap_end and "W_CHUNK_NO_SILENCE" not in plan.warnings:
                 plan.warnings.append("W_CHUNK_NO_SILENCE")
-        ov_start = bool(plan.chunks and plan.chunks[-1].overlap)
+        ov_start = plan.chunks[-1].overlap if plan.chunks else prev_overlap     # a resumed plan continues the kept prefix
         plan.chunks.append(Chunk(idx, pos, end,
                                  max(0.0, pos - OVERLAP_SEC) if ov_start else pos,
                                  min(total_sec, end + OVERLAP_SEC) if overlap_end else end,
@@ -175,7 +176,8 @@ def make_plan(ctx: jobs.JobContext, stage_key: str, env: np.ndarray, total: floa
         if n >= len(kept):
             p.unlink(missing_ok=True)
     start = kept[-1].core_end if kept else 0.0
-    rest = plan_chunks(env, total, chunk_sec, start_sec=start, first_idx=len(kept)) if start < total - 1e-6 else Plan()
+    rest = plan_chunks(env, total, chunk_sec, start_sec=start, first_idx=len(kept),
+                       prev_overlap=bool(kept and kept[-1].overlap)) if start < total - 1e-6 else Plan()
     for c in rest.chunks:
         c.key = _chunk_key(stage_key, c)
     for w in rest.warnings:

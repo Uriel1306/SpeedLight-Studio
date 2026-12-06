@@ -67,3 +67,21 @@ def test_sentences_split_on_punctuation_and_gaps():
     assert [s.id for s in sents] == ["U0001", "U0002", "U0003"]
     assert sents[0].text == "שלום עולם." and (sents[0].w0, sents[0].w1) == (1, 2)
     assert sents[2].text == "עכשיו"
+
+
+def test_resumed_plan_equals_the_uninterrupted_plan_including_join_overlap():
+    """A resume keeps the done prefix and re-plans the rest; the result must be the plan an uninterrupted run would make."""
+    import numpy as np
+
+    from podcast_engine.pipeline.transcribe import plan_chunks
+
+    rng = np.random.default_rng(3)
+    env = (0.05 + 0.05 * rng.random(100 * 400)).astype("float32")           # loud everywhere: every join gets overlap
+    full = plan_chunks(env, 400.0, 60.0)
+    assert any(c.overlap for c in full.chunks[:-1])
+    for k in range(1, len(full.chunks)):
+        kept = full.chunks[:k]
+        rest = plan_chunks(env, 400.0, 60.0, start_sec=kept[-1].core_end, first_idx=k, prev_overlap=kept[-1].overlap)
+        assert [c.as_dict() for c in kept + rest.chunks] == [c.as_dict() for c in full.chunks], k
+    for a, b in zip(full.chunks, full.chunks[1:]):
+        assert a.core_end == b.core_start and a.dec_start <= a.core_start and a.dec_end >= a.core_end
