@@ -17,3 +17,9 @@
 - Resume now continues the join overlap of the kept prefix (`plan_chunks(prev_overlap=...)`), found by the Task 1 Critic; covered by `test_resumed_plan_equals_the_uninterrupted_plan_including_join_overlap`.
 - NLE timelines all start at 00:00:00:00 (not Resolve's 01:00:00:00); import `Markers_Resolve.edl` on a timeline starting at 0.
 - OTIO is hand-written JSON; `opentimelineio` is a dev dependency used only to validate it in tests.
+
+## Where the autonomous run stopped (usage limit)
+- Committed: Task 1 + M4 (commit `1024490`). Clean full suite before that commit: 204 passed; unit suite after the last small fixes: 160 passed.
+- Uncommitted M5 groundwork in `backend/podcast_engine/intelligence/`: `guardrails.py` (+ `tests/unit/test_guardrails.py`, 4 passing), `llm_client.py` and `auto_edit.py` (written, importable, NOT yet tested or Critic-reviewed). New catalog codes `E_INVALID_ARGUMENT`, `W_SHORTS_UNDER_MIN`, `W_LLM_UNKNOWN_ID`, `W_AUTO_LOCAL_ONLY` are in `core/errors.py`.
+- Next for M5: structured `few_shot` model in `models/persona.py` (+ example persona, schema regen); `JobContext.keys` / `llm_factory` in `pipeline/jobs.py`; `mode: auto` in `decide.run_decide` (local-only path uses deterministic cleanup); per-short render + `Shorts/Short_NN.mp4/.srt` in export; LlmClient tests with a fake provider (retry/backoff, `E_LOCAL_ONLY` with sockets blocked); E2E with mocked LLM; then Critic.
+- Environment blockers: the Rust toolchain (`cargo`) is NOT installed (M6 needs a one-time rustup + MSVC build tools install, which needs your approval); Node 24 is available (M7); PyInstaller is not installed in the backend venv (M8).
