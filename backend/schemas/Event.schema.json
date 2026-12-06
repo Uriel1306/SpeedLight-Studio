@@ -3410,6 +3410,18 @@
     "WorkspaceInfo": {
       "additionalProperties": false,
       "properties": {
+        "cloud_sync": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cloud Sync"
+        },
         "created_marker": {
           "default": false,
           "title": "Created Marker",

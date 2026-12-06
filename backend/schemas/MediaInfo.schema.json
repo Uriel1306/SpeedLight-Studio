@@ -155,6 +155,23 @@
       "title": "Audio Offset Sec",
       "type": "number"
     },
+    "audio_sync_confidence": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Audio Sync Confidence"
+    },
+    "audio_sync_method": {
+      "default": "embedded",
+      "title": "Audio Sync Method",
+      "type": "string"
+    },
     "conformed_path": {
       "anyOf": [
         {

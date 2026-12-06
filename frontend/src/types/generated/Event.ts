@@ -74,6 +74,7 @@ export type Re3 = string | null;
 export type Ts3 = string | null;
 export type Type3 = "pong";
 export type V3 = number;
+export type CloudSync = string | null;
 export type CreatedMarker = boolean;
 export type Id4 = string | null;
 export type Job4 = string | null;
@@ -481,6 +482,7 @@ export interface Pong {
   v: V3;
 }
 export interface WorkspaceInfo {
+  cloud_sync: CloudSync;
   created_marker: CreatedMarker;
   id: Id4;
   job: Job4;

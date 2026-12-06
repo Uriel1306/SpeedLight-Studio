@@ -127,10 +127,24 @@ def build_sentences(words: list[Word]) -> list[Sentence]:
 
 
 # ---------------------------------------------------------------------------------------- stage
+MAX_HOTWORDS = 40
+
+
+def hotwords_of(ctx: jobs.JobContext) -> list[str]:
+    """Persona names/terms that bias the decoder. A missing or broken persona simply means no hotwords (decide reports it)."""
+    from ..workspace import profiles
+
+    try:
+        words = profiles.load_persona(ctx.project_dir, ctx.state.settings.persona_path).persona.asr.hotwords
+    except EngineError:
+        return []
+    return [w.strip() for w in words if isinstance(w, str) and w.strip()][:MAX_HOTWORDS]
+
+
 def cache_key(ctx: jobs.JobContext) -> str:
     ing = ctx.state.stages["ingest"]
     return jobs.sha("transcribe", VERSION, ing.cache_key, paths.MODEL_NAME, paths.MODEL_REVISION,
-                    hardware.profile().compute_type)
+                    hardware.profile().compute_type, hotwords_of(ctx))
 
 
 def _chunk_key(stage_key: str, c: Chunk) -> str:
@@ -229,6 +243,11 @@ def run_transcribe(ctx: jobs.JobContext) -> dict[str, str]:
         cmd = [sys.executable, *(["asr-worker"] if getattr(sys, "frozen", False) else ["-m", "podcast_engine.pipeline.asr_worker"]), "--model", str(ctx.asr_model),
                "--wav", str(wav16), "--plan", str(plan_file), "--out", str(asr_dir), "--threads", str(ctx.plan.cpu_threads),
                "--compute-type", prof.compute_type, "--device", prof.device]
+        hot = hotwords_of(ctx)
+        if hot:
+            hot_file = asr_dir / "hotwords.json"
+            hot_file.write_text(json.dumps(hot, ensure_ascii=False), encoding="utf-8")
+            cmd += ["--hotwords-file", str(hot_file)]
         res = run(cmd, cancel=ctx.cancel, cwd=BACKEND_ROOT, on_stdout_line=on_line, check=False, stage=stage)
         if res.returncode != 0 or not all(chunk_path(asr_dir, c.idx).exists() for c in plan.chunks):
             tail = res.stderr.decode("utf-8", "replace")[-400:]

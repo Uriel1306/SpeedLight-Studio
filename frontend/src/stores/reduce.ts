@@ -31,7 +31,7 @@ export type EngineHealth = "starting" | "ready" | "down";
 export interface AppData {
   engine: { health: EngineHealth; reason: string | null; logPath: string | null; version: string | null };
   hardware: EventOf<"hardware"> | null;
-  workspace: { path: string | null; id: string | null; marker: boolean };
+  workspace: { path: string | null; id: string | null; marker: boolean; cloudSync: string | null };
   projects: ProjectSummary[];
   job: JobView;
   metrics: Record<string, EpisodeMetrics | null>;
@@ -64,7 +64,7 @@ export function blankJob(): JobView {
 export function initialData(): AppData {
   return {
     engine: { health: "starting", reason: null, logPath: null, version: null }, hardware: null,
-    workspace: { path: null, id: null, marker: false }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
+    workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
     modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, assets: null,
     lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0,
   };
@@ -94,7 +94,7 @@ export function reduce(s: AppData, e: Event): AppData {
     case "hardware":
       return { ...d, hardware: e, job: { ...d.job, freeRamGb: e.ram_free_gb } };
     case "workspace_info":
-      return { ...d, workspace: { path: e.path, id: e.workspace_id, marker: e.marker_present } };
+      return { ...d, workspace: { path: e.path, id: e.workspace_id, marker: e.marker_present, cloudSync: e.cloud_sync ?? null } };
     case "projects":
       return { ...d, projects: e.items };
     case "project_created":

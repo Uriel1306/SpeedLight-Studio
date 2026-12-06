@@ -238,6 +238,7 @@ class WorkspaceInfo(Ev):
     workspace_id: str | None
     marker_present: bool
     created_marker: bool = False
+    cloud_sync: str | None = None           # e.g. "OneDrive": the workspace sits inside a syncing folder
 
 
 class WorkspaceFound(Ev):

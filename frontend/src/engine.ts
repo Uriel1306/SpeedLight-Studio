@@ -4,7 +4,7 @@ import type { Command, Event } from "./types/protocol";
 
 export type EngineStatus =
   | { state: "starting"; generation: number }
-  | { state: "crashed" | "hello_timeout" | "unresponsive" | "spawn_failed"; exit_code?: number | null; log_path?: string; reason?: string };
+  | { state: "crashed" | "hello_timeout" | "unresponsive" | "cancel_timeout" | "spawn_failed"; exit_code?: number | null; log_path?: string; reason?: string };
 
 export interface Bridge {
   send(line: string): Promise<void>;

@@ -18,6 +18,14 @@ async function mountWithProject(over: Record<string, unknown> = {}) {
   await emit({ type: "projects", root: "C:/ws", items: [summary(over)] });
 }
 
+describe("Hub workspace warnings", () => {
+  it("warns when the workspace is inside a cloud-sync folder", async () => {
+    await mountWithProject();
+    await emit({ type: "workspace_info", path: "C:/Users/x/OneDrive/ws", workspace_id: "w", marker_present: true, created_marker: false, cloud_sync: "OneDrive" });
+    expect(screen.getByRole("alert").textContent).toContain("OneDrive");
+  });
+});
+
 describe("Hub + KISS-1 cleanup", () => {
   it("shows the storage footer and cleans the cache only after confirmation", async () => {
     await mountWithProject();

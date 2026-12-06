@@ -136,3 +136,10 @@ def test_release_builds_only_run_the_bundled_engine():
     s = TEXT["sidecar.rs"]
     assert s.index("cfg!(debug_assertions)") < s.index("PODCASTSTUDIO_ENGINE_EXE")
     assert 'return Err("engine_missing".into())' in s
+
+
+def test_watchdog_and_cancel_escalation_match_the_spec():
+    s = TEXT["sidecar.rs"]
+    assert "SILENCE_LIMIT: Duration = Duration::from_secs(30)" in s
+    assert "CANCEL_GRACE: Duration = Duration::from_secs(5)" in s and '"cancel_timeout"' in s
+    assert "arm_cancel_watch(&app, &line)" in TEXT["commands.rs"]

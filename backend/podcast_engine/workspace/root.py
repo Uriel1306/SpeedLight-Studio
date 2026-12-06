@@ -24,6 +24,20 @@ class WorkspaceInfo:
     created_marker: bool = False
 
 
+CLOUD_SYNC_FOLDERS = {"onedrive": "OneDrive", "dropbox": "Dropbox", "google drive": "Google Drive", "googledrive": "Google Drive",
+                      "icloud": "iCloud", "box": "Box", "pcloud": "pCloud", "mega": "MEGA"}
+
+
+def cloud_sync_provider(path: str | Path) -> str | None:
+    """Name of a cloud-sync client whose folder contains `path` (a syncing workspace corrupts big in-flight writes)."""
+    for part in Path(path).parts:
+        low = part.lower()
+        for key, name in CLOUD_SYNC_FOLDERS.items():
+            if low == key or low.startswith(key + " ") or low.startswith(key + "-"):
+                return name
+    return None
+
+
 def read_marker(root: Path) -> dict | None:
     try:
         data = json.loads((root / MARKER).read_text(encoding="utf-8"))

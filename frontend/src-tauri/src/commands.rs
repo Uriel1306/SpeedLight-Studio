@@ -31,8 +31,10 @@ fn within(root: &std::path::Path, path: &std::path::Path) -> bool {
 
 /// UI -> engine: one NDJSON command line. `init`, `set_api_keys` and `shutdown` are Rust-only and refused here.
 #[tauri::command(async)]
-pub fn engine_send(line: String, sidecar: State<'_, Arc<Sidecar>>) -> Res<()> {
-    sidecar.send_from_ui(&line)
+pub fn engine_send(line: String, app: AppHandle, sidecar: State<'_, Arc<Sidecar>>) -> Res<()> {
+    sidecar.send_from_ui(&line)?;
+    sidecar.arm_cancel_watch(&app, &line);
+    Ok(())
 }
 
 #[tauri::command(async)]

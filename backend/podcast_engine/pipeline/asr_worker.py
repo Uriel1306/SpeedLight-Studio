@@ -37,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--lang", default="he")
     ap.add_argument("--beam", type=int, default=5)
+    ap.add_argument("--hotwords-file", default=None)
     a = ap.parse_args(argv)
 
     import numpy as np
@@ -56,6 +57,10 @@ def main(argv: list[str] | None = None) -> int:
     from faster_whisper import WhisperModel
 
     model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, cpu_threads=a.threads, num_workers=1)
+    hot = None
+    if a.hotwords_file:
+        words = json.loads(Path(a.hotwords_file).read_text(encoding="utf-8"))
+        hot = " ".join(str(x) for x in words) or None
     delay = float(os.environ.get("PODCASTSTUDIO_ASR_CHUNK_DELAY", "0") or 0)
     with sf.SoundFile(a.wav) as f:
         sr = f.samplerate
@@ -66,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
                 audio = audio.mean(axis=1)
             audio = np.ascontiguousarray(audio, dtype=np.float32)
             segments, _info = model.transcribe(audio, language=a.lang, beam_size=a.beam, word_timestamps=True,
-                                               condition_on_previous_text=False, vad_filter=False)
+                                               condition_on_previous_text=False, vad_filter=False, hotwords=hot)
             words = []
             for seg in segments:
                 for w in seg.words or []:

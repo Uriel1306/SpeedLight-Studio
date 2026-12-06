@@ -1,7 +1,7 @@
 # HANDOFF.md
 
 ## State (2026-12-07)
-- **M0-M5 backend done** (Critic-approved, then audited). Final counts: Python unit 301 + integration 49 passed; frontend tsc clean, 120 vitest, vite build OK; Rust static tests included in unit (IPC, E2E rough-cut, mocked-LLM auto+Shorts E2E with a Hebrew workspace, `E_LOCAL_ONLY`). `gen_schemas.py --check` clean (also writes `frontend/src/types/generated/errorCatalog.json`).
+- **M0-M5 backend done** (Critic-approved, then audited). Final counts: Python unit 309 + integration 49 passed; frontend tsc clean, 122 vitest, vite build OK; Rust static tests included in unit (IPC, E2E rough-cut, mocked-LLM auto+Shorts E2E with a Hebrew workspace, `E_LOCAL_ONLY`). `gen_schemas.py --check` clean (also writes `frontend/src/types/generated/errorCatalog.json`).
 - M5 delivered: provider-neutral `LlmClient` (Gemini default, Anthropic), live `list_models`/`test_model`, sliding-window map-reduce (`intelligence/windows.py`, `auto_edit.py`), deterministic `guardrails.py` (sentence snapping, duration fitting on the cleaned duration, Sponsor Shield, count bounds, LLM removal cap 50 %), Shorts render, `Shorts_Rationale.md`, `Episode_Metrics.json`, cache cleanup, review overrides (drop-only) + pause-for-review flow, resumable SHA256 ASR model downloader.
 - **M7 frontend done**: tsc clean, 118 vitest tests, `vite build` OK. `src/lib/tauriBridge.ts` is the single typed seam (dev bridge outside Tauri).
 - **M6 Rust code-complete, NOT compiled** (no cargo here). Static guarantees are tested by `backend/tests/unit/test_rust_shell_static.py`. M8 packaging scripts written and unit-tested with a mocked PyInstaller.
@@ -27,12 +27,15 @@
 - Half-downloaded model dir (`.download_incomplete`) fails preflight; `start_job` refused during a model download; previews are latest-wins + cancellable (also on shutdown).
 - IPC line read is size-capped before buffering; `from_stage`/`until_stage` are typed literals; engine data dir is `%LOCALAPPDATA%` (`app_local_data_dir`); release gate fails an "lgpl" label when PyAV GPL libs ship.
 
-## Known gaps NOT fixed (from the audit; need product decisions or larger work)
-- **External recorder audio is not synced** (no xcorr / `offset_samples`; ingest assumes offset 0). Do not use `inputs.audio` for a separately started recorder until implemented.
-- NLE J-cut: the previous clip's audio is not trimmed where the next one starts early (master crossfade is correct).
-- Review is "pause + drop-only overrides"; no alternatives dropdown, ±1-word nudges or Short title edits. No cancel-escalation timer (Rust/UI), watchdog 20 s (spec 30 s).
-- ASR: `persona.asr.hotwords` not passed, beam 5 (spec 1), VAD off in chunks; no warm worker in Tier 3.
-- LLM: no Gemini context caching, Anthropic cache 5 min, no `gemini_tier` setting; no OneDrive/Dropbox folder warning; `encoders.yaml` / `models/llm.py` not split out; Shorts crop 9:16 uses fixed center crop; no code signing; LGPL-vs-GPL FFmpeg decision still open.
+## Second pass (after the audit) — also fixed
+- External recorder audio is now aligned to the camera by FFT cross-correlation (`pipeline/audio_sync.py`; `media_info.audio_sync_method/confidence`; `W_AUDIO_SYNC_LOW` when unreliable). Unit tests (±offsets, unrelated audio) + an ffmpeg integration test (1.5 s recorder lead).
+- Persona `asr.hotwords` now reach faster-whisper (and the transcribe cache key). Watchdog is 30 s; cancel escalation (no `job_cancelled` within 5 s -> Job Object kill + `cancel_timeout` status). Cloud-sync folder warning (OneDrive/Dropbox/...) on the Hub.
+
+## Known gaps NOT fixed (need a product decision or are larger features)
+- NLE J-cut keeps the previous clip's audio on its own track through the lead frames (editor-friendly overlap; the master crossfades). Not a drift bug.
+- Review is "pause + drop-only overrides"; no alternatives dropdown, +-1-word nudges or Short title edits (M7 exit criterion "change one alternative" is unmet).
+- ASR beam is 5 (spec says 1: a speed/quality trade-off to decide with a real Hebrew sample), VAD off in chunks, no warm worker in Tier 3.
+- LLM: no Gemini context caching, Anthropic cache 5 min, no `gemini_tier` setting (free-tier warning shows for every Gemini run). Shorts render sequentially with a fixed centre 9:16 crop. `encoders.yaml` / `models/llm.py` not split out. No code signing; LGPL-vs-GPL FFmpeg decision open.
 
 ## Documented deviations
 - `list_models`/`test_model` without `project_dir` skip the `allow_cloud` check (they are explicit user actions in Settings); free-tier warning shows for any Gemini run; Shorts render sequentially; Anthropic prompt cache is 5 min; CLI `run --mode auto` passes no keys; `uv.lock` not regenerated after adding google-genai/anthropic.

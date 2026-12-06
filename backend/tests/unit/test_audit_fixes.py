@@ -195,3 +195,30 @@ def test_unrelated_audio_has_low_confidence():
 
     sr = asy.SYNC_SR
     assert asy.estimate_offset(_speechlike(20, sr, 1), _speechlike(30, sr, 2), sr)[1] < asy.MIN_CONFIDENCE
+
+
+def test_persona_hotwords_reach_the_asr_worker_and_the_cache_key(tmp_path):
+    import inspect
+    from types import SimpleNamespace
+
+    from podcast_engine.pipeline import asr_worker, transcribe
+
+    pdir = tmp_path / "p"
+    (pdir / ".studio").mkdir(parents=True)
+    src = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+    (pdir / ".studio" / "editorial_persona.yaml").write_text(src, encoding="utf-8")
+    ctx = SimpleNamespace(project_dir=pdir, state=SimpleNamespace(settings=SimpleNamespace(persona_path=None)))
+    assert transcribe.hotwords_of(ctx) == ["עינת", "אלי", "למי אכפת", "סופר-פארם", "ההסתדרות", "מעוניין"]
+    (pdir / ".studio" / "editorial_persona.yaml").write_text("nonsense: [", encoding="utf-8")
+    assert transcribe.hotwords_of(ctx) == []
+    assert "--hotwords-file" in inspect.getsource(asr_worker.main) and "hotwords=hot" in inspect.getsource(asr_worker.main)
+    assert "--hotwords-file" in inspect.getsource(transcribe)
+
+
+def test_cloud_sync_folders_are_recognised():
+    from podcast_engine.workspace.root import cloud_sync_provider as c
+
+    assert c("C:/Users/אורי/OneDrive/פודקאסטים") == "OneDrive"
+    assert c("C:/Users/אורי/OneDrive - Contoso/x") == "OneDrive"
+    assert c("D:/Dropbox/ep") == "Dropbox"
+    assert c("C:/Users/אורי/Documents/boxing") is None and c("D:/podcasts") is None

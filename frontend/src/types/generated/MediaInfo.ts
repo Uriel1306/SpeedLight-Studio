@@ -7,6 +7,8 @@ export type Index = number;
 export type SampleRate = number;
 export type Audio = AudioStream[];
 export type AudioOffsetSec = number;
+export type AudioSyncConfidence = number | null;
+export type AudioSyncMethod = string;
 export type ConformedPath = string | null;
 export type Container = string | null;
 export type DurationSec1 = number;
@@ -29,6 +31,8 @@ export type Width = number;
 export interface MediaInfo {
   audio: Audio;
   audio_offset_sec: AudioOffsetSec;
+  audio_sync_confidence: AudioSyncConfidence;
+  audio_sync_method: AudioSyncMethod;
   conformed_path: ConformedPath;
   container: Container;
   duration_sec: DurationSec1;

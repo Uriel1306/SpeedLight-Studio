@@ -25,6 +25,7 @@ export function Hub() {
         </form>
       </Card>
       {lastCleaned && <p role="status" className="text-sm text-green-300">שוחררו <Bidi mono>{formatBytes(lastCleaned.freed)}</Bidi> של קבצי ביניים. התמלול והתוצרים נשמרו.</p>}
+      {workspace.cloudSync && <p role="alert" className="rounded-lg border border-yellow-700 bg-yellow-950 p-3 text-sm text-yellow-200">תיקיית העבודה נמצאת בתוך תיקייה מסונכרנת ({workspace.cloudSync}). סנכרון בזמן עיבוד עלול לפגום בקבצים גדולים. מומלץ לבחור תיקייה מקומית או להשהות את הסנכרון.</p>}
       {workspace.path && (
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { void actions.createProject(name.trim()); setName(""); } }}>
           <input aria-label="שם פרויקט חדש" value={name} onChange={(e) => setName(e.target.value)} placeholder="שם הפרק, למשל: פרק 81"

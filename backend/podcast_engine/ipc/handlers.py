@@ -133,7 +133,8 @@ class Engine:
         self.connected = [r for r in self.connected if r != info.path] + [info.path]
         self.workspace_id = info.workspace_id
         self.emit("workspace_info", re=c.id, path=str(info.path), workspace_id=info.workspace_id,
-                  marker_present=info.marker_present, created_marker=info.created_marker)
+                  marker_present=info.marker_present, created_marker=info.created_marker,
+                  cloud_sync=ws.cloud_sync_provider(info.path))
 
     def on_workspace_locate(self, c: m.WorkspaceLocate) -> None:
         found = ws.locate(c.workspace_id, [Path(r) for r in c.search_roots] if c.search_roots else None)

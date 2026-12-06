@@ -120,3 +120,23 @@ def test_audio_offset_filter():
     assert ingest._audio_offset_filter(0.0) == []
     assert ingest._audio_offset_filter(0.5) == ["-af", "adelay=500:all=1"]
     assert ingest._audio_offset_filter(-0.25)[1].startswith("atrim=start=0.25")
+
+
+def test_external_recorder_audio_is_synced_to_the_camera_by_cross_correlation(tmp_path):
+    from podcast_engine.models.state import Selection
+
+    d = tmp_path / "gen"
+    d.mkdir()
+    ff("-f", "lavfi", "-i", "anoisesrc=d=20:c=pink:r=48000:a=0.5:seed=7", "-c:a", "pcm_s16le", str(d / "noise.wav"))
+    ff("-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=14", "-ss", "1.5", "-i", str(d / "noise.wav"), "-t", "14", "-map", "0:v", "-map", "1:a",
+       "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-shortest", str(d / "cam.mp4"))
+    root = tmp_path / "סביבה"
+    root.mkdir()
+    pdir, _ = projects.create_project(root, "מקליט חיצוני")
+    (pdir / "input" / "מצלמה.mp4").write_bytes((d / "cam.mp4").read_bytes())
+    (pdir / "input" / "מקליט.wav").write_bytes((d / "noise.wav").read_bytes())
+    projects.select_inputs(pdir, Selection(video=["input/מצלמה.mp4"], audio=["input/מקליט.wav"]))
+    assert cli(pdir, "--until", "ingest").returncode == 0
+    mi = json.loads((pdir / ".studio" / "cache" / "media_info.json").read_text(encoding="utf-8"))
+    assert mi["audio_sync_method"] == "xcorr" and mi["audio_sync_confidence"] > 9
+    assert abs(mi["audio_offset_sec"] - (-1.5)) < 0.01

@@ -3,7 +3,7 @@
 //! * Spawned inside a Windows Job Object with KILL_ON_JOB_CLOSE: closing the window, crashing or being killed takes the
 //!   engine and every child it started (ffmpeg, ASR worker) down with it.
 //! * stdout = protocol (NDJSON, relayed verbatim as the `engine-event` event); stderr = human log -> `engine.log`.
-//! * `hello` must arrive within 10 s; afterwards any 20 s of silence (the engine heartbeats every 5 s) means "hung".
+//! * `hello` must arrive within 10 s; afterwards any 30 s of silence (the engine heartbeats every 5 s) means "hung".
 //! * Keys are read from the keychain and sent in `init` over the stdin pipe only.
 
 use std::fs::{File, OpenOptions};
@@ -23,7 +23,8 @@ use crate::proto::{self, Awake, JobTracker};
 use crate::secrets;
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
-const SILENCE_LIMIT: Duration = Duration::from_secs(20);
+const SILENCE_LIMIT: Duration = Duration::from_secs(30);
+const CANCEL_GRACE: Duration = Duration::from_secs(5);
 const LOG_CAP_BYTES: u64 = 5 * 1024 * 1024;
 
 #[cfg(windows)]
@@ -314,6 +315,23 @@ impl Sidecar {
     pub fn send_from_ui(&self, line: &str) -> Result<(), String> {
         proto::validate_outgoing(line)?;
         self.write_raw(line.trim_end_matches(['\r', '\n']))
+    }
+
+    /// ARCHITECTURE cancel escalation: a `cancel` the engine does not honour within 5 s means the job thread is wedged
+    /// (e.g. a hung ffmpeg or provider call). Kill the whole tree and tell the UI; it offers "restart and continue".
+    pub fn arm_cancel_watch(self: &Arc<Self>, app: &AppHandle, line: &str) {
+        if proto::parse_envelope(line).map(|e| e.kind) != Some("cancel".to_string()) || !self.job_active() {
+            return;
+        }
+        let me = Arc::clone(self);
+        let app = app.clone();
+        let gen = self.generation.load(Ordering::SeqCst);
+        let _ = std::thread::Builder::new().name("engine-cancel-watch".into()).spawn(move || {
+            std::thread::sleep(CANCEL_GRACE);
+            if me.generation.load(Ordering::SeqCst) == gen && me.job_active() {
+                me.kill_and_report(&app, gen, "cancel_timeout");
+            }
+        });
     }
 
     /// A command Rust itself builds (init, set_api_keys, scan_project, list_models ...).
