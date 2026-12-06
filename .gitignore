@@ -226,3 +226,14 @@ __marimo__/
 training/*.mp4
 training/*.mov
 training/*.wav
+
+# frontend
+node_modules/
+frontend/dist/
+frontend/src-tauri/gen/
+
+# bundled engine/ffmpeg are build outputs (the folders stay so tauri resources resolve)
+frontend/src-tauri/binaries/podcast_engine/*
+frontend/src-tauri/binaries/ffmpeg/*
+!frontend/src-tauri/binaries/podcast_engine/.gitkeep
+!frontend/src-tauri/binaries/ffmpeg/.gitkeep

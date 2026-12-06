@@ -10,17 +10,18 @@ from ..export import captions_writer as cw
 from ..export import edl_markers, fcpxml_writer, nle_common, otio_writer, xmeml_writer
 from ..export.master_render import render_master
 from ..models.timeline import Decisions, OffsetMap
-from . import jobs
+from . import jobs, review_data
 from .decide import load_transcript
 
-VERSION = "3"
+VERSION = "4"
 
 
 def cache_key(ctx: jobs.JobContext) -> str:
     st = ctx.state
     from .optimize import asset_stamp
 
-    return jobs.sha("export", VERSION, st.stages["optimize"].cache_key, st.stages["transcribe"].cache_key, asset_stamp(ctx))
+    return jobs.sha("export", VERSION, st.stages["optimize"].cache_key, st.stages["transcribe"].cache_key, asset_stamp(ctx),
+                    sorted(st.settings.outputs))
 
 
 def output_stem(ctx: jobs.JobContext) -> str:
@@ -31,7 +32,7 @@ def run_export(ctx: jobs.JobContext) -> dict[str, str]:
     stage = "export"
     omap = OffsetMap.model_validate_json(ctx.abs(ctx.state.stages["optimize"].artifacts["offset_map"]).read_text(encoding="utf-8"))
     tr = load_transcript(ctx)
-    dec = Decisions.model_validate_json(ctx.abs(ctx.state.stages["decide"].artifacts["decisions"]).read_text(encoding="utf-8"))
+    dec = review_data.load_decisions(ctx.studio, ctx.abs(ctx.state.stages["decide"].artifacts["decisions"]), ctx.state.stages["decide"].cache_key)
     from ..workspace import profiles
 
     persona = profiles.load_persona(ctx.project_dir, ctx.state.settings.persona_path).persona
@@ -56,7 +57,53 @@ def run_export(ctx: jobs.JobContext) -> dict[str, str]:
     write_bytes_atomic(files["txt"], cw.write_txt(tr, omap, sub.bom))
     write_bytes_atomic(files["timecodes"], cw.write_timecodes(omap, {k.id: k.confidence for k in dec.keeps}))
     files.update(write_nle(ctx, omap, out_dir))
+    if "shorts" in ctx.state.settings.outputs:
+        files.update(write_shorts(ctx, dec, tr, persona, omap, out_dir, audio))
+    else:
+        remove_stale_shorts(out_dir)
     return {k: ctx.rel(v) for k, v in files.items()}
+
+
+def write_shorts(ctx: jobs.JobContext, dec: Decisions, tr, persona, omap: OffsetMap, out_dir: Path, audio: Path) -> dict[str, Path]:
+    """`Shorts/Short_NN.mp4|srt` + `Shorts_Rationale.md` (auto mode). Stale Shorts from an earlier plan are removed."""
+    from ..core import offsets as off
+    from ..export.shorts_render import render_shorts
+    from ..intelligence import rationale
+    from .optimize import load_media_info, master_video, video_frames
+
+    sdir = out_dir / "Shorts"
+    files: dict[str, Path] = {}
+    if dec.shorts:
+        info = load_media_info(ctx)
+        rate = off.rate_of(omap)
+        made = render_shorts(dec.shorts, tr, persona, rate, video_frames(info, rate), master_video(ctx, info),
+                             ctx.state.stages["ingest"].artifacts["audio_48k"], ctx.project_dir, audio, sdir,
+                             ctx.cache_dir / "render_shorts", ctx.cancel, lambda code, **kw: ctx.warn(code, **kw),
+                             block_sec=ctx.plan.pcm_block_sec, on_progress=lambda f: ctx.progress("export", 90 + 8 * f),
+                             roomtone_rel=omap.roomtone_path)
+        files.update({f"short:{k}": v for k, v in made.items()})
+    if sdir.is_dir():
+        keep = {p.name for p in files.values()}
+        for stale in sdir.iterdir():
+            if stale.is_file() and stale.name not in keep and stale.suffix in (".mp4", ".srt"):
+                stale.unlink(missing_ok=True)
+    if dec.mode != "auto":
+        (out_dir / "Shorts_Rationale.md").unlink(missing_ok=True)
+    if dec.mode == "auto":
+        md = out_dir / "Shorts_Rationale.md"
+        write_bytes_atomic(md, rationale.render(dec, tr).encode("utf-8"))
+        files["shorts_rationale"] = md
+    return files
+
+
+def remove_stale_shorts(out_dir: Path) -> None:
+    """Shorts were un-ticked (or never wanted): nothing from an earlier run may remain looking current."""
+    (out_dir / "Shorts_Rationale.md").unlink(missing_ok=True)
+    sdir = out_dir / "Shorts"
+    if sdir.is_dir():
+        for f in sdir.iterdir():
+            if f.is_file() and f.suffix in (".mp4", ".srt"):
+                f.unlink(missing_ok=True)
 
 
 def write_nle(ctx: jobs.JobContext, omap: OffsetMap, out_dir: Path) -> dict[str, Path]:

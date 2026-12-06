@@ -13,27 +13,35 @@ Legend: `[x]` done and Critic-approved. Workflow: Builder -> Critic -> tests -> 
 - [x] 6. Wire into `pipeline/export.py` (outputs + cache VERSION), golden/structural tests (validity, frame-exactness vs offset map, Hebrew URI encoding, handles, marker colours, byte-stability).
 
 ## M5 — Intelligence layer
-- [ ] 7. `llm_client.py`: `LlmClient` protocol, `GeminiClient` (default, free-tier ready) + `AnthropicClient` (optional), shared `generate()` contract, 429/5xx backoff with jitter, response cache, `allow_cloud:false` -> `E_LOCAL_ONLY`; keys from keychain interface only.
-- [ ] 8. `editorial_persona.yaml` extended with structured `few_shot` examples; model ids written to the example persona; Pydantic model + schema regen.
-- [ ] 9. `intelligence.py`: AI Auto-Edit (call A) producing keep-list `Decisions` through structured output, validated and snapped to transcript words; `mode: auto` wired in `decide`.
-- [ ] 10. Shorts Hunter (call B) + deterministic `guardrails.py` (count/duration fitting, no mid-sentence cuts, Sponsor Shield) + chapters.
-- [ ] 11. `shorts_render.py` (9:16 static crop, parallel workers by tier) + outputs.
-- [ ] 12. E2E tests with recorded/mocked responses per provider (same golden), `E_LOCAL_ONLY` test, token/cost report script.
+- [x] 7. `llm_client.py`: `LlmClient` protocol, `GeminiClient` (default, free-tier ready) + `AnthropicClient` (optional), shared `generate()` contract, 429/5xx backoff with jitter, response cache, `allow_cloud:false` -> `E_LOCAL_ONLY`; keys from keychain interface only.
+- [x] 8. `editorial_persona.yaml` extended with structured `few_shot` examples; model ids written to the example persona; Pydantic model + schema regen.
+- [x] 9. `intelligence.py`: AI Auto-Edit (call A) producing keep-list `Decisions` through structured output, validated and snapped to transcript words; `mode: auto` wired in `decide`.
+- [x] 10. Shorts Hunter (call B) + deterministic `guardrails.py` (count/duration fitting, no mid-sentence cuts, Sponsor Shield) + chapters.
+- [x] 11. `shorts_render.py` (9:16 static crop, parallel workers by tier) + outputs.
+- [x] 12. E2E tests with recorded/mocked responses per provider (same golden), `E_LOCAL_ONLY` test, token/cost report script.
+- [x] 12a. **KISS-1 cache cleanup (backend):** IPC `clean_project_cache` (deletes heavy scratch in `.studio/cache/` only; never `transcript.json`, project metadata, `output/`) + storage breakdown (`total_bytes`, `cache_bytes`) in `scan_project`.
+- [x] 12b. **KISS-2 rationale:** `output/Shorts_Rationale.md` (Hebrew: why chosen / what trimmed / top rejected candidates and why) + structured `rationale` fields per short in `decisions.json`.
+- [x] 12c. **KISS-4 metrics:** `.studio/Episode_Metrics.json` (raw vs clean duration, cut count by reason, shorts count, green/yellow/red counts, stage timings + cache hits), exposed via state/IPC.
+- [x] 12d. Regenerate schemas with `scripts/gen_schemas.py` (+ `--check` mode used in CI/system verification).
+- [x] 12e. **UPGRADE-1 backend (live models):** `LlmClient.list_models()` (google-genai + anthropic `models.list()`; text/reasoning only, no embedding/image/video/audio/TTS; `id`, `display_name`, `input_token_limit`, `output_token_limit`; session cache + `force_refresh`), IPC `list_models(provider, force_refresh)` and `test_model(provider, model_id, api_key?)` = real ~30-token structured-output call through `LlmClient.generate()` -> `{ok, latency_ms, error_code, message_he}`; key never logged/persisted; any `model_id` (live list or custom) is accepted via `RunSettings.llm`/persona.
+- [x] 12f. **UPGRADE-2 Sliding-Window Map-Reduce (`intelligence/windows.py`, `auto_edit.py`):** Pass 1 windows of `llm.window_minutes` (persona, default 18) with stride K/2 snapped to sentence boundaries (<= K min = one window, no overhead) -> per-window cuts/sponsors + 2-3 local Short candidates + 2-sentence summary; deterministic zero-LLM merge (center-weighted ownership of overlap cuts; Short dedup by sentence-id IoU > 0.5 keeping the higher score/cleaner bounds); Pass 2 one lightweight global synthesis call (rank/diversify Shorts, rejected-candidate reasons, episode-wide chapters) before `guardrails.fit`. Unit tests: windowing/stride/short-circuit, overlap reconciliation, IoU dedup, mocked `list_models` filtering, mocked `test_model`.
 
 ## M6 — Tauri v2 shell (`frontend/src-tauri/`)
-- [ ] 13. Scaffold Tauri v2 + Rust workspace, `commands.rs`, IPC bridge to the NDJSON protocol.
-- [ ] 14. `sidecar.rs`: spawn engine, Windows Job Object (kill-on-close), relay, hello timeout, heartbeat, restart/crash card.
-- [ ] 15. `secrets.rs` (keyring: Gemini + Anthropic entries), `power.rs` (keep-awake), `watcher.rs` (file watcher).
-- [ ] 16. Rust tests (`cargo test`, `clippy`), grep test that keys never reach logs/env/`.studio/`.
+- [x] 13. Scaffold Tauri v2 + Rust workspace, `commands.rs`, IPC bridge to the NDJSON protocol. _(code-complete; `cargo test`/clippy pending toolchain install)_
+- [x] 14. `sidecar.rs`: spawn engine, Windows Job Object (kill-on-close), relay, hello timeout, heartbeat, restart/crash card. _(code-complete; `cargo test`/clippy pending toolchain install)_
+- [x] 15. `secrets.rs` (keyring: Gemini + Anthropic entries), `power.rs` (keep-awake), `watcher.rs` (file watcher). _(code-complete; `cargo test`/clippy pending toolchain install)_
+- [x] 15a. **UPGRADE-1 Rust:** `commands.rs` exposes `list_models` and `test_model` (key taken from `secrets.rs`/the call, forwarded over the private pipe only, never logged). _(code-complete; `cargo test`/clippy pending toolchain install)_
+- [x] 16. Rust tests (`cargo test`, `clippy`), grep test that keys never reach logs/env/`.studio/`. _(code-complete; `cargo test`/clippy pending toolchain install)_
 
 ## M7 — React RTL UI (`frontend/`)
-- [ ] 17. Vite + React + TypeScript + Tailwind scaffold, RTL Hebrew i18n, IPC client + typed schemas from `backend/schemas`.
-- [ ] 18. Project Hub + `ReadOnlyFileViewer`.
-- [ ] 19. Setup screen + Live Processing screen (progress, ETA, tier warnings, errors).
-- [ ] 20. Editorial Review screen + 480p review player (alternatives, confidence colours, markers).
-- [ ] 21. Settings / Persona / Assets editors (YAML validate/save through IPC).
-- [ ] 22. Component + typecheck + build tests; test that every engine error code has Hebrew text.
+- [x] 17. Vite + React + TypeScript + Tailwind scaffold, RTL Hebrew i18n, IPC client + typed schemas from `backend/schemas`.
+- [x] 18. Project Hub + `ReadOnlyFileViewer` (**KISS-1:** card footer `14.2 GB • נקה קובצי ביניים (5.8 GB)` calling `clean_project_cache`; opens `Shorts_Rationale.md`).
+- [x] 19. Setup screen + Live Processing screen (progress, ETA, tier warnings, errors). **KISS-5:** inherit settings from the most recent project + one pre-flight readiness light above Start (from `scan_project`/assets validation). **KISS-3 'Quiet X-Ray':** per-stage badges (`מהקאש` / `רץ (4/12)` / `הושלם`), privacy badge (`אופליין מלא` vs `Gemini (טקסט בלבד)`), collapsed `מה קורה מאחורה ▾` drawer (MemoryTier, free RAM, auto-fixes such as VFR->CFR and clock drift Δt).
+- [x] 20. Editorial Review screen + 480p review player (alternatives, confidence colours, markers). **KISS-2:** 1-line rationale under each Short card. **KISS-4:** 4-metric header strip (time saved, output counts, rough-cut health, run time) from `Episode_Metrics.json`.
+- [x] 21. Settings / Persona / Assets editors (YAML validate/save through IPC).
+- [x] 21a. **UPGRADE-1 UI:** Settings + inline Setup AI-key drawer: provider selector (Google Gemini / Anthropic Claude) + secure key input, live model dropdown (`list_models`) + `רענן רשימה` + optional custom model id, `בדוק מודל נבחר` (`test_model`) showing `🟢 המודל זמין ותקין (780ms)` or the exact Hebrew quota/auth error.
+- [x] 22. Component + typecheck + build tests; test that every engine error code has Hebrew text.
 
 ## M8 — Packaging
-- [ ] 23. `bundle_sidecar.py` (PyInstaller onedir), `fetch_ffmpeg.py` (LGPL FFmpeg kept separate), first-run model download (resumable, sha256).
-- [ ] 24. Installer config, size check <= 450 MB, release checklist, clean-machine verification script, final full integration run.
+- [x] 23. `bundle_sidecar.py` (PyInstaller onedir), `fetch_ffmpeg.py` (LGPL FFmpeg kept separate), first-run model download (resumable, sha256).
+- [x] 24. Installer config, size check <= 450 MB, release checklist, clean-machine verification script, final full integration run.

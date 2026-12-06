@@ -16,6 +16,8 @@ dependencies = [
   "pydantic>=2",
   "ruamel.yaml>=0.18",         # comment-preserving persona editor (replaces pyyaml)
   "truststore",                # TLS interception (M0 F2)
+  "google-genai>=1.0",         # Gemini (default provider); imported lazily, only when cloud is allowed
+  "anthropic>=0.40",           # Claude (optional provider); imported lazily
 ]
 
 [dependency-groups]

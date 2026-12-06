@@ -335,6 +335,169 @@
       "title": "AssetsMapSaved",
       "type": "object"
     },
+    "CacheCleaned": {
+      "additionalProperties": false,
+      "properties": {
+        "freed_bytes": {
+          "title": "Freed Bytes",
+          "type": "integer"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "summary": {
+          "$ref": "#/$defs/ProjectSummary"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "cache_cleaned",
+          "default": "cache_cleaned",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "freed_bytes",
+        "summary"
+      ],
+      "title": "CacheCleaned",
+      "type": "object"
+    },
+    "EpisodeMetricsEv": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "metrics": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metrics"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "episode_metrics",
+          "default": "episode_metrics",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir"
+      ],
+      "title": "EpisodeMetricsEv",
+      "type": "object"
+    },
     "ErrorEv": {
       "additionalProperties": false,
       "properties": {
@@ -1204,6 +1367,330 @@
       "title": "Log",
       "type": "object"
     },
+    "ModelDownloadEv": {
+      "additionalProperties": false,
+      "properties": {
+        "done_bytes": {
+          "title": "Done Bytes",
+          "type": "integer"
+        },
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "finished": {
+          "default": false,
+          "title": "Finished",
+          "type": "boolean"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "total_bytes": {
+          "title": "Total Bytes",
+          "type": "integer"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "model_download",
+          "default": "model_download",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "done_bytes",
+        "total_bytes",
+        "file"
+      ],
+      "title": "ModelDownloadEv",
+      "type": "object"
+    },
+    "ModelItem": {
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "title": "Display Name",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "input_token_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Token Limit"
+        },
+        "output_token_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Token Limit"
+        }
+      },
+      "required": [
+        "id",
+        "display_name"
+      ],
+      "title": "ModelItem",
+      "type": "object"
+    },
+    "ModelTestEv": {
+      "additionalProperties": false,
+      "properties": {
+        "error_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Code"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "latency_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latency Ms"
+        },
+        "message_he": {
+          "title": "Message He",
+          "type": "string"
+        },
+        "model_id": {
+          "title": "Model Id",
+          "type": "string"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "model_test",
+          "default": "model_test",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "provider",
+        "model_id",
+        "ok",
+        "message_he"
+      ],
+      "title": "ModelTestEv",
+      "type": "object"
+    },
+    "ModelsEv": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ModelItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "models",
+          "default": "models",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "provider",
+        "items"
+      ],
+      "title": "ModelsEv",
+      "type": "object"
+    },
     "OutputFileInfo": {
       "additionalProperties": false,
       "properties": {
@@ -1567,6 +2054,94 @@
         }
       },
       "title": "Pong",
+      "type": "object"
+    },
+    "PreviewReady": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "src_in": {
+          "title": "Src In",
+          "type": "number"
+        },
+        "src_out": {
+          "title": "Src Out",
+          "type": "number"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "preview_ready",
+          "default": "preview_ready",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir",
+        "path",
+        "src_in",
+        "src_out"
+      ],
+      "title": "PreviewReady",
       "type": "object"
     },
     "Progress": {
@@ -1971,6 +2546,11 @@
           "title": "Allow Cloud",
           "type": "boolean"
         },
+        "cache_bytes": {
+          "default": 0,
+          "title": "Cache Bytes",
+          "type": "integer"
+        },
         "created_at": {
           "anyOf": [
             {
@@ -2024,6 +2604,14 @@
           "default": null,
           "title": "Locked By"
         },
+        "missing_assets": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Missing Assets",
+          "type": "array"
+        },
         "outputs": {
           "default": [],
           "items": {
@@ -2074,6 +2662,11 @@
           ],
           "default": null,
           "title": "Stage Percent"
+        },
+        "total_bytes": {
+          "default": 0,
+          "title": "Total Bytes",
+          "type": "integer"
         }
       },
       "required": [
@@ -2162,6 +2755,282 @@
         "items"
       ],
       "title": "Projects",
+      "type": "object"
+    },
+    "ReviewChapter": {
+      "additionalProperties": false,
+      "properties": {
+        "at_sec": {
+          "title": "At Sec",
+          "type": "number"
+        },
+        "title_he": {
+          "title": "Title He",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_sec",
+        "title_he"
+      ],
+      "title": "ReviewChapter",
+      "type": "object"
+    },
+    "ReviewDataEv": {
+      "additionalProperties": false,
+      "properties": {
+        "chapters": {
+          "items": {
+            "$ref": "#/$defs/ReviewChapter"
+          },
+          "title": "Chapters",
+          "type": "array"
+        },
+        "drift_sec": {
+          "title": "Drift Sec",
+          "type": "number"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "keeps": {
+          "items": {
+            "$ref": "#/$defs/ReviewKeep"
+          },
+          "title": "Keeps",
+          "type": "array"
+        },
+        "markers": {
+          "items": {
+            "$ref": "#/$defs/ReviewMarker"
+          },
+          "title": "Markers",
+          "type": "array"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "shorts": {
+          "items": {
+            "$ref": "#/$defs/ReviewShort"
+          },
+          "title": "Shorts",
+          "type": "array"
+        },
+        "source_duration_sec": {
+          "title": "Source Duration Sec",
+          "type": "number"
+        },
+        "sponsor_blocks": {
+          "items": {
+            "$ref": "#/$defs/ReviewSpan"
+          },
+          "title": "Sponsor Blocks",
+          "type": "array"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "review_data",
+          "default": "review_data",
+          "title": "Type",
+          "type": "string"
+        },
+        "unresolved_lines": {
+          "title": "Unresolved Lines",
+          "type": "integer"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir",
+        "keeps",
+        "shorts",
+        "chapters",
+        "markers",
+        "sponsor_blocks",
+        "unresolved_lines",
+        "drift_sec",
+        "source_duration_sec"
+      ],
+      "title": "ReviewDataEv",
+      "type": "object"
+    },
+    "ReviewKeep": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "enum": [
+            "green",
+            "yellow",
+            "red"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "end_sec": {
+          "title": "End Sec",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "start_sec": {
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "start_sec",
+        "end_sec",
+        "confidence",
+        "tags"
+      ],
+      "title": "ReviewKeep",
+      "type": "object"
+    },
+    "ReviewMarker": {
+      "additionalProperties": false,
+      "properties": {
+        "at_sec": {
+          "title": "At Sec",
+          "type": "number"
+        },
+        "category": {
+          "title": "Category",
+          "type": "string"
+        },
+        "note": {
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "at_sec",
+        "note"
+      ],
+      "title": "ReviewMarker",
+      "type": "object"
+    },
+    "ReviewShort": {
+      "additionalProperties": false,
+      "properties": {
+        "end_sec": {
+          "title": "End Sec",
+          "type": "number"
+        },
+        "fit": {
+          "title": "Fit",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "rationale_line": {
+          "title": "Rationale Line",
+          "type": "string"
+        },
+        "start_sec": {
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "title_he": {
+          "title": "Title He",
+          "type": "string"
+        },
+        "virality": {
+          "title": "Virality",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "title_he",
+        "virality",
+        "start_sec",
+        "end_sec",
+        "fit",
+        "rationale_line"
+      ],
+      "title": "ReviewShort",
+      "type": "object"
+    },
+    "ReviewSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "end_sec": {
+          "title": "End Sec",
+          "type": "number"
+        },
+        "start_sec": {
+          "title": "Start Sec",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_sec",
+        "end_sec"
+      ],
+      "title": "ReviewSpan",
       "type": "object"
     },
     "Selection": {
@@ -2713,6 +3582,8 @@
       "artifact": "#/$defs/Artifact",
       "assets_map": "#/$defs/AssetsMapEv",
       "assets_map_saved": "#/$defs/AssetsMapSaved",
+      "cache_cleaned": "#/$defs/CacheCleaned",
+      "episode_metrics": "#/$defs/EpisodeMetricsEv",
       "error": "#/$defs/ErrorEv",
       "hardware": "#/$defs/Hardware",
       "heartbeat": "#/$defs/Heartbeat",
@@ -2722,15 +3593,20 @@
       "job_cancelled": "#/$defs/JobCancelled",
       "job_done": "#/$defs/JobDone",
       "log": "#/$defs/Log",
+      "model_download": "#/$defs/ModelDownloadEv",
+      "model_test": "#/$defs/ModelTestEv",
+      "models": "#/$defs/ModelsEv",
       "persona": "#/$defs/PersonaEv",
       "persona_saved": "#/$defs/PersonaSaved",
       "persona_validation": "#/$defs/PersonaValidation",
       "pong": "#/$defs/Pong",
+      "preview_ready": "#/$defs/PreviewReady",
       "progress": "#/$defs/Progress",
       "project_created": "#/$defs/ProjectCreated",
       "project_meta": "#/$defs/ProjectMetaEv",
       "project_scan": "#/$defs/ProjectScan",
       "projects": "#/$defs/Projects",
+      "review_data": "#/$defs/ReviewDataEv",
       "stage": "#/$defs/StageEv",
       "text": "#/$defs/Text",
       "warning": "#/$defs/Warning_",
@@ -2773,6 +3649,27 @@
     },
     {
       "$ref": "#/$defs/ProjectScan"
+    },
+    {
+      "$ref": "#/$defs/CacheCleaned"
+    },
+    {
+      "$ref": "#/$defs/EpisodeMetricsEv"
+    },
+    {
+      "$ref": "#/$defs/ReviewDataEv"
+    },
+    {
+      "$ref": "#/$defs/PreviewReady"
+    },
+    {
+      "$ref": "#/$defs/ModelDownloadEv"
+    },
+    {
+      "$ref": "#/$defs/ModelsEv"
+    },
+    {
+      "$ref": "#/$defs/ModelTestEv"
     },
     {
       "$ref": "#/$defs/InputsSelected"

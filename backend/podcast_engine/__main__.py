@@ -75,6 +75,17 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "asr-worker":          # frozen build: `python -m ...` does not exist, the exe re-enters here
+        from .pipeline import asr_worker
+
+        code = 1
+        try:
+            code = asr_worker.main(argv[1:]) or 0
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(code)        # same as `python -m ...asr_worker`: CTranslate2 can crash during interpreter teardown
     ap = argparse.ArgumentParser(prog="podcast_engine")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("serve")

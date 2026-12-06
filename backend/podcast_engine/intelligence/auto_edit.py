@@ -1,0 +1,435 @@
+"""AI Auto-Edit (call A) + Shorts Hunter (call B) -> `Decisions` (ARCHITECTURE §9 M5).
+
+The LLM sees only sentence ids + text and answers in sentence ids. Everything that touches the timeline is deterministic:
+  * removals are clipped by the Sponsor Shield (persona terms + LLM-flagged sponsor spans are never cut),
+  * deterministic cleanup (fillers, silences longer than `cleanup.max_silence_ms`) runs with or without the LLM,
+  * Shorts go through `guardrails.fit`.
+With `allow_cloud: false` no client is ever built: the plan is the deterministic cleanup alone and Shorts are skipped.
+"""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field, ValidationError
+
+from ..core.errors import EngineError
+from ..workspace import projects
+
+from ..models.base import Model
+from ..models.persona import Persona
+from ..models.timeline import Decisions, Keep, Provenance, SponsorBlock
+from ..models.transcript import Transcript
+from ..pipeline.rough_cut.hebrew_norm import collapse
+from . import guardrails, windows
+from .llm_client import LlmClient
+
+
+# ------------------------------------------------------------------------------------------------ LLM contracts
+class Removal(Model):
+    from_id: str
+    to_id: str
+    reason: Literal["dead_silence", "retake", "tangent", "filler", "off_topic"]
+
+
+class ChapterOut(Model):
+    at_id: str
+    title_he: str = Field(max_length=120)
+
+
+class SponsorOut(Model):
+    from_id: str
+    to_id: str
+    name: str = ""
+
+
+class AutoEditPlan(Model):
+    removals: list[Removal] = []
+    chapters: list[ChapterOut] = []
+    sponsors: list[SponsorOut] = []
+
+
+class ShortOut(Model):
+    from_id: str
+    to_id: str
+    virality: int = Field(ge=0, le=100)
+    title_he: str
+    hook: str = ""
+    why_he: str = ""                  # one Hebrew line: why this moment (payoff, persona fit)
+
+
+class ShortsPlan(Model):
+    shorts: list[ShortOut] = []
+
+
+# ------------------------------------------------------------------------------------------------ prompts
+def transcript_block(tr: Transcript) -> str:
+    """`U0001 [00:00:12] text` — the only transcript form the model sees (ids make its answers verifiable)."""
+    def ts(t: float) -> str:
+        s = int(t)
+        return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}"
+    return "\n".join(f"{s.id} [{ts(s.start)}] {s.text}" for s in tr.sentences)
+
+
+def persona_block(p: Persona) -> str:
+    L = [f"תוכנית: {p.show.name}", f"קהל יעד: {p.audience or '-'}", f"קצב: {p.pacing}"]
+    if p.red_lines:
+        L.append("קווים אדומים (לעולם לא לכלול):\n" + "\n".join(f"- {r}" for r in p.red_lines))
+    if p.shorts.hook_rules:
+        L.append("כללי הוק לקליפים:\n" + "\n".join(f"- {r}" for r in p.shorts.hook_rules))
+    for ex in p.few_shot:
+        L.append(f"דוגמה {'טובה' if ex.kind == 'positive' else 'רעה'} לקליפ: הוק=\"{ex.hook}\" — {ex.why_it_worked or ex.why_not}")
+    return "\n".join(L)
+
+
+AUTO_SYSTEM = ("אתה עורך וידאו מנוסה לפודקאסט בעברית. קבל תמלול מחולק למשפטים עם מזהים (U0001...). החזר JSON בלבד: "
+               "removals = טווחי משפטים להסרה (שתיקה מתה, טייק חוזר, סטייה מהנושא, מילות מילוי), chapters = פרקים (מזהה משפט + כותרת קצרה), "
+               "sponsors = טווחי משפטים של חסות/פרסומת. אל תמציא מזהים. אל תסיר תוכן ענייני.")
+SHORTS_SYSTEM = ("אתה מפיק קליפים קצרים (Shorts) מפודקאסט בעברית. בחר קטעים שלמים (מזהי משפט) עם הוק חזק בפתיחה וסגירה טבעית. "
+                 "החזר JSON בלבד: shorts = [{from_id,to_id,virality(0-100),title_he,hook,why_he (שורה אחת בעברית: למה הרגע הזה)}].")
+
+
+# ------------------------------------------------------------------------------------------------ deterministic parts
+def sentence_ranges(tr: Transcript) -> dict[str, tuple[int, int]]:
+    """sentence id -> 0-based inclusive word range."""
+    n = len(tr.words)
+    return {s.id: (max(0, s.w0 - 1), min(n - 1, s.w1 - 1)) for s in tr.sentences}
+
+
+def sponsor_spans(tr: Transcript, persona: Persona, llm: list[SponsorOut], ranges: dict[str, tuple[int, int]]) -> list[tuple[int, int]]:
+    """Persona sponsor terms matched on normalised sentence text + sentences the LLM flagged, merged within the gap."""
+    terms = [collapse(t) for s in persona.sponsors for t in s.terms if t.strip()]
+    spans: list[tuple[int, int]] = []
+    for s in tr.sentences:
+        norm = collapse(s.text)
+        if any(t and t in norm for t in terms):
+            spans.append(ranges[s.id])
+    for o in llm:
+        a, b = ranges.get(o.from_id), ranges.get(o.to_id)
+        if a and b and a[0] <= b[1]:
+            spans.append((a[0], b[1]))
+    spans.sort()
+    gap = persona.sponsor_block_gap_sec
+    merged: list[list[int]] = []
+    for a, b in spans:
+        if merged and tr.words[a].start - tr.words[merged[-1][1]].end <= gap:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return [(a, b) for a, b in merged]
+
+
+MAX_LLM_REMOVED_FRACTION = 0.5
+
+
+def removed_words(tr: Transcript, plan: AutoEditPlan, ranges: dict[str, tuple[int, int]], shield: list[tuple[int, int]],
+                  unknown: list[str]) -> set[int]:
+    gone: set[int] = set()
+    for r in plan.removals:
+        a, b = ranges.get(r.from_id), ranges.get(r.to_id)
+        if a is None or b is None or a[0] > b[1]:
+            unknown.append(f"{r.from_id}-{r.to_id}")
+            continue
+        gone.update(range(a[0], b[1] + 1))
+    for x, y in shield:                                   # Sponsor Shield: LLM removals never touch a protected block
+        gone.difference_update(range(x, y + 1))
+    total = sum(max(0.0, w.end - w.start) for w in tr.words) or 1.0
+    if sum(max(0.0, tr.words[i].end - tr.words[i].start) for i in gone if 0 <= i < len(tr.words)) / total > MAX_LLM_REMOVED_FRACTION:
+        unknown.append("removal_cap_exceeded")            # a hallucinated/injected plan must not gut the episode: ignore it
+        return set()
+    return gone
+
+
+def cleanup_removals(tr: Transcript, persona: Persona, protected: set[int]) -> set[int]:
+    """Fillers from the persona list; silences are handled by splitting keeps at long gaps (see `to_keeps`)."""
+    if persona.cleanup.filler_policy == "keep":
+        return set()
+    fillers = {collapse(f) for f in persona.cleanup.filler_words if f.strip()}
+    hits = {i for i, w in enumerate(tr.words) if i not in protected and collapse(w.text) in fillers}
+    if persona.cleanup.filler_policy == "trim_all":
+        return hits
+    # trim_isolated: only a hesitation standing alone — a pause (>= target_pause_ms) on one side, or at a sentence edge.
+    # A filler glued into fluent speech ("כאילו" used as a real word) stays.
+    pause = persona.cleanup.target_pause_ms / 1000
+    edges = {x for s in tr.sentences for x in (s.w0 - 1, s.w1 - 1)}
+    out: set[int] = set()
+    for i in hits:
+        before = tr.words[i].start - tr.words[i - 1].end if i > 0 else pause
+        after = tr.words[i + 1].start - tr.words[i].end if i + 1 < len(tr.words) else pause
+        if (i - 1 not in hits and i + 1 not in hits) and (before >= pause or after >= pause or i in edges):
+            out.add(i)
+    return out
+
+
+def to_keeps(tr: Transcript, gone: set[int], max_silence_sec: float, lo: int = 0, hi: int | None = None) -> list[tuple[int, int]]:
+    """Word ranges that survive; a gap longer than `max_silence_sec` between two kept words starts a new keep."""
+    keeps: list[tuple[int, int]] = []
+    start = prev = None
+    for i in range(lo, len(tr.words) if hi is None else hi + 1):
+        if i in gone:
+            continue
+        if start is None:
+            start = prev = i
+        elif i == prev + 1 and tr.words[i].start - tr.words[prev].end <= max_silence_sec:
+            prev = i
+        else:
+            keeps.append((start, prev))
+            start = prev = i
+    if start is not None:
+        keeps.append((start, prev))
+    return keeps
+
+
+def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: ShortsPlan | None,
+          extra_rejected: list[dict] | None = None) -> tuple[Decisions, list[str]]:
+    """Pure: model answers (None = no LLM) -> Decisions with `mode="auto"`."""
+    warns: list[str] = []
+    ranges = sentence_ranges(tr)
+    plan = plan or AutoEditPlan()
+    skip = {r for r, on in (("retake", persona.cleanup.remove_retakes), ("tangent", persona.cleanup.remove_tangents),
+                            ("off_topic", persona.cleanup.remove_tangents)) if not on}
+    if skip:
+        plan = plan.model_copy(update={"removals": [r for r in plan.removals if r.reason not in skip]})
+    shield = sponsor_spans(tr, persona, plan.sponsors, ranges)
+    protected = {i for a, b in shield for i in range(a, b + 1)}
+    unknown: list[str] = []
+    gone = removed_words(tr, plan, ranges, shield, unknown)
+    fillers = cleanup_removals(tr, persona, protected | gone)
+    gone |= fillers
+    if "removal_cap_exceeded" in unknown:
+        warns.append("W_LLM_REMOVAL_CAP")
+    if [u for u in unknown if u != "removal_cap_exceeded"]:
+        warns.append("W_LLM_UNKNOWN_ID")
+    kept = to_keeps(tr, gone, persona.cleanup.max_silence_ms / 1000)
+    keeps = [Keep(id=f"K{i + 1:02d}", w_start=a, w_end=b, confidence="green" if plan.removals or not shield else "yellow",
+                  provenance=[Provenance(source="auto")], tags=["sponsor"] if any(a <= y and b >= x for x, y in shield) else [])
+             for i, (a, b) in enumerate(kept)]
+    chapters = []
+    for c in plan.chapters:
+        r = ranges.get(c.at_id)
+        if r:
+            chapters.append({"at_word": r[0], "title_he": " ".join(c.title_he.split())[:persona.chapters.max_title_chars]})
+    chapters.sort(key=lambda c: c["at_word"])
+    sp = persona.shorts
+    out_shorts: list[dict] = []
+    rejected_out: list[dict] = []
+    if shorts and sp.max_count > 0:
+        cands = []
+        for s in shorts.shorts:
+            a, b = ranges.get(s.from_id), ranges.get(s.to_id)
+            if a and b and a[0] <= b[1] and (s.virality >= sp.quality_floor or sp.fill_policy == "fill_flagged"):
+                cands.append(guardrails.Candidate(a[0], b[1], s.virality, s.title_he, meta={"hook": s.hook, "why_he": s.why_he}))
+        short_gone = fillers if sp.apply_cleanup else set()
+        max_gap = persona.cleanup.max_silence_ms / 1000
+        res = guardrails.fit(tr, cands, min_count=sp.min_count, max_count=sp.max_count, min_sec=sp.min_duration_sec,
+                             max_sec=sp.max_duration_sec, sponsor_blocks=shield, floor=sp.quality_floor,
+                             clean=lambda a, b: to_keeps(tr, short_gone, max_gap, a, b))
+        for s in res.shorts:
+            d = s.as_dict()
+            hook, why = s.meta.get("hook", ""), s.meta.get("why_he", "")
+            inside = range(s.w_start, s.w_end + 1)
+            sk = to_keeps(tr, fillers if sp.apply_cleanup else set(), persona.cleanup.max_silence_ms / 1000, s.w_start, s.w_end)
+            d["keeps"] = [[x, y] for x, y in sk]                     # what the Short really plays (fillers/long pauses cut)
+            d["rationale"] = {"hook": hook, "why_he": why,
+                              "trimmed_fillers": sum(1 for i in inside if i in fillers) if sp.apply_cleanup else 0,
+                              "trimmed_pauses": max(0, len(sk) - 1), "fit": s.fit,
+                              "flagged_below_floor": s.virality < sp.quality_floor}
+            out_shorts.append(d)
+        rejected = sorted(res.dropped, key=lambda r: -int(r.get("virality", 0)))[:3]
+        rejected_out = [{"title_he": r.get("title_he", ""), "virality": r.get("virality", 0), "reason": r["reason"]} for r in rejected]
+        rejected_out += list(extra_rejected or [])
+        warns += res.warnings
+    reasons: dict[str, int] = {}
+    for r in plan.removals:
+        reasons[r.reason] = reasons.get(r.reason, 0) + 1
+    if fillers:
+        reasons["filler"] = len(fillers)
+    silence_cuts = sum(1 for (x, y), (x2, y2) in zip(kept, kept[1:]) if x2 == y + 1)
+    if silence_cuts:
+        reasons["long_pause"] = silence_cuts
+    dec = Decisions(mode="auto", semantics="keep-list", keeps=keeps, sponsor_blocks=[SponsorBlock(w_start=a, w_end=b) for a, b in shield],
+                    chapters=chapters, shorts=out_shorts, cut_reasons=reasons, rejected_shorts=rejected_out)
+    return dec, warns
+
+
+# ------------------------------------------------------------------------------------------------ map-reduce orchestration
+class WindowPlan(Model):
+    """Pass 1 answer for ONE window: decisions on sentence ids, local Short candidates, a 2-sentence summary."""
+    removals: list[Removal] = []
+    sponsors: list[SponsorOut] = []
+    chapters: list[ChapterOut] = []          # only asked for when the episode is a single window
+    shorts: list[ShortOut] = []
+    summary: str = ""
+
+
+class PoolPick(Model):
+    cid: str
+    score: int = Field(ge=0, le=100)
+    why_he: str = ""
+
+
+class PoolReject(Model):
+    cid: str
+    reason_he: str = ""
+
+
+class GlobalPlan(Model):
+    """Pass 2 answer: global ranking over the deduplicated pool + episode-wide chapters."""
+    selected: list[PoolPick] = []
+    rejected: list[PoolReject] = []
+    chapters: list[ChapterOut] = []
+
+
+MAP_SYSTEM = ("אתה עורך וידאו מנוסה לפודקאסט בעברית. אתה מקבל חלון אחד מתוך פרק ארוך: משפטים עם מזהים (U0001...). "
+              "החזר JSON בלבד: removals = טווחי משפטים להסרה (שתיקה מתה, טייק חוזר, סטייה מהנושא, מילות מילוי, off_topic), "
+              "sponsors = טווחי משפטים של חסות/פרסומת, shorts = מועמדים לקליפים קצרים (מזהי משפט, virality 0-100, title_he, hook, why_he בשורה אחת), "
+              "summary = שני משפטים בעברית שמסכמים את החלון. השתמש רק במזהים שמופיעים בחלון. אל תסיר תוכן ענייני.")
+REDUCE_SYSTEM = ("אתה מפיק ראשי של פודקאסט בעברית. אתה מקבל סיכומי חלונות של פרק שלם ומאגר מועמדי קליפים (C01...) לאחר הסרת כפילויות. "
+                 "החזר JSON בלבד: selected = הקליפים הטובים ביותר לכל הפרק (cid, score 0-100, why_he בשורה אחת) כשהם מפוזרים לאורך הפרק ולא מקובצים; "
+                 "rejected = מועמדים חזקים שנדחו עם reason_he קצר; chapters = פרקי יוטיוב לכל הפרק (at_id ממזהי המשפטים בסיכומים, title_he קצר).")
+
+
+def _mmss(t: float) -> str:
+    s = int(t)
+    return f"{s // 60:02d}:{s % 60:02d}"
+
+
+def window_block(tr: Transcript, w, n: int) -> str:
+    head = f"חלון {w.index + 1}/{n} ({_mmss(w.t0)}–{_mmss(w.t1)})\n"
+    return head + transcript_block(tr.model_copy(update={"sentences": tr.sentences[w.s0:w.s1 + 1]}))
+
+
+def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=None, check=None) -> tuple[AutoEditPlan, ShortsPlan | None, list[dict], list[str]]:
+    """-> (merged cut plan, selected Shorts, LLM-rejected candidates, warnings)."""
+    S = tr.sentences
+    idx = {s.id: j for j, s in enumerate(S)}
+    wins = windows.make_windows(tr, persona.llm.window_minutes)
+    single = len(wins) == 1
+    want_shorts = persona.shorts.max_count > 0
+    ask = f"\nבקש עד {max(3, persona.shorts.max_count) if single else 3} מועמדי קליפים." if want_shorts else "\nאל תחזיר קליפים (shorts ריק)."
+    ask += "\nהחזר גם chapters." if single else "\nאל תחזיר chapters."
+    plans: list[WindowPlan] = []
+    for w in wins:
+        if check:
+            check()
+        plans.append(client.generate(MAP_SYSTEM + ask + "\n\n" + persona_block(persona), window_block(tr, w, len(wins)), WindowPlan))
+        if progress:
+            progress((w.index + 1) / (len(wins) + (0 if single else 1)))
+    warns: list[str] = []
+    unknown = 0
+
+    def span(w, a_id, b_id):
+        nonlocal unknown
+        a, b = idx.get(a_id), idx.get(b_id)
+        if a is None or b is None or a > b or a < w.s0 or b > w.s1:
+            unknown += 1
+            return None
+        return a, b
+
+    own = windows.owners(tr, wins)
+    marks: dict[int, str] = {}
+    sponsors: list[SponsorOut] = []
+    pool: list[dict] = []
+    for w, p in zip(wins, plans):
+        for r in p.removals:
+            sp = span(w, r.from_id, r.to_id)
+            if sp:
+                for j in range(sp[0], sp[1] + 1):
+                    if own[j] == w.index:
+                        marks.setdefault(j, r.reason)
+        for o in p.sponsors:
+            if span(w, o.from_id, o.to_id):
+                sponsors.append(o)
+        for c in p.shorts if want_shorts else []:
+            sp = span(w, c.from_id, c.to_id)
+            if sp:
+                pool.append({"a": sp[0], "b": sp[1], "virality": c.virality, "title_he": c.title_he, "hook": c.hook, "why_he": c.why_he,
+                             "window": w.index, "edge": int(sp[0] == w.s0 or sp[1] == w.s1) if not single else 0})
+    removals: list[Removal] = []
+    for j in sorted(marks):
+        if removals and idx[removals[-1].to_id] == j - 1 and removals[-1].reason == marks[j]:
+            removals[-1] = removals[-1].model_copy(update={"to_id": S[j].id})
+        else:
+            removals.append(Removal(from_id=S[j].id, to_id=S[j].id, reason=marks[j]))
+    pool = windows.dedup(pool)
+    chapters: list[ChapterOut] = plans[0].chapters if single else []
+    picked: list[dict] = []
+    rejected: list[dict] = []
+    if single:
+        picked = [{**c, "why_he": c["why_he"]} for c in pool]
+    else:
+        for n, c in enumerate(pool, 1):
+            c["cid"] = f"C{n:02d}"
+        lines = [f"חלון {w.index + 1} [{_mmss(w.t0)}–{_mmss(w.t1)}] {S[w.s0].id}..{S[w.s1].id}: {p.summary}" for w, p in zip(wins, plans)]
+        cl = [f"{c['cid']} [{_mmss(S[c['a']].start)}–{_mmss(S[c['b']].end)}] {S[c['a']].id}..{S[c['b']].id} ציון={c['virality']} {c['title_he']} | {c['hook']}"
+              for c in pool]
+        if check:
+            check()
+        g = client.generate(REDUCE_SYSTEM + "\n\n" + persona_block(persona),
+                            "סיכומי חלונות:\n" + "\n".join(lines) + "\n\nמאגר מועמדים:\n" + ("\n".join(cl) or "(ריק)"), GlobalPlan)
+        if progress:
+            progress(1.0)
+        by = {c["cid"]: c for c in pool}
+        for pk in g.selected:
+            c = by.pop(pk.cid, None)
+            if c is None:
+                unknown += 1
+                continue
+            picked.append({**c, "virality": pk.score, "why_he": pk.why_he or c["why_he"]})
+        for rj in g.rejected:
+            c = next((x for x in pool if x["cid"] == rj.cid), None)
+            if c is not None:
+                rejected.append({"title_he": c["title_he"], "virality": c["virality"], "reason": "llm_not_selected", "why_he": rj.reason_he})
+        missing = persona.shorts.min_count - len(picked)
+        for c in sorted(by.values(), key=lambda c: -c["virality"])[:max(0, missing)]:      # never end below the minimum if the pool has more
+            picked.append(c)
+        chapters = g.chapters
+    if unknown:
+        warns.append("W_LLM_UNKNOWN_ID")
+    shorts = ShortsPlan(shorts=[ShortOut(from_id=S[c["a"]].id, to_id=S[c["b"]].id, virality=c["virality"], title_he=c["title_he"],
+                                         hook=c["hook"], why_he=c["why_he"]) for c in picked]) if want_shorts else None
+    return AutoEditPlan(removals=removals, chapters=chapters, sponsors=sponsors), shorts, rejected, warns
+
+
+def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=None, check=None) -> tuple[Decisions, list[str]]:
+    """`client=None` = local-only: deterministic cleanup, no Shorts."""
+    if client is None:
+        dec, warns = build(tr, persona, None, None)
+        return dec, warns + ["W_AUTO_LOCAL_ONLY"]
+    plan, shorts, rejected, warns = map_reduce(tr, persona, client, progress, check)
+    dec, w2 = build(tr, persona, plan, shorts, extra_rejected=rejected)
+    return dec, list(dict.fromkeys(warns + w2))
+
+
+def effective(persona: Persona, settings) -> Persona:
+    """The persona with this run's overrides (Setup screen: Shorts range, provider/model) applied."""
+    upd: dict = {}
+    if settings.shorts is not None:
+        try:
+            merged = type(persona.shorts).model_validate({**persona.shorts.model_dump(), **settings.shorts.model_dump()})
+            if merged.min_count > merged.max_count or merged.min_duration_sec > merged.max_duration_sec:
+                raise ValueError("min exceeds max")
+            upd["shorts"] = merged
+        except ValidationError as e:
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "shorts", "error": str(e)[:200]}) from None
+    if settings.llm is not None:
+        llm = persona.llm.model_copy(update={"provider": settings.llm.provider})
+        sub = "gemini" if settings.llm.provider == "gemini" else "anthropic"
+        llm = llm.model_copy(update={sub: getattr(llm, sub).model_copy(update={"model": settings.llm.model})})
+        upd["llm"] = llm
+    return persona.model_copy(update=upd) if upd else persona
+
+
+def client_for(ctx, persona: Persona) -> LlmClient | None:
+    """The one place a client is built from a job. `None` = local-only (the project's `allow_cloud` is false)."""
+    from .llm_client import make_client
+
+    if not ctx.state.settings.allow_cloud or not projects.load_meta(ctx.project_dir).allow_cloud:
+        return None
+    prov = persona.llm.provider
+    model = persona.llm.gemini.model if prov == "gemini" else persona.llm.anthropic.model
+    if ctx.llm_factory is not None:
+        return ctx.llm_factory(prov, model)
+    client = make_client(prov, model, allow_cloud=lambda: projects.load_meta(ctx.project_dir).allow_cloud, keys=ctx.keys,
+                         cache_dir=ctx.studio / "llm")
+    client.set_sleep(ctx.cancel.sleep)
+    return client

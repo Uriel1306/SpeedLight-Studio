@@ -45,6 +45,9 @@ class JobContext:
     force_from: int = len(STAGES)          # stages with index >= this are re-run regardless of cache keys
     cache_override: Path | None = None
     ram_probe: Callable[[], float | None] | None = None   # tests: free-RAM source; None = psutil / env
+    keys: dict = field(default_factory=dict, repr=False)      # API keys: memory only, never logged or persisted
+    llm_factory: Callable | None = None                     # tests inject a fake client; None = real providers
+    cached_stages: list = field(default_factory=list)
     _last_save: float = 0.0
     _last_progress: float = 0.0
     _t0: float = field(default_factory=time.monotonic)
@@ -160,7 +163,7 @@ def _refresh_fingerprints(ctx: JobContext, force: bool) -> None:
 def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelToken, mode: str | None = None,
                 settings: RunSettings | None = None, until: str | None = None, from_stage: str | None = None,
                 force: bool = False, keys: dict[str, str | None] | None = None,
-                ram_probe: Callable[[], float | None] | None = None) -> str:
+                ram_probe: Callable[[], float | None] | None = None, llm_factory: Callable | None = None) -> str:
     """-> 'done' | 'cancelled' | 'failed'. Never raises (everything becomes an event)."""
     project_dir = Path(project_dir)
     stage_name: str | None = None
@@ -194,7 +197,8 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
             raise EngineError("E_PROTOCOL", f"שלב לא מוכר: {until}")
         if until is not None and until not in IMPLEMENTED:
             raise EngineError("E_NOT_IMPLEMENTED", details={"stage": until})
-        ctx = JobContext(project_dir, job_id, state, meta, hardware.current_plan(), cancel, emit, force=force)
+        ctx = JobContext(project_dir, job_id, state, meta, hardware.current_plan(), cancel, emit, force=force,
+                         keys=dict(keys or {}), llm_factory=llm_factory)
         if from_stage:
             ctx.force_from = STAGES.index(from_stage)
 
@@ -247,6 +251,7 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
             forced = force or i >= ctx.force_from
             if (not forced and st.status == "done" and st.cache_key == key and impl.artifacts_exist(ctx, st.artifacts)):
                 emit("stage", stage=stage_name, status="skipped_cached")
+                ctx.cached_stages.append(stage_name)
                 continue
             if i > 0 and ctx.state.stages[STAGES[i - 1]].status not in ("done", "approved"):
                 raise EngineError("E_INTERNAL", f"שלב קודם לא הושלם: {STAGES[i - 1]}")
@@ -269,6 +274,13 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
             outputs.append({"kind": "transcript", "path": ctx.state.stages["transcribe"].artifacts.get("transcript", "")})
         if ctx.state.stages["export"].status == "done":
             outputs += [{"kind": k, "path": p} for k, p in ctx.state.stages["export"].artifacts.items()]
+        if ctx.state.stages["export"].status == "done":
+            from ..intelligence import metrics
+            try:                                              # best effort: a finished export must not fail on a statistics file
+                out = metrics.write(ctx, round(time.monotonic() - t0, 2))
+                outputs.append({"kind": "episode_metrics", "path": ctx.rel(out)})
+            except Exception as e:  # noqa: BLE001
+                emit("log", level="info", code="I_METRICS_SKIPPED", args={"error": type(e).__name__})
         emit("job_done", outputs=outputs, duration_sec=round(time.monotonic() - t0, 2))
         return "done"
     except Cancelled as e:

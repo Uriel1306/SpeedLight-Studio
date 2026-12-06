@@ -162,6 +162,59 @@
       "title": "CropBox",
       "type": "object"
     },
+    "FewShot": {
+      "additionalProperties": false,
+      "description": "One short-form example the Shorts Hunter is shown (positive = what to pick, negative = what to avoid).",
+      "properties": {
+        "duration_sec": {
+          "anyOf": [
+            {
+              "maximum": 180,
+              "minimum": 5,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Sec"
+        },
+        "excerpt": {
+          "default": "",
+          "title": "Excerpt",
+          "type": "string"
+        },
+        "hook": {
+          "title": "Hook",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "positive",
+            "negative"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "why_it_worked": {
+          "default": "",
+          "title": "Why It Worked",
+          "type": "string"
+        },
+        "why_not": {
+          "default": "",
+          "title": "Why Not",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "hook"
+      ],
+      "title": "FewShot",
+      "type": "object"
+    },
     "GeminiCfg": {
       "additionalProperties": false,
       "properties": {
@@ -253,6 +306,13 @@
           ],
           "title": "Provider",
           "type": "string"
+        },
+        "window_minutes": {
+          "default": 18,
+          "maximum": 60,
+          "minimum": 4,
+          "title": "Window Minutes",
+          "type": "integer"
         }
       },
       "title": "LlmSettings",
@@ -529,8 +589,7 @@
     "few_shot": {
       "default": [],
       "items": {
-        "additionalProperties": true,
-        "type": "object"
+        "$ref": "#/$defs/FewShot"
       },
       "title": "Few Shot",
       "type": "array"
@@ -546,7 +605,8 @@
           "model": "gemini-3.8-flash",
           "thinking": "low"
         },
-        "provider": "gemini"
+        "provider": "gemini",
+        "window_minutes": 18
       }
     },
     "pacing": {

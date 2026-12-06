@@ -44,7 +44,7 @@ def test_protocol_errors_do_not_kill_the_engine(engine):
     engine.send_raw(b"\n\n")
     assert engine.request("ping")["type"] == "pong"
     e = engine.request("submit_review", review={})
-    assert e["type"] == "error" and e["code"] == "E_NOT_IMPLEMENTED" and e["he_message"]
+    assert e["type"] == "error" and e["code"] == "E_INVALID_ARGUMENT" and e["he_message"]
 
 
 def test_init_reports_hardware_and_keys_never_echoed(engine):

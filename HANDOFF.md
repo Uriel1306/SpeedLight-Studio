@@ -1,10 +1,10 @@
 # HANDOFF.md
 
-## State (2026-12-06)
-- `backend/` M0-M3 built. Full suite: 186 passed + 1 flaky at last full run (187 tests). Fix for the flaky test applied (tier pinned; verified alone); full-suite confirmation pending.
-- M3 delivered: report parser/matcher with `audio_patch`, asset conform cache (`export/assets_conform.py`), stream-copy join with frame-count check, room-tone fill, audio patches, VFR grid snap fix, PRD output names, EDL + YouTube chapters in `timecodes_report.txt`.
-- Task 1 and M4 (Tasks 1-6) done and Critic-approved. Clean full suite: 204 passed. Two tests (`test_cancel_during_asr...`, `test_rough_cut_end_to_end`) failed once in a full run that overlapped other CPU work and passed alone and in the next clean full run: treat as load-sensitive; re-run before suspecting code.
-- Next: **M5** (Task 7+).
+## State (2026-12-07)
+- **M0-M5 backend done** (Critic-approved). Unit 284 passed; integration 49 passed (IPC, E2E rough-cut, mocked-LLM auto+Shorts E2E with a Hebrew workspace, `E_LOCAL_ONLY`). `gen_schemas.py --check` clean (also writes `frontend/src/types/generated/errorCatalog.json`).
+- M5 delivered: provider-neutral `LlmClient` (Gemini default, Anthropic), live `list_models`/`test_model`, sliding-window map-reduce (`intelligence/windows.py`, `auto_edit.py`), deterministic `guardrails.py` (sentence snapping, duration fitting on the cleaned duration, Sponsor Shield, count bounds, LLM removal cap 50 %), Shorts render, `Shorts_Rationale.md`, `Episode_Metrics.json`, cache cleanup, review overrides (drop-only) + pause-for-review flow, resumable SHA256 ASR model downloader.
+- **M7 frontend done**: tsc clean, 118 vitest tests, `vite build` OK. `src/lib/tauriBridge.ts` is the single typed seam (dev bridge outside Tauri).
+- **M6 Rust code-complete, NOT compiled** (no cargo here). Static guarantees are tested by `backend/tests/unit/test_rust_shell_static.py`. M8 packaging scripts written and unit-tested with a mocked PyInstaller.
 
 ## Manual verification items (not blocking autonomous work)
 - SRT in VLC + Windows player: `backend/scripts/make_player_check.py`, `docs/PLAYER_CHECK.md`.
@@ -18,8 +18,18 @@
 - NLE timelines all start at 00:00:00:00 (not Resolve's 01:00:00:00); import `Markers_Resolve.edl` on a timeline starting at 0.
 - OTIO is hand-written JSON; `opentimelineio` is a dev dependency used only to validate it in tests.
 
-## Where the autonomous run stopped (usage limit)
-- Committed: Task 1 + M4 (commit `1024490`). Clean full suite before that commit: 204 passed; unit suite after the last small fixes: 160 passed.
-- Uncommitted M5 groundwork in `backend/podcast_engine/intelligence/`: `guardrails.py` (+ `tests/unit/test_guardrails.py`, 4 passing), `llm_client.py` and `auto_edit.py` (written, importable, NOT yet tested or Critic-reviewed). New catalog codes `E_INVALID_ARGUMENT`, `W_SHORTS_UNDER_MIN`, `W_LLM_UNKNOWN_ID`, `W_AUTO_LOCAL_ONLY` are in `core/errors.py`.
-- Next for M5: structured `few_shot` model in `models/persona.py` (+ example persona, schema regen); `JobContext.keys` / `llm_factory` in `pipeline/jobs.py`; `mode: auto` in `decide.run_decide` (local-only path uses deterministic cleanup); per-short render + `Shorts/Short_NN.mp4/.srt` in export; LlmClient tests with a fake provider (retry/backoff, `E_LOCAL_ONLY` with sockets blocked); E2E with mocked LLM; then Critic.
-- Environment blockers: the Rust toolchain (`cargo`) is NOT installed (M6 needs a one-time rustup + MSVC build tools install, which needs your approval); Node 24 is available (M7); PyInstaller is not installed in the backend venv (M8).
+## Documented deviations
+- `list_models`/`test_model` without `project_dir` skip the `allow_cloud` check (they are explicit user actions in Settings); free-tier warning shows for any Gemini run; Shorts render sequentially; Anthropic prompt cache is 5 min; CLI `run --mode auto` passes no keys; `uv.lock` not regenerated after adding google-genai/anthropic.
+- UI leftovers (minor, from Critic): confidence dots rely on colour+label only, Modal has no focus trap, a few dead helpers (`setupLoadedFor`, `isRetryable`, `native()`).
+
+## Tomorrow: after installing Rust (MSVC) + PyInstaller
+1. `cd frontend/src-tauri; cargo test; cargo clippy --all-targets -- -D warnings` (fix whatever the compiler finds; the code was only reviewed by reading).
+2. `python backend/scripts/fetch_ffmpeg.py` then `python backend/scripts/bundle_sidecar.py` (<= 380 MB) then `cd frontend; npm run tauri build`.
+3. `python backend/scripts/verify_release.py --smoke`.
+
+## Added scope (5 KISS features, now in TASKS.md)
+1 cache cleanup (`clean_project_cache` + storage breakdown; Hub footer), 2 `Shorts_Rationale.md` + 1-line card rationale, 3 'Quiet X-Ray' processing view, 4 `Episode_Metrics.json` + 4-number strip, 5 inherit last project settings + pre-flight readiness light.
+
+## Added scope (2 architectural upgrades, now in TASKS.md 12e/12f/15a/21a)
+- **UPGRADE-1 live model discovery + real model verification**: `list_models` / `test_model` IPC (backend M5, Rust M6, Settings+Setup UI M7). `test_model` goes through `LlmClient.generate()` with a tiny structured schema, so it proves key, quota, model access and JSON-schema support. Offline limitation: real provider `models.list()` shape can only be verified with a live key (manual checklist) - the filtering is unit-tested against mocked provider payloads.
+- **UPGRADE-2 sliding-window map-reduce** replaces the single-shot full-transcript prompt: 18-min windows (persona `llm.window_minutes`), 9-min stride, deterministic center-weighted merge, one global synthesis call. Single window for episodes <= K minutes.

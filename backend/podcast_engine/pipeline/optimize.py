@@ -23,7 +23,7 @@ from ..models.media import MediaInfo
 from ..models.timeline import Decisions, OffsetMap, Rate, Segment, TimelineSource
 from ..models.transcript import Transcript
 from ..workspace import profiles
-from . import jobs
+from . import jobs, review_data
 from .decide import load_transcript
 
 VERSION = "1"
@@ -167,6 +167,16 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
             nxt = [s for s in off.source_segments(omap) if s.src_in >= f]
             mf = nxt[0].master_in if nxt else omap.master_frames - 1
         omap.markers.append({"category": mk.category, "master_frame": mf, "note": mk.note})
+    for ch in dec.chapters:                                    # AI chapters: same word -> master frame rule as markers
+        if not tr.words:
+            break
+        f = tb.time_to_frame(tb.float_to_fraction(tr.words[min(ch["at_word"], len(tr.words) - 1)].start), rate, "floor")
+        mf = off.src_frame_to_master(omap, "V1", f)
+        if mf is None:
+            nxt = [s for s in off.source_segments(omap) if s.src_in >= f]
+            mf = nxt[0].master_in if nxt else None
+        if mf is not None:
+            omap.markers.append({"category": "CHAPTER", "master_frame": mf, "note": ch.get("title_he", "")})
     for sb in dec.sponsor_blocks:                              # a sponsor block opens a chapter of its own
         if not tr.words:
             break
@@ -221,7 +231,7 @@ def asset_lengths(ctx: jobs.JobContext, dec: Decisions, info: MediaInfo, rate: t
 
 
 def run_optimize(ctx: jobs.JobContext) -> dict[str, str]:
-    dec = Decisions.model_validate_json(ctx.abs(ctx.state.stages["decide"].artifacts["decisions"]).read_text(encoding="utf-8"))
+    dec = review_data.load_decisions(ctx.studio, ctx.abs(ctx.state.stages["decide"].artifacts["decisions"]), ctx.state.stages["decide"].cache_key)
     tr = load_transcript(ctx)
     info = load_media_info(ctx)
     v = info.video

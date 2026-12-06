@@ -6,10 +6,12 @@ Rules: the dispatcher thread never blocks on slow work. `start_job` returns an A
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import platform
 import sys
 import threading
+import time
 import traceback
 from pathlib import Path
 from typing import Any, Callable
@@ -18,7 +20,7 @@ import psutil
 
 from ..core import hardware, paths
 from ..core.atomic import write_bytes_atomic
-from ..core.errors import EngineError
+from ..core.errors import Cancelled, EngineError
 from ..core.procs import CancelToken
 from ..models import ipc as m
 from ..models.assets import validate_assets_text
@@ -45,6 +47,8 @@ class Engine:
         self.roots: list[Path] = []
         self.workspace_id: str | None = None
         self._job_lock = threading.Lock()
+        self._cleaning: set[str] = set()                     # projects whose cache is being deleted (same-process exclusion)
+        self._download: tuple[CancelToken, threading.Thread] | None = None
         self._job: tuple[str, CancelToken, threading.Thread] | None = None
         self.shutting_down = threading.Event()
 
@@ -149,6 +153,83 @@ class Engine:
         s: ProjectSummary = projects.summarize(self._project(c.project_dir))
         self.emit("project_scan", re=c.id, summary=s.model_dump(mode="json"))
 
+    def on_clean_project_cache(self, c: m.CleanProjectCache) -> None:
+        pdir = self._project(c.project_dir)
+        key = str(pdir)
+        with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or self._cleaning:
+                raise EngineError("E_BUSY")
+            self._cleaning.add(key)                          # start_job refuses while this is set; ProjectLock alone is re-entrant per pid
+
+        def work() -> None:                                  # GBs of rmtree: never on the dispatcher thread (ping/cancel stay live)
+            try:
+                lock = jobs.lock_for(pdir)
+                lock.acquire()                               # another process running this project -> E_PROJECT_LOCKED
+                try:
+                    freed = projects.clean_cache(pdir)
+                finally:
+                    lock.release()
+            finally:
+                with self._job_lock:
+                    self._cleaning.discard(key)
+            self.emit("cache_cleaned", re=c.id, freed_bytes=freed, summary=projects.summarize(pdir).model_dump(mode="json"))
+        work.cmd_id = c.id                                                              # type: ignore[attr-defined]
+        self._in_thread("clean_cache", work)
+
+    def on_get_episode_metrics(self, c: m.GetEpisodeMetrics) -> None:
+        pdir = self._project(c.project_dir)
+        p = projects.studio(pdir) / "Episode_Metrics.json"
+        data = None
+        if p.is_file():
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = None
+        self.emit("episode_metrics", re=c.id, project_dir=str(pdir), metrics=data)
+
+    def _model_client(self, provider: str, model: str, api_key: str | None, project_dir: str | None):
+        from ..intelligence.llm_client import MODEL_ID_RE, make_client
+
+        if not MODEL_ID_RE.match(model):
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "model_id"})
+        allow = True
+        if project_dir:
+            allow = projects.load_meta(self._project(project_dir)).allow_cloud
+        keys = {**self.keys, provider: api_key or self.keys.get(provider)}
+        return make_client(provider, model, allow_cloud=allow, keys=keys, cache_dir=None)
+
+    def _in_thread(self, name: str, fn) -> None:
+        """Provider calls can take a minute (retries); the dispatcher must keep answering ping/cancel meanwhile."""
+        def run() -> None:
+            try:
+                fn()
+            except EngineError as e:
+                self.emit("error", re=fn.cmd_id, **e.to_payload())      # type: ignore[attr-defined]
+            except Exception as e:  # noqa: BLE001
+                err = EngineError("E_INTERNAL", details={"type": type(e).__name__})
+                self.emit("error", re=fn.cmd_id, **err.to_payload())    # type: ignore[attr-defined]
+        threading.Thread(target=run, name=name, daemon=True).start()
+
+    def on_list_models(self, c: m.ListModels) -> None:
+        client = self._model_client(c.provider, "list", c.api_key, c.project_dir)       # validates the model id; privacy + key are enforced by the client before any network
+
+        def work() -> None:
+            items = client.list_models(force_refresh=c.force_refresh)
+            self.emit("models", re=c.id, provider=c.provider, items=[i.model_dump() for i in items])
+        work.cmd_id = c.id                                                              # type: ignore[attr-defined]
+        self._in_thread("list_models", work)
+
+    def on_test_model(self, c: m.TestModel) -> None:
+        from ..intelligence.llm_client import verify_model
+
+        client = self._model_client(c.provider, c.model_id, c.api_key, c.project_dir)
+
+        def work() -> None:
+            r = verify_model(client)
+            self.emit("model_test", re=c.id, provider=c.provider, model_id=c.model_id, **r.model_dump())
+        work.cmd_id = c.id                                                              # type: ignore[attr-defined]
+        self._in_thread("test_model", work)
+
     def on_select_inputs(self, c: m.SelectInputs) -> None:
         sel = projects.select_inputs(self._project(c.project_dir),
                                      Selection(video=c.video, audio=c.audio, audio_stream=c.audio_stream, report=c.report))
@@ -217,7 +298,7 @@ class Engine:
     def on_start_job(self, c: m.StartJob) -> None:
         pdir = self._project(c.project_dir)
         with self._job_lock:
-            if self._job is not None and self._job[2].is_alive():
+            if (self._job is not None and self._job[2].is_alive()) or self._cleaning:
                 raise EngineError("E_BUSY")
             lock = jobs.lock_for(pdir)
             lock.acquire()                                   # E_PROJECT_LOCKED if another process owns it
@@ -245,13 +326,92 @@ class Engine:
 
     def on_cancel(self, c: m.Cancel) -> None:
         self.cancel_active()
+        if self._download is not None:
+            self._download[0].cancel()
         self.ack(c)
 
+    def _decisions(self, pdir: Path):
+        from ..models.timeline import Decisions
+
+        f = projects.studio(pdir) / "decisions.json"
+        if not f.is_file():
+            raise EngineError("E_INTERNAL", "אין החלטות לבדיקה עדיין")
+        return Decisions.model_validate_json(f.read_text(encoding="utf-8"))
+
+    def on_download_model(self, c: m.DownloadModel) -> None:
+        from ..core import model_download as md
+
+        with self._job_lock:
+            if self._download is not None and self._download[1].is_alive():
+                raise EngineError("E_BUSY")
+            token = CancelToken()
+            man_path = paths.bundled_profiles_dir() / "asr_model_manifest.json"
+            if not man_path.is_file():
+                raise EngineError("E_MODEL_MISSING", details={"reason": "no_manifest"})
+            man = md.load_manifest(man_path)
+            dest = paths.app_dirs().models / man.name.replace("/", "--")
+
+            def work() -> None:
+                last = [0.0]
+
+                def prog(done: int, total: int, f: str) -> None:
+                    if time.monotonic() - last[0] > 0.25 or done >= total:
+                        last[0] = time.monotonic()
+                        self.emit("model_download", re=c.id, done_bytes=done, total_bytes=total, file=f)
+                md.download_model(man, dest, progress=prog, cancel=token)
+                self.emit("model_download", re=c.id, done_bytes=man.total_bytes, total_bytes=man.total_bytes, file="", finished=True)
+            work.cmd_id = c.id                                                          # type: ignore[attr-defined]
+            t = threading.Thread(target=lambda: self._run_guarded(work), name="model-download", daemon=True)
+            self._download = (token, t)
+            t.start()
+
+    def _run_guarded(self, fn) -> None:
+        try:
+            fn()
+        except Cancelled:
+            self.emit("error", re=fn.cmd_id, code="E_CANCELLED", he_message=EngineError("E_CANCELLED").he_message)
+        except EngineError as e:
+            self.emit("error", re=fn.cmd_id, **e.to_payload())
+        except Exception as e:  # noqa: BLE001
+            self.emit("error", re=fn.cmd_id, **EngineError("E_INTERNAL", details={"type": type(e).__name__}).to_payload())
+
+    def on_get_review(self, c: m.GetReview) -> None:
+        from ..models.transcript import Transcript
+        from ..pipeline import review_data
+
+        pdir = self._project(c.project_dir)
+        state = projects.load_state(pdir)
+        rel = state.stages["transcribe"].artifacts.get("transcript")
+        if not rel:
+            raise EngineError("E_INTERNAL", "חסר תמלול")
+        tr = Transcript.model_validate_json(projects.resolve_path(pdir, rel).read_text(encoding="utf-8"))
+        dec = review_data.apply(self._decisions(pdir), review_data.read_overrides(projects.studio(pdir), state.stages["decide"].cache_key))
+        self.emit("review_data", re=c.id, project_dir=str(pdir), **review_data.build(dec, tr))
+
     def on_submit_review(self, c: m.SubmitReview) -> None:
-        raise EngineError("E_NOT_IMPLEMENTED", details={"command": "submit_review"})
+        """Stores the human's drops; the UI then re-runs `from_stage=review` (cache keys include the overrides)."""
+        from ..pipeline import review_data
+
+        if not c.review.get("project_dir"):
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "project_dir"})
+        pdir = self._project(str(c.review["project_dir"]))
+        with self._job_lock:
+            if self._job is not None and self._job[2].is_alive():
+                raise EngineError("E_BUSY")
+        review_data.write_overrides(projects.studio(pdir), c.review, self._decisions(pdir),
+                                    projects.load_state(pdir).stages["decide"].cache_key)
+        self.ack(c)
 
     def on_preview_request(self, c: m.PreviewRequest) -> None:
-        raise EngineError("E_NOT_IMPLEMENTED", details={"command": "preview_request"})
+        from ..export.preview import preview_clip
+
+        pdir = self._project(c.project_dir)
+
+        def work() -> None:
+            path, a, b = preview_clip(pdir, c.src_in, c.src_out)
+            self.emit("preview_ready", re=c.id, project_dir=str(pdir), path=str(path), src_in=a, src_out=b)
+        work.cmd_id = c.id                                                              # type: ignore[attr-defined]
+        self._in_thread("preview", work)
 
     def join_job(self, timeout: float | None = None) -> None:
         job = self._job

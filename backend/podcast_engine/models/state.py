@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 
 from .base import Model
 
@@ -50,15 +50,28 @@ class Inputs(Model):
 
 
 class ShortsRange(Model):
-    min_count: int = Field(3, ge=0)
-    max_count: int = Field(8, ge=0)
-    min_duration_sec: int = 30
-    max_duration_sec: int = 60
+    min_count: int = Field(3, ge=0, le=50)
+    max_count: int = Field(8, ge=0, le=50)
+    min_duration_sec: int = Field(30, ge=5, le=180)
+    max_duration_sec: int = Field(60, ge=5, le=180)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "ShortsRange":
+        if self.min_count > self.max_count or self.min_duration_sec > self.max_duration_sec:
+            raise ValueError("min must not exceed max")
+        return self
 
 
 class LlmRef(Model):
     provider: Literal["gemini", "anthropic"]
-    model: str
+    model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")     # any id from the live list or a custom one
+
+    @field_validator("model")
+    @classmethod
+    def _no_dotdot(cls, v: str) -> str:
+        if ".." in v:
+            raise ValueError("model id must not contain '..'")
+        return v
 
 
 class RunSettings(Model):
@@ -66,7 +79,7 @@ class RunSettings(Model):
     persona_sha256: str | None = None
     assets_map_path: str | None = None
     assets_map_sha256: str | None = None
-    shorts: ShortsRange = ShortsRange()
+    shorts: ShortsRange | None = None      # per-run override of the persona's Shorts range (None = use the persona)
     outputs: list[str] = ["master", "srt_full", "transcript_txt", "xmeml", "fcpxml", "otio", "edl_markers", "report", "shorts"]
     allow_cloud: bool = True        # SNAPSHOT of project.json at job start; never the source of truth
     llm: LlmRef | None = None
@@ -159,3 +172,6 @@ class ProjectSummary(Model):
     inputs: list[InputFileInfo] = []
     outputs: list[OutputFileInfo] = []
     locked_by: dict | None = None
+    total_bytes: int = 0             # whole project folder
+    missing_assets: list[str] = []   # report mentions these insert assets but no file exists
+    cache_bytes: int = 0             # `.studio/cache/` scratch that `clean_project_cache` can free

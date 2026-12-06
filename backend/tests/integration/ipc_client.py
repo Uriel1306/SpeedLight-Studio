@@ -55,7 +55,7 @@ class EngineProc:
             seen.append(ev)
             if pred(ev):
                 return ev
-        raise TimeoutError(f"no matching event within {timeout}s; saw {[e['type'] for e in seen][-15:]}")
+        raise TimeoutError(f"no matching event within {timeout}s; saw {[e['type'] for e in seen][-15:]}; errors={[{k: e.get(k) for k in ('code','details','stage')} for e in seen if e['type'] == 'error'][:3]}")
 
     def request(self, type_: str, timeout: float = 30.0, **kw) -> dict:
         cid = self.send(type_, **kw)

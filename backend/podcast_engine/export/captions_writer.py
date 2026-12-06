@@ -133,12 +133,12 @@ def edl_events(omap: OffsetMap) -> list[str]:
 
 
 def youtube_chapters(omap: OffsetMap, min_sec: int = 10, min_count: int = 3) -> list[tuple[int, str]]:
-    """0:00 + every SPONSOR / SPONSOR_END / BEAT marker. YouTube needs >= 3 chapters, the first at 0:00 and each >= 10 s; otherwise []."""
+    """0:00 + every SPONSOR / SPONSOR_END / BEAT / CHAPTER (AI chapters) marker. YouTube needs >= 3 chapters, the first at 0:00 and each >= 10 s; otherwise []."""
     rate = off.rate_of(omap)
     fps = max(1, round(rate.num / rate.den))
     pts = {0: "פתיחה"}
     for m in sorted(omap.markers, key=lambda m: m["master_frame"]):
-        if m["category"] in ("SPONSOR", "SPONSOR_END", "BEAT"):
+        if m["category"] in ("SPONSOR", "SPONSOR_END", "BEAT", "CHAPTER"):
             f, label = int(m["master_frame"]), (m.get("note") or m["category"]).strip() or m["category"]
             if f == 0:
                 pts[0] = label                                    # a programme that opens with a sponsor keeps that label

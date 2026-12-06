@@ -80,6 +80,42 @@ class ScanProject(Msg):
     project_dir: str
 
 
+class CleanProjectCache(Msg):
+    type: Literal["clean_project_cache"] = "clean_project_cache"
+    project_dir: str
+
+
+class GetEpisodeMetrics(Msg):
+    type: Literal["get_episode_metrics"] = "get_episode_metrics"
+    project_dir: str
+
+
+class DownloadModel(Msg):
+    """Fetch the bundled-manifest ASR model into the app models dir (resumable; `cancel` stops it)."""
+    type: Literal["download_model"] = "download_model"
+
+
+class GetReview(Msg):
+    type: Literal["get_review"] = "get_review"
+    project_dir: str
+
+
+class ListModels(Msg):
+    type: Literal["list_models"] = "list_models"
+    provider: Literal["gemini", "anthropic"]
+    force_refresh: bool = False
+    api_key: str | None = None             # a key typed in Settings and not saved yet; else the one from `init`/`set_api_keys`
+    project_dir: str | None = None         # when given, that project's allow_cloud=false -> E_LOCAL_ONLY
+
+
+class TestModel(Msg):
+    type: Literal["test_model"] = "test_model"
+    provider: Literal["gemini", "anthropic"]
+    model_id: str
+    api_key: str | None = None
+    project_dir: str | None = None
+
+
 class SelectInputs(Msg):
     type: Literal["select_inputs"] = "select_inputs"
     project_dir: str
@@ -156,7 +192,7 @@ class Shutdown(Msg):
 
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
-                          UpdateProjectMeta, ScanProject, SelectInputs, PreviewText, GetPersona, ValidatePersona,
+                          UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
                           SavePersona, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
@@ -236,6 +272,104 @@ class ProjectMetaEv(Ev):
 class ProjectScan(Ev):
     type: Literal["project_scan"] = "project_scan"
     summary: ProjectSummary
+
+
+class CacheCleaned(Ev):
+    type: Literal["cache_cleaned"] = "cache_cleaned"
+    freed_bytes: int
+    summary: ProjectSummary
+
+
+class ModelDownloadEv(Ev):
+    type: Literal["model_download"] = "model_download"
+    done_bytes: int
+    total_bytes: int
+    file: str
+    finished: bool = False
+
+
+class ReviewKeep(Model):
+    id: str
+    start_sec: float
+    end_sec: float
+    confidence: Literal["green", "yellow", "red"]
+    tags: list[str]
+
+
+class ReviewShort(Model):
+    id: str
+    title_he: str
+    virality: float
+    start_sec: float
+    end_sec: float
+    fit: str
+    rationale_line: str
+
+
+class ReviewChapter(Model):
+    at_sec: float
+    title_he: str
+
+
+class ReviewMarker(Model):
+    category: str
+    at_sec: float
+    note: str
+
+
+class ReviewSpan(Model):
+    start_sec: float
+    end_sec: float
+
+
+class ReviewDataEv(Ev):
+    type: Literal["review_data"] = "review_data"
+    project_dir: str
+    keeps: list[ReviewKeep]
+    shorts: list[ReviewShort]
+    chapters: list[ReviewChapter]
+    markers: list[ReviewMarker]
+    sponsor_blocks: list[ReviewSpan]
+    unresolved_lines: int
+    drift_sec: float
+    source_duration_sec: float
+
+
+class PreviewReady(Ev):
+    type: Literal["preview_ready"] = "preview_ready"
+    project_dir: str
+    path: str                        # absolute path of the 480p preview clip
+    src_in: float
+    src_out: float
+
+
+class EpisodeMetricsEv(Ev):
+    type: Literal["episode_metrics"] = "episode_metrics"
+    project_dir: str
+    metrics: dict | None = None      # None until a job has finished export
+
+
+class ModelItem(Model):
+    id: str
+    display_name: str
+    input_token_limit: int | None = None
+    output_token_limit: int | None = None
+
+
+class ModelsEv(Ev):
+    type: Literal["models"] = "models"
+    provider: str
+    items: list[ModelItem]
+
+
+class ModelTestEv(Ev):
+    type: Literal["model_test"] = "model_test"
+    provider: str
+    model_id: str
+    ok: bool
+    latency_ms: int | None = None
+    error_code: str | None = None
+    message_he: str
 
 
 class InputsSelected(Ev):
@@ -356,7 +490,7 @@ class Heartbeat(Ev):
 
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
-                        ProjectCreated, ProjectMetaEv, ProjectScan, InputsSelected, Text, PersonaEv,
+                        ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
                         PersonaValidation, PersonaSaved, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
                         Progress, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]

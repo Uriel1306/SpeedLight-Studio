@@ -24,6 +24,13 @@ def now_ts() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
+def _safe_reason(e: Exception) -> str:
+    """Why a line was rejected WITHOUT echoing any of its values (a mistyped field could hold an API key)."""
+    if isinstance(e, ValidationError):
+        return "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['type']}" for x in e.errors(include_input=False, include_url=False))[:200]
+    return type(e).__name__
+
+
 class Channel:
     def __init__(self, reader: BinaryIO, writer: BinaryIO):
         self._reader, self._writer = reader, writer
@@ -89,7 +96,7 @@ class Channel:
                 yield COMMAND_ADAPTER.validate_python(obj)
             except (ValueError, ValidationError, UnicodeDecodeError) as e:
                 self.send({"type": "error", "code": "E_PROTOCOL", "he_message": "הודעה לא תקינה בין הממשק למנוע",
-                           "re": msg_id, "details": {"reason": str(e)[:200]}})
+                           "re": msg_id, "details": {"reason": _safe_reason(e)}})
 
     # ---- heartbeat
     def start_heartbeat(self, interval: float = 5.0) -> threading.Event:

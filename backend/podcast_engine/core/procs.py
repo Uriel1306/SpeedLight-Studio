@@ -26,7 +26,10 @@ def kill_tree(proc: subprocess.Popen | int, grace: float = 0.5) -> None:
         root = psutil.Process(pid)
     except psutil.Error:
         return
-    procs = [root, *root.children(recursive=True)]
+    try:
+        procs = [root, *root.children(recursive=True)]
+    except psutil.Error:                                   # the root exited between Process() and children(): nothing left to kill
+        return
     for p in procs:
         try:
             p.terminate()
@@ -51,6 +54,11 @@ class CancelToken:
 
     def is_set(self) -> bool:
         return self._event.is_set()
+
+    def sleep(self, seconds: float) -> None:
+        """Interruptible sleep: wakes immediately on cancel and raises `Cancelled`."""
+        if self._event.wait(seconds):
+            raise Cancelled(None)
 
     def check(self, stage: str | None = None) -> None:
         if self._event.is_set():
@@ -92,6 +100,12 @@ def find_tool(name: str) -> str:
         cand = Path(env_dir) / (name + (".exe" if sys.platform == "win32" else ""))
         if cand.exists():
             return str(cand)
+    if getattr(sys, "frozen", False):                      # installed app: <resources>/binaries/{podcast_engine,ffmpeg}/
+        exe_dir = Path(sys.executable).resolve().parent
+        for d in (exe_dir.parent / "ffmpeg", exe_dir / "ffmpeg"):
+            cand = d / (name + ".exe")
+            if cand.is_file():
+                return str(cand)
     found = shutil.which(name)
     if not found:
         raise EngineError("E_UNSUPPORTED_MEDIA", f"הכלי {name} לא נמצא", details={"tool": name})

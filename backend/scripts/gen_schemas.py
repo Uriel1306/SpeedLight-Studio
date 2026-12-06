@@ -23,6 +23,15 @@ from podcast_engine.models.state import ProjectMeta, ProjectState, ProjectSummar
 from podcast_engine.models.transcript import Transcript  # noqa: E402
 
 OUT = ROOT / "schemas"
+CATALOG_OUT = ROOT.parent / "frontend" / "src" / "types" / "generated" / "errorCatalog.json"
+
+
+def catalog_text() -> str:
+    """The Hebrew error/warning catalog the UI ships (a test asserts every engine code has text)."""
+    from podcast_engine.core.errors import CATALOG, WARNINGS
+
+    d = {"errors": {k: {"he": v[0], "retryable": v[1]} for k, v in sorted(CATALOG.items())}, "warnings": dict(sorted(WARNINGS.items()))}
+    return json.dumps(d, ensure_ascii=False, indent=1) + "\n"
 
 
 def schemas() -> dict[str, dict]:
@@ -59,6 +68,13 @@ def main() -> int:
                 stale.append(fname)
         else:
             f.write_text(text, encoding="utf-8", newline="\n")
+    cat = catalog_text()
+    if CATALOG_OUT.parent.is_dir():
+        if check:
+            if not CATALOG_OUT.exists() or CATALOG_OUT.read_text(encoding="utf-8").replace("\r\n", "\n") != cat:
+                stale.append("errorCatalog.json")
+        else:
+            CATALOG_OUT.write_text(cat, encoding="utf-8", newline="\n")
     if check:
         extra = [p.name for p in OUT.glob("*.schema.json") if p.name not in wanted]
         if stale or extra:

@@ -1,0 +1,283 @@
+"""LlmClient: privacy guard, retry/backoff, validation + repair, cache, key hygiene. No network, no SDK."""
+from __future__ import annotations
+
+import json
+import socket
+import sys
+
+import pytest
+from pydantic import BaseModel
+
+from podcast_engine.core.errors import EngineError
+from podcast_engine.intelligence import llm_client as lc
+from podcast_engine.intelligence.llm_client import LlmClient, TransportError, make_client
+
+
+class Out(BaseModel):
+    n: int
+
+
+class Fake(LlmClient):
+    provider = "fake"
+
+    def __init__(self, script, **kw):
+        super().__init__(**{"allow_cloud": True, "api_key": "SECRET-KEY-123", "model": "m", **kw})
+        self.script = list(script)
+        self.sleeps: list[float] = []
+        self._sleep = self.sleeps.append
+
+    def _call(self, system, user, schema):
+        step = self.script.pop(0)
+        if isinstance(step, BaseException):
+            raise step
+        return step
+
+
+def test_local_only_raises_before_anything_else(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("socket opened")
+
+    monkeypatch.setattr(socket, "socket", boom)
+    monkeypatch.setattr(socket, "create_connection", boom)
+    c = Fake(['{"n":1}'], allow_cloud=False, api_key=None)       # no key either: E_LOCAL_ONLY wins over E_API_KEY_MISSING
+    with pytest.raises(EngineError) as ei:
+        c.generate("s", "u", Out)
+    assert ei.value.code == "E_LOCAL_ONLY" and c.calls == 0
+
+
+def test_local_only_does_not_import_the_sdks(monkeypatch):
+    for mod in [m for m in sys.modules if m.split(".")[0] in ("google", "anthropic")]:
+        monkeypatch.delitem(sys.modules, mod)
+    for prov in ("gemini", "anthropic"):
+        c = make_client(prov, "m", allow_cloud=False, keys={prov: "k"}, cache_dir=None)
+        with pytest.raises(EngineError) as ei:
+            c.generate("s", "u", Out)
+        assert ei.value.code == "E_LOCAL_ONLY"
+    assert not any(m.split(".")[0] in ("anthropic",) or m.startswith("google.genai") for m in sys.modules)
+
+
+def test_local_only_blocks_even_a_cached_reply(tmp_path):
+    ok = Fake(['{"n":4}'], cache_dir=tmp_path)
+    assert ok.generate("s", "u", Out).n == 4
+    off = Fake([], cache_dir=tmp_path, allow_cloud=False)
+    with pytest.raises(EngineError):
+        off.generate("s", "u", Out)
+
+
+def test_missing_key():
+    with pytest.raises(EngineError) as ei:
+        Fake(['{"n":1}'], api_key=None).generate("s", "u", Out)
+    assert ei.value.code == "E_API_KEY_MISSING"
+
+
+def test_retry_with_exponential_backoff_then_success():
+    c = Fake([TransportError(429), TransportError(503), TransportError(None, network=True), '{"n":7}'])
+    assert c.generate("s", "u", Out).n == 7
+    assert c.calls == 4 and len(c.sleeps) == 3
+    assert [round(s) for s in c.sleeps] == [1, 2, 4] or all(b > a for a, b in zip(c.sleeps, c.sleeps[1:]))
+    assert c.sleeps[0] >= 1.0 and c.sleeps[2] >= 4.0
+
+
+def test_retry_after_header_is_honoured():
+    c = Fake([TransportError(429, retry_after=17), '{"n":1}'])
+    c.generate("s", "u", Out)
+    assert 17 <= c.sleeps[0] <= 17 * 1.25 + 1e-9
+
+
+def test_rate_limit_gives_up_with_a_typed_error():
+    c = Fake([TransportError(429)] * (lc.MAX_RETRIES + 1))
+    with pytest.raises(EngineError) as ei:
+        c.generate("s", "u", Out)
+    assert ei.value.code == "E_API_RATE_LIMIT" and c.calls == lc.MAX_RETRIES + 1
+    assert max(c.sleeps) <= lc.MAX_DELAY * 1.25
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_auth_errors_are_not_retried(status):
+    c = Fake([TransportError(status), '{"n":1}'])
+    with pytest.raises(EngineError) as ei:
+        c.generate("s", "u", Out)
+    assert ei.value.code == "E_API_AUTH" and c.calls == 1 and c.sleeps == []
+
+
+def test_sdk_exception_classification_by_attributes():
+    class APIStatusError(Exception):
+        status_code = 429
+
+    class ReadTimeout(Exception):
+        pass
+
+    assert lc.classify(APIStatusError("x")).status == 429
+    assert lc.classify(ReadTimeout("x")).network is True
+
+
+def test_invalid_output_is_repaired_once():
+    c = Fake(["not json", '```json\n{"n":9}\n```'])
+    assert c.generate("s", "u", Out).n == 9 and c.calls == 2
+
+
+def test_invalid_twice_is_a_typed_error():
+    c = Fake(["nope", '{"n":"x"}'])
+    with pytest.raises(EngineError) as ei:
+        c.generate("s", "u", Out)
+    assert ei.value.code == "E_LLM_INVALID_OUTPUT"
+
+
+def test_cache_hit_skips_the_provider_and_dump_has_no_key(tmp_path):
+    c = Fake(['{"n":5}'], cache_dir=tmp_path)
+    assert c.generate("s", "u", Out).n == 5
+    again = Fake([], cache_dir=tmp_path)
+    assert again.generate("s", "u", Out).n == 5 and again.calls == 0
+    blob = "".join(p.read_text(encoding="utf-8") for p in tmp_path.glob("*.json"))
+    assert "SECRET-KEY-123" not in blob and "SECRET-KEY-123" not in repr(c)
+    assert Fake(['{"n":6}'], cache_dir=tmp_path).generate("s", "u2", Out).n == 6      # different prompt -> different key
+
+
+def test_corrupt_cache_entry_is_ignored(tmp_path):
+    c = Fake(['{"n":5}'], cache_dir=tmp_path)
+    c.generate("s", "u", Out)
+    for p in tmp_path.glob("*.json"):
+        p.write_text("{broken", encoding="utf-8")
+    assert Fake(['{"n":8}'], cache_dir=tmp_path).generate("s", "u", Out).n == 8
+
+
+def test_unknown_provider():
+    with pytest.raises(EngineError) as ei:
+        make_client("openai", "m", allow_cloud=True, keys={}, cache_dir=None)
+    assert ei.value.code == "E_INVALID_ARGUMENT"
+
+
+def test_error_details_never_contain_the_key():
+    c = Fake([TransportError(429, "boom SECRET-KEY-123")] * (lc.MAX_RETRIES + 1))
+    with pytest.raises(EngineError) as ei:
+        c.generate("s", "u", Out)
+    assert "SECRET-KEY-123" not in json.dumps(ei.value.to_payload(), ensure_ascii=False)
+
+
+# ------------------------------------------------------------------------------------------- live model discovery
+GEMINI_RAW = [
+    {"id": "models/gemini-3.8-flash", "display_name": "Gemini 3.8 Flash", "input": 1048576, "output": 65536, "actions": ["generateContent", "countTokens"]},
+    {"id": "models/gemini-3.8-pro", "display_name": "Gemini 3.8 Pro", "input": 2000000, "output": 65536, "actions": ["generateContent"]},
+    {"id": "models/text-embedding-004", "display_name": "Embedding", "input": 2048, "output": 1, "actions": ["embedContent"]},
+    {"id": "models/gemini-embedding-001", "display_name": "Gemini Embedding", "input": 2048, "output": 1, "actions": ["embedContent"]},
+    {"id": "models/imagen-4.0-generate", "display_name": "Imagen", "input": 480, "output": 8, "actions": ["predict"]},
+    {"id": "models/gemini-3.8-flash-image", "display_name": "Flash Image", "input": 1000, "output": 1000, "actions": ["generateContent"]},
+    {"id": "models/veo-3.0-generate", "display_name": "Veo", "input": 480, "output": 8, "actions": ["predictLongRunning"]},
+    {"id": "models/gemini-3.8-flash-preview-tts", "display_name": "TTS", "input": 8000, "output": 16000, "actions": ["generateContent"]},
+    {"id": "models/gemini-3.8-flash-live", "display_name": "Live", "input": 8000, "output": 8000, "actions": ["bidiGenerateContent"]},
+    {"id": "models/gemma-3-27b-it", "display_name": "Gemma", "input": 131072, "output": 8192, "actions": ["generateContent"]},
+    {"id": "models/aqa", "display_name": "AQA", "input": 7168, "output": 1024, "actions": ["generateAnswer"]},
+]
+ANTHROPIC_RAW = [{"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5"}, {"id": "claude-sonnet-5-5", "display_name": "Claude Sonnet 5.5"},
+                 {"id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5"}, {"id": "voyage-3", "display_name": "embeddings"}]
+
+
+def test_gemini_list_keeps_text_models_only_with_metadata():
+    got = lc.filter_models("gemini", GEMINI_RAW)
+    assert [m.id for m in got] == ["gemini-3.8-flash", "gemini-3.8-pro"]
+    assert got[0].display_name == "Gemini 3.8 Flash" and got[0].input_token_limit == 1048576 and got[0].output_token_limit == 65536
+
+
+def test_anthropic_list_keeps_claude_text_models():
+    got = lc.filter_models("anthropic", ANTHROPIC_RAW)
+    assert [m.id for m in got] == ["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"] and got[0].input_token_limit is None
+
+
+def test_hostile_model_ids_are_dropped():
+    got = lc.filter_models("gemini", [{"id": "models/gemini-a/../../etc", "actions": ["generateContent"]},
+                                      {"id": "gemini-b;rm", "actions": ["generateContent"]},
+                                      {"id": "gemini-ok", "actions": ["generateContent"]}])
+    assert [m.id for m in got] == ["gemini-ok"]
+
+
+class Listing(Fake):
+    def _list_raw(self):
+        self.listed = getattr(self, "listed", 0) + 1
+        return GEMINI_RAW
+
+
+def test_list_is_cached_per_session_until_force_refresh():
+    lc._MODEL_CACHE.clear()
+    c = Listing([])
+    c.provider = "gemini"
+    a = c.list_models()
+    assert len(a) == 2 and c.list_models() and c.listed == 1
+    c.list_models(force_refresh=True)
+    assert c.listed == 2
+    other = Listing([], api_key="ANOTHER-KEY")
+    other.provider = "gemini"
+    other.list_models()
+    assert other.listed == 1                                           # a different key is a different cache entry
+    assert "SECRET" not in repr(list(lc._MODEL_CACHE.keys()))
+
+
+def test_list_models_respects_local_only_and_missing_key():
+    lc._MODEL_CACHE.clear()
+    with pytest.raises(EngineError) as ei:
+        Listing([], allow_cloud=False).list_models()
+    assert ei.value.code == "E_LOCAL_ONLY"
+    with pytest.raises(EngineError) as ei:
+        Listing([], api_key=None).list_models()
+    assert ei.value.code == "E_API_KEY_MISSING"
+
+
+def test_verify_model_ok_reports_latency_and_uses_a_structured_call():
+    c = Fake(['{"ok": true}'])
+    r = lc.verify_model(c)
+    assert r.ok and r.latency_ms is not None and r.message_he.startswith("המודל זמין ותקין (") and r.message_he.endswith("ms)")
+    assert c.max_output_tokens == 1024 and c.max_retries == 1
+
+
+@pytest.mark.parametrize("err,code", [(TransportError(401), "E_API_AUTH"), (TransportError(404), "E_API_MODEL_UNAVAILABLE"),
+                                      (TransportError(400), "E_API_REFUSAL"), (TransportError(429), "E_API_RATE_LIMIT")])
+def test_verify_model_maps_provider_failures_to_hebrew(err, code):
+    c = Fake([err, err])
+    r = lc.verify_model(c)
+    assert not r.ok and r.error_code == code and r.message_he and "SECRET-KEY-123" not in r.message_he
+
+
+def test_verify_model_detects_a_model_without_json_support():
+    r = lc.verify_model(Fake(["hello, plain prose", "still prose"]))
+    assert not r.ok and r.error_code == "E_LLM_INVALID_OUTPUT"
+
+
+def test_verify_model_local_only():
+    assert lc.verify_model(Fake([], allow_cloud=False)).error_code == "E_LOCAL_ONLY"
+
+
+def test_missing_sdk_is_its_own_error_not_no_network():
+    class NoSdk(Fake):
+        def _call(self, system, user, schema):
+            raise ModuleNotFoundError("No module named 'google'", name="google")
+    with pytest.raises(EngineError) as e:
+        NoSdk([]).generate("s", "u", Out)
+    assert e.value.code == "E_API_SDK_MISSING"
+
+
+def test_gemini_invalid_key_400_is_an_auth_error_and_retry_after_is_clamped():
+    c = Fake([TransportError(400, "API key not valid. Please pass a valid API key.")])
+    with pytest.raises(EngineError) as e:
+        c.generate("s", "u", Out)
+    assert e.value.code == "E_API_AUTH"
+    c2 = Fake([TransportError(429, "slow", retry_after=3600), '{"n":1}'])
+    c2.generate("s", "u", Out)
+    assert max(c2.sleeps) <= lc.MAX_DELAY * 1.25 + 1e-6
+
+
+def test_cache_hit_replays_offline_without_a_key_but_never_when_local_only(tmp_path):
+    a = Fake(['{"n":1}'], cache_dir=tmp_path)
+    a.generate("s", "u", Out)
+    b = Fake([], cache_dir=tmp_path, api_key=None)
+    assert b.generate("s", "u", Out).n == 1
+    with pytest.raises(EngineError) as e:
+        Fake([], cache_dir=tmp_path, allow_cloud=False).generate("s", "u", Out)
+    assert e.value.code == "E_LOCAL_ONLY"
+
+
+def test_allow_cloud_can_be_a_live_callable():
+    flag = {"on": True}
+    c = Fake(['{"n":1}', '{"n":2}'], allow_cloud=lambda: flag["on"])
+    assert c.generate("s", "u1", Out).n == 1
+    flag["on"] = False
+    with pytest.raises(EngineError):
+        c.generate("s", "u2", Out)

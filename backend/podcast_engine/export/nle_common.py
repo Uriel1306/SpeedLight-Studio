@@ -25,6 +25,7 @@ MARKER_STYLE = {
     "SPONSOR": ("SPONSOR", "Red"),
     "SPONSOR_END": ("SPONSOR", "Pink"),
     "BEAT": ("BEAT", "Green"),
+    "CHAPTER": ("CHAPTER", "Cyan"),
 }
 
 

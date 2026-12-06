@@ -343,6 +343,14 @@
       "title": "Chapters",
       "type": "array"
     },
+    "cut_reasons": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "default": {},
+      "title": "Cut Reasons",
+      "type": "object"
+    },
     "drift": {
       "$ref": "#/$defs/Drift",
       "default": {
@@ -381,6 +389,15 @@
       ],
       "title": "Mode",
       "type": "string"
+    },
+    "rejected_shorts": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Rejected Shorts",
+      "type": "array"
     },
     "schema_version": {
       "default": 1,

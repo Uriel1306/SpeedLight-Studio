@@ -104,8 +104,19 @@ class AnthropicCfg(Model):
 class LlmSettings(Model):
     """No `allow_cloud` here: that is per project, in `.studio/project.json` (ARCHITECTURE §6.2a)."""
     provider: Literal["gemini", "anthropic"] = "gemini"
+    window_minutes: int = Field(18, ge=4, le=60)       # sliding-window size for full-episode analysis (stride = half)
     gemini: GeminiCfg = GeminiCfg()
     anthropic: AnthropicCfg = AnthropicCfg()
+
+
+class FewShot(Model):
+    """One short-form example the Shorts Hunter is shown (positive = what to pick, negative = what to avoid)."""
+    kind: Literal["positive", "negative"]
+    hook: str                                          # the first line a viewer hears
+    excerpt: str = ""                                  # a few transcript lines
+    duration_sec: int | None = Field(None, ge=5, le=180)
+    why_it_worked: str = ""                            # required for positive
+    why_not: str = ""                                  # required for negative
 
 
 class Persona(Model):
@@ -122,7 +133,7 @@ class Persona(Model):
     sponsors: list[Sponsor] = []
     sponsor_block_gap_sec: int = 300
     chapters: Chapters = Chapters()
-    few_shot: list[dict] = []
+    few_shot: list[FewShot] = []
     llm: LlmSettings = LlmSettings()
 
     @model_validator(mode="after")
@@ -146,6 +157,13 @@ def cross_field_errors(p: Persona, min_fps: float = MIN_FPS_FOR_CHECKS) -> list[
     if c.pads.after_ms < need:
         out.append({"path": "cleanup.pads.after_ms", "code": "PADS_TOO_SHORT",
                     "he_message": f"ריפוד הסיום קצר מדי ל-J-cut ולהצלבה: נדרשים לפחות {need:.0f} מ״ש"})
+    for i, ex in enumerate(p.few_shot):
+        if ex.kind == "positive" and not ex.why_it_worked.strip():
+            out.append({"path": f"few_shot[{i}].why_it_worked", "code": "FEWSHOT_WHY_MISSING",
+                        "he_message": "בדוגמה חיובית חובה להסביר למה היא עבדה"})
+        if ex.kind == "negative" and not ex.why_not.strip():
+            out.append({"path": f"few_shot[{i}].why_not", "code": "FEWSHOT_WHY_MISSING",
+                        "he_message": "בדוגמה שלילית חובה להסביר למה היא נפסלה"})
     return out
 
 

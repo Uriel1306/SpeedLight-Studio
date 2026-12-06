@@ -219,12 +219,14 @@ def run_transcribe(ctx: jobs.JobContext) -> dict[str, str]:
             el = time.monotonic() - t0
             rate = (state["pos"] - base_sec) / el if el > 1 else 0.0       # audio seconds per wall second
             eta = int((total - state["pos"]) / rate * ctx.plan.eta_pessimism) if rate > 0 else None
+            n_chunks = len(plan.chunks)
+            cur = min(n_chunks, 1 + sum(1 for c in plan.chunks if c.core_end <= state["pos"]))
             ctx.progress(stage, 100 * state["pos"] / total, eta_sec=eta, detail_code="asr_chunk",
-                         rtf=round(1 / rate, 2) if rate else 0)
+                         rtf=round(1 / rate, 2) if rate else 0, chunk=cur, chunks=n_chunks)
 
     if done_before < len(plan.chunks):
         plan_file = asr_dir / "plan.json"
-        cmd = [sys.executable, "-m", "podcast_engine.pipeline.asr_worker", "--model", str(ctx.asr_model),
+        cmd = [sys.executable, *(["asr-worker"] if getattr(sys, "frozen", False) else ["-m", "podcast_engine.pipeline.asr_worker"]), "--model", str(ctx.asr_model),
                "--wav", str(wav16), "--plan", str(plan_file), "--out", str(asr_dir), "--threads", str(ctx.plan.cpu_threads),
                "--compute-type", prof.compute_type, "--device", prof.device]
         res = run(cmd, cancel=ctx.cancel, cwd=BACKEND_ROOT, on_stdout_line=on_line, check=False, stage=stage)

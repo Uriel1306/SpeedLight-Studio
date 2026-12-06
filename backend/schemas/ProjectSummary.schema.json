@@ -88,6 +88,11 @@
       "title": "Allow Cloud",
       "type": "boolean"
     },
+    "cache_bytes": {
+      "default": 0,
+      "title": "Cache Bytes",
+      "type": "integer"
+    },
     "created_at": {
       "anyOf": [
         {
@@ -141,6 +146,14 @@
       "default": null,
       "title": "Locked By"
     },
+    "missing_assets": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Missing Assets",
+      "type": "array"
+    },
     "outputs": {
       "default": [],
       "items": {
@@ -191,6 +204,11 @@
       ],
       "default": null,
       "title": "Stage Percent"
+    },
+    "total_bytes": {
+      "default": 0,
+      "title": "Total Bytes",
+      "type": "integer"
     }
   },
   "required": [

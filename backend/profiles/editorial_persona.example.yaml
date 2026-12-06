@@ -31,5 +31,17 @@ sponsors:               # Sponsor Shield; terms are matched with the Hebrew norm
 sponsor_block_gap_sec: 300
 llm:                    # allow_cloud is per project (.studio/project.json), not here
   provider: gemini      # gemini (default) | anthropic
+  window_minutes: 18    # full-episode analysis runs in overlapping windows of this size (stride = half); <= this = one call
   gemini: { model: "gemini-3.8-flash", thinking: low }
   anthropic: { model: "claude-sonnet-5-5", effort: medium }
+
+few_shot:               # short-form examples shown to the Shorts Hunter (positive = pick this, negative = avoid this)
+  - kind: positive
+    hook: "אף אחד לא מספר לך את זה על חיסכון"
+    excerpt: "ההוק פותח בטענה מפתיעה, ואחריה הסבר קצר עם מסקנה ברורה בסוף"
+    duration_sec: 45
+    why_it_worked: "הוק בשנייה הראשונה, רעיון שלם אחד, סיום עם מסקנה"
+  - kind: negative
+    hook: "אז כמו שאמרנו קודם..."
+    excerpt: "פתיחה שתלויה בהקשר שלא נשמע בקליפ"
+    why_not: "דורש הקשר קודם, אין הוק, נחתך באמצע מחשבה"

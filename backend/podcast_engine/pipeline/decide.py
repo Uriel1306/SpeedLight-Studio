@@ -22,7 +22,7 @@ from .rough_cut.executor import ExecResult, execute
 from .rough_cut.lexer import load_report, structure
 from .rough_cut.snapper import Word
 
-VERSION = "1"
+VERSION = "2"
 
 
 def load_transcript(ctx: jobs.JobContext) -> Transcript:
@@ -41,8 +41,15 @@ def cache_key(ctx: jobs.JobContext) -> str:
     rep = st.inputs.report
     persona = profiles.find(ctx.project_dir, profiles.PERSONA_FILE, s.persona_path)
     assets = profiles.find(ctx.project_dir, profiles.ASSETS_FILE, s.assets_map_path)
+    llm = None
+    if st.mode == "auto":                                 # a different provider/model/privacy switch is a different plan
+        from ..intelligence import auto_edit
+
+        ep = auto_edit.effective(profiles.load_persona(ctx.project_dir, s.persona_path).persona, s)
+        p = ep.llm
+        llm = [s.allow_cloud, p.provider, p.gemini.model if p.provider == "gemini" else p.anthropic.model, ep.shorts.model_dump()]
     return jobs.sha("decide", VERSION, st.mode, ctx.state.stages["transcribe"].cache_key,
-                    _fsha(ctx.abs(rep.path)) if rep else None, _fsha(persona), _fsha(assets))
+                    _fsha(ctx.abs(rep.path)) if rep and st.mode == "rough_cut" else None, _fsha(persona), _fsha(assets), llm)
 
 
 def _word_at_or_before(starts: list[float], t: float) -> int:
@@ -113,8 +120,8 @@ def build_decisions(res: ExecResult, words: list[Word], amap, mode_label: str = 
 
 
 def run_decide(ctx: jobs.JobContext) -> dict[str, str]:
-    if ctx.state.mode != "rough_cut":
-        raise EngineError("E_NOT_IMPLEMENTED", details={"mode": ctx.state.mode, "milestone": "M5"})
+    if ctx.state.mode == "auto":
+        return run_auto(ctx)
     rep = ctx.state.inputs.report
     if rep is None:
         raise EngineError("E_REPORT_MISSING")
@@ -135,6 +142,7 @@ def run_decide(ctx: jobs.JobContext) -> dict[str, str]:
     ctx.progress("decide", 30)
     res = execute(cmds, words)
     dec, warns = build_decisions(res, words, assets.assets)
+    ctx.emit("log", level="info", code="I_REPORT_DRIFT", args={"drift_sec": round(dec.drift.drift_sec, 2)})
     if not dec.keeps:
         raise EngineError("E_TIMELINE_EMPTY", details={"unresolved": dec.unresolved_lines})
     for w in dict.fromkeys(warns):
@@ -146,21 +154,55 @@ def run_decide(ctx: jobs.JobContext) -> dict[str, str]:
     return {"decisions": ctx.rel(out)}
 
 
+def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
+    """AI Auto-Edit + Shorts Hunter. Local-only projects get deterministic cleanup alone (no client is even built)."""
+    from ..intelligence import auto_edit
+
+    tr = load_transcript(ctx)
+    loaded = profiles.load_persona(ctx.project_dir, ctx.state.settings.persona_path)
+    ctx.state.settings = ctx.state.settings.model_copy(update={"persona_sha256": loaded.sha256})
+    persona = auto_edit.effective(loaded.persona, ctx.state.settings)
+    ctx.progress("decide", 20)
+    client = auto_edit.client_for(ctx, persona)
+    dec, warns = auto_edit.run(tr, persona, client, progress=lambda f: ctx.progress("decide", 20 + 65 * f), check=ctx.check_cancel)
+    if not dec.keeps:
+        raise EngineError("E_TIMELINE_EMPTY")
+    ctx.progress("decide", 90)
+    for w in dict.fromkeys(warns):
+        ctx.state.stages["decide"].warnings.append(w)
+        ctx.warn(w)
+    if client is not None and persona.llm.provider == "gemini":
+        ctx.warn("W_LLM_FREE_TIER")
+    out = ctx.studio / "decisions.json"
+    write_json_atomic(out, json.loads(dec.model_dump_json()))
+    return {"decisions": ctx.rel(out)}
+
+
 IMPL = jobs.StageImpl(VERSION, cache_key, run_decide)
 
 
 # ------------------------------------------------------------------------------------------ review
 def review_cache_key(ctx: jobs.JobContext) -> str:
-    return jobs.sha("review", VERSION, ctx.state.stages["decide"].cache_key)
+    from . import review_data
+
+    return jobs.sha("review", VERSION, ctx.state.stages["decide"].cache_key, review_data.read_overrides(ctx.studio, ctx.state.stages["decide"].cache_key))
 
 
 def run_review(ctx: jobs.JobContext) -> dict[str, str]:
     """CLI/rough-cut: no human in the loop, so review auto-approves with an empty overrides file (the UI replaces
     this with the awaiting_review pause in M7). Overrides schema: `{"overrides": {}}` — nothing is applied."""
+    from . import review_data
+
     out = ctx.studio / "review.json"
-    write_json_atomic(out, {"schema_version": 1, "auto_approved": True, "overrides": {}}, keep_bak=False)
-    ctx.state.stages["review"].warnings.append("W_REVIEW_AUTO_APPROVED")
-    ctx.warn("W_REVIEW_AUTO_APPROVED")
+    dk = ctx.state.stages["decide"].cache_key
+    ov = review_data.read_overrides(ctx.studio, dk)
+    if review_data.has_stale_overrides(ctx.studio, dk):
+        ctx.warn("W_REVIEW_OVERRIDES_STALE")
+    human = bool(ov["drop_keeps"] or ov["drop_shorts"])
+    write_json_atomic(out, {"schema_version": 1, "auto_approved": not human, "overrides": ov}, keep_bak=False)
+    if not human:
+        ctx.state.stages["review"].warnings.append("W_REVIEW_AUTO_APPROVED")
+        ctx.warn("W_REVIEW_AUTO_APPROVED")
     return {"review": ctx.rel(out)}
 
 

@@ -32,8 +32,10 @@ CATALOG: dict[str, tuple[str, bool]] = {
     "E_API_AUTH": ("מפתח ה-API נדחה על ידי הספק", False),
     "E_API_RATE_LIMIT": ("חרגתם ממכסת הבקשות. נסו שוב בעוד רגע", True),
     "E_API_OVERLOADED": ("השירות עמוס כרגע", True),
+    "E_API_MODEL_UNAVAILABLE": ("המודל שנבחר אינו קיים או שאין למפתח גישה אליו", False),
     "E_API_REFUSAL": ("הספק סירב לעבד את התוכן", False),
     "E_API_NETWORK": ("אין חיבור לרשת", True),
+    "E_API_SDK_MISSING": ("רכיב ה-SDK של ספק הבינה המלאכותית חסר בהתקנה. התקינו מחדש את התוכנה", False),
     "E_LLM_INVALID_OUTPUT": ("תשובת הבינה המלאכותית אינה תקינה", True),
     "E_REPORT_PARSE": ("לא ניתן לקרוא את דוח העריכה", False),
     "E_REPORT_EMPTY": ("דוח העריכה ריק", False),
@@ -56,6 +58,7 @@ CATALOG: dict[str, tuple[str, bool]] = {
 
 # warnings (never raised; emitted as `warning` events)
 WARNINGS: dict[str, str] = {
+    "W_LLM_REMOVAL_CAP": "המודל הציע להסיר יותר ממחצית הפרק, ולכן ההצעה התעלמה. נותרו רק ניקוי מילות מילוי ושתיקות",
     "W_LOW_RAM": "מעט זיכרון פנוי. סגרו דפדפנים ותוכנות כבדות כדי להאיץ את העיבוד",
     "W_CACHE_REDIRECTED": "קבצי העבודה הזמניים הועברו לכונן אחר כי אין מספיק מקום בכונן הפרויקט",
     "W_CHUNK_NO_SILENCE": "לא נמצאה שקיקה בין קטעי התמלול; נוספה חפיפה קצרה",
@@ -64,6 +67,7 @@ WARNINGS: dict[str, str] = {
     "W_NO_ROOM_TONE": "לא נמצא קטע שקט מספיק לשימוש כרעש חדר",
     "W_VFR_CONFORMED": "הווידאו הומר לקצב פריימים קבוע (CFR) לפני העריכה",
     "W_REVIEW_AUTO_APPROVED": "הסקירה אושרה אוטומטית (ממשק CLI)",
+    "W_REVIEW_OVERRIDES_STALE": "ההחלטות השתנו מאז הסקירה הקודמת, ולכן שינויי הסקירה הישנים לא הוחלו",
     "W_ASSET_MISSING": "קובץ נכס חסר: הוא לא ייכנס לסרטון",
     "W_ANCHORS_NEED_REVIEW": "חלק מעוגני הדוח אינם ודאיים ודורשים בדיקה",
     "W_TIER_CHANGED": "זיכרון פנוי השתנה: תוכנית העיבוד עודכנה",

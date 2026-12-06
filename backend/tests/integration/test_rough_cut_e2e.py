@@ -134,8 +134,17 @@ def test_missing_report_and_empty_report_are_clean_errors(project):
     assert r.returncode == 1 and any(e.get("code") in ("E_REPORT_EMPTY", "E_REPORT_MISSING") for e in events(r.stdout))
 
 
-def test_auto_mode_is_not_implemented_yet(project):
+def test_auto_mode_without_a_key_is_a_clean_error(project):
     pdir, env = project
-    write_report(pdir)
     r = cli(pdir, "--until", "decide", "--mode", "auto", "--chunk-sec", "30", env_extra=env)
-    assert r.returncode == 1 and any(e.get("code") == "E_NOT_IMPLEMENTED" for e in events(r.stdout))
+    assert r.returncode == 1 and any(e.get("code") == "E_API_KEY_MISSING" for e in events(r.stdout)), r.stdout[-600:]
+
+
+def test_auto_mode_local_only_cleans_up_without_any_client(project):
+    pdir, env = project
+    projects.update_meta(pdir, None, False)
+    r = cli(pdir, "--until", "decide", "--mode", "auto", "--chunk-sec", "30", env_extra=env)
+    assert r.returncode == 0, r.stdout[-800:] + r.stderr[-400:]
+    dec = json.loads((pdir / ".studio" / "decisions.json").read_text(encoding="utf-8"))
+    assert dec["mode"] == "auto" and dec["keeps"] and dec.get("shorts", []) == []
+    assert any(e.get("code") == "W_AUTO_LOCAL_ONLY" for e in events(r.stdout))

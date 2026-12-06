@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import shutil
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,7 +22,7 @@ OUTPUT_KINDS = {
     "Full_Podcast_Clean.mp4": "master", "Full_Podcast_Clean.srt": "srt_full",
     "Full_Podcast_Transcript.txt": "transcript_txt", "Edit_Timeline_Premiere.xml": "xmeml",
     "Edit_Timeline.fcpxml": "fcpxml", "Edit_Timeline.otio": "otio", "Markers_Resolve.edl": "edl_markers",
-    "timecodes_report.txt": "report",
+    "timecodes_report.txt": "report", "Shorts_Rationale.md": "shorts_rationale",
 }
 
 
@@ -222,9 +225,10 @@ def summarize(project_dir: Path) -> ProjectSummary:
     inputs = list_inputs(project_dir)
     outputs = list_outputs(project_dir)
     has_video = any(i.kind == "video" for i in inputs)
+    total, cache_b = storage(project_dir)
     if not (studio(project_dir) / "project.json").exists():
         return ProjectSummary(dir=str(project_dir), display_name=project_dir.name, stage="adoptable",
-                              inputs=inputs, outputs=outputs)
+                              inputs=inputs, outputs=outputs, total_bytes=total, cache_bytes=cache_b)
     meta = load_meta(project_dir)
     try:
         state: ProjectState | None = load_state(project_dir)
@@ -234,10 +238,74 @@ def summarize(project_dir: Path) -> ProjectSummary:
     locked = ProjectLock(studio(project_dir) / ".lock").read()
     if locked and not ProjectLock._owner_alive(locked):
         locked = None
+    missing: list[str] = []
+    if state is not None and state.inputs.report is not None and stage in ("ready", "awaiting_input", "transcribed"):
+        from ..pipeline import review_data
+
+        missing = review_data.missing_assets(project_dir, state)
     return ProjectSummary(dir=str(project_dir), display_name=meta.display_name, project_id=meta.project_id,
-                          created_at=meta.created_at, allow_cloud=meta.allow_cloud, stage=stage,  # type: ignore[arg-type]
+                          missing_assets=missing, created_at=meta.created_at, allow_cloud=meta.allow_cloud, stage=stage,  # type: ignore[arg-type]
                           stage_percent=pct, last_error_code=state.last_error.code if state and state.last_error else None,
-                          inputs=inputs, outputs=outputs, locked_by=locked)
+                          inputs=inputs, outputs=outputs, locked_by=locked,
+                          total_bytes=total, cache_bytes=cache_b)
+
+
+# ----------------------------------------------------------------------------- storage / cache cleanup
+def _is_link(p: Path) -> bool:
+    """Symlink or Windows junction/reparse point: never followed, never counted, removed as a link only."""
+    try:
+        st = p.lstat()
+    except OSError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+
+
+def dir_bytes(root: Path) -> int:
+    total = 0
+    stack = [Path(root)]
+    while stack:
+        d = stack.pop()
+        try:
+            with os.scandir(d) as it:
+                for e in it:
+                    p = Path(e.path)
+                    if _is_link(p):
+                        continue
+                    if e.is_dir(follow_symlinks=False):
+                        stack.append(p)
+                    elif e.is_file(follow_symlinks=False):
+                        total += e.stat(follow_symlinks=False).st_size
+        except OSError:
+            continue
+    return total
+
+
+def cache_dir_of(project_dir: Path) -> Path:
+    return studio(project_dir) / "cache"
+
+
+def storage(project_dir: Path) -> tuple[int, int]:
+    """(total project bytes, bytes of the scratch cache `.studio/cache/`)."""
+    return dir_bytes(Path(project_dir)), dir_bytes(cache_dir_of(project_dir))
+
+
+def clean_cache(project_dir: Path) -> int:
+    """Delete the heavy scratch in `.studio/cache/` ONLY (conformed video, 48k/16k audio, render work, asset conform).
+    `transcript.json`, project metadata, decisions/offset map, reports and `output/` are never touched: the next run
+    re-creates whatever a stage needs because its artifacts no longer exist. Returns the bytes freed."""
+    cache = cache_dir_of(project_dir)
+    if not cache.is_dir() or _is_link(cache):
+        return 0
+    freed = dir_bytes(cache)
+    for child in cache.iterdir():
+        try:
+            if _is_link(child) or child.is_file():
+                child.unlink()
+            else:
+                shutil.rmtree(child)
+        except OSError as e:
+            raise EngineError("E_OUTPUT_LOCKED", details={"path": str(child), "message": str(e)[:200]}) from e
+    return freed
 
 
 def list_projects(root: Path) -> list[ProjectSummary]:

@@ -76,6 +76,8 @@ class Decisions(Model):
     audio_patches: list[dict] = []
     chapters: list[dict] = []
     shorts: list[dict] = []
+    rejected_shorts: list[dict] = []             # top rejected candidates {title_he, virality, reason} for Shorts_Rationale.md
+    cut_reasons: dict[str, int] = {}             # auto mode: removals by reason (dead_silence, retake, filler, ...)
     snaps: list[SnapRecord] = []
     drift: Drift = Drift()
     unresolved_lines: list[int] = []

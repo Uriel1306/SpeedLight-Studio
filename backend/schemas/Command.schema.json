@@ -73,6 +73,67 @@
       "title": "Cancel",
       "type": "object"
     },
+    "CleanProjectCache": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "clean_project_cache",
+          "default": "clean_project_cache",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir"
+      ],
+      "title": "CleanProjectCache",
+      "type": "object"
+    },
     "CreateProject": {
       "additionalProperties": false,
       "properties": {
@@ -146,6 +207,61 @@
       "title": "CreateProject",
       "type": "object"
     },
+    "DownloadModel": {
+      "additionalProperties": false,
+      "description": "Fetch the bundled-manifest ASR model into the app models dir (resumable; `cancel` stops it).",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "download_model",
+          "default": "download_model",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "DownloadModel",
+      "type": "object"
+    },
     "GetAssetsMap": {
       "additionalProperties": false,
       "properties": {
@@ -205,6 +321,67 @@
       "title": "GetAssetsMap",
       "type": "object"
     },
+    "GetEpisodeMetrics": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "get_episode_metrics",
+          "default": "get_episode_metrics",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir"
+      ],
+      "title": "GetEpisodeMetrics",
+      "type": "object"
+    },
     "GetPersona": {
       "additionalProperties": false,
       "properties": {
@@ -262,6 +439,67 @@
         }
       },
       "title": "GetPersona",
+      "type": "object"
+    },
+    "GetReview": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "get_review",
+          "default": "get_review",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir"
+      ],
+      "title": "GetReview",
       "type": "object"
     },
     "Init": {
@@ -363,6 +601,100 @@
       "title": "Init",
       "type": "object"
     },
+    "ListModels": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
+        },
+        "force_refresh": {
+          "default": false,
+          "title": "Force Refresh",
+          "type": "boolean"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project Dir"
+        },
+        "provider": {
+          "enum": [
+            "gemini",
+            "anthropic"
+          ],
+          "title": "Provider",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "list_models",
+          "default": "list_models",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "provider"
+      ],
+      "title": "ListModels",
+      "type": "object"
+    },
     "ListProjects": {
       "additionalProperties": false,
       "properties": {
@@ -433,6 +765,7 @@
       "additionalProperties": false,
       "properties": {
         "model": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$",
           "title": "Model",
           "type": "string"
         },
@@ -743,13 +1076,15 @@
           "type": "number"
         },
         "shorts": {
-          "$ref": "#/$defs/ShortsRange",
-          "default": {
-            "max_count": 8,
-            "max_duration_sec": 60,
-            "min_count": 3,
-            "min_duration_sec": 30
-          }
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortsRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "title": "RunSettings",
@@ -1125,23 +1460,29 @@
       "properties": {
         "max_count": {
           "default": 8,
+          "maximum": 50,
           "minimum": 0,
           "title": "Max Count",
           "type": "integer"
         },
         "max_duration_sec": {
           "default": 60,
+          "maximum": 180,
+          "minimum": 5,
           "title": "Max Duration Sec",
           "type": "integer"
         },
         "min_count": {
           "default": 3,
+          "maximum": 50,
           "minimum": 0,
           "title": "Min Count",
           "type": "integer"
         },
         "min_duration_sec": {
           "default": 30,
+          "maximum": 180,
+          "minimum": 5,
           "title": "Min Duration Sec",
           "type": "integer"
         }
@@ -1371,6 +1712,100 @@
         }
       },
       "title": "SubmitReview",
+      "type": "object"
+    },
+    "TestModel": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "model_id": {
+          "title": "Model Id",
+          "type": "string"
+        },
+        "project_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project Dir"
+        },
+        "provider": {
+          "enum": [
+            "gemini",
+            "anthropic"
+          ],
+          "title": "Provider",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "test_model",
+          "default": "test_model",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "provider",
+        "model_id"
+      ],
+      "title": "TestModel",
       "type": "object"
     },
     "UpdateProjectMeta": {
@@ -1677,10 +2112,15 @@
   "discriminator": {
     "mapping": {
       "cancel": "#/$defs/Cancel",
+      "clean_project_cache": "#/$defs/CleanProjectCache",
       "create_project": "#/$defs/CreateProject",
+      "download_model": "#/$defs/DownloadModel",
       "get_assets_map": "#/$defs/GetAssetsMap",
+      "get_episode_metrics": "#/$defs/GetEpisodeMetrics",
       "get_persona": "#/$defs/GetPersona",
+      "get_review": "#/$defs/GetReview",
       "init": "#/$defs/Init",
+      "list_models": "#/$defs/ListModels",
       "list_projects": "#/$defs/ListProjects",
       "ping": "#/$defs/Ping",
       "preview_request": "#/$defs/PreviewRequest",
@@ -1693,6 +2133,7 @@
       "shutdown": "#/$defs/Shutdown",
       "start_job": "#/$defs/StartJob",
       "submit_review": "#/$defs/SubmitReview",
+      "test_model": "#/$defs/TestModel",
       "update_project_meta": "#/$defs/UpdateProjectMeta",
       "validate_persona": "#/$defs/ValidatePersona",
       "workspace_connect": "#/$defs/WorkspaceConnect",
@@ -1724,6 +2165,24 @@
     },
     {
       "$ref": "#/$defs/ScanProject"
+    },
+    {
+      "$ref": "#/$defs/CleanProjectCache"
+    },
+    {
+      "$ref": "#/$defs/GetEpisodeMetrics"
+    },
+    {
+      "$ref": "#/$defs/GetReview"
+    },
+    {
+      "$ref": "#/$defs/DownloadModel"
+    },
+    {
+      "$ref": "#/$defs/ListModels"
+    },
+    {
+      "$ref": "#/$defs/TestModel"
     },
     {
       "$ref": "#/$defs/SelectInputs"
