@@ -177,7 +177,7 @@ export type Type20 = "save_assets_map";
 export type V20 = number;
 export type YamlText2 = string;
 export type Force = boolean;
-export type FromStage = string | null;
+export type FromStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
 export type Id21 = string | null;
 export type Job21 = string | null;
 export type Mode = "auto" | "rough_cut";
@@ -186,7 +186,7 @@ export type AllowCloud1 = boolean;
 export type AsrChunkSec = number | null;
 export type AssetsMapPath = string | null;
 export type AssetsMapSha256 = string | null;
-export type Model = string;
+export type Model = string | null;
 export type Provider2 = "gemini" | "anthropic";
 export type Outputs = string[];
 export type PersonaPath = string | null;
@@ -198,7 +198,7 @@ export type MinCount = number;
 export type MinDurationSec = number;
 export type Ts21 = string | null;
 export type Type21 = "start_job";
-export type UntilStage = string | null;
+export type UntilStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
 export type V21 = number;
 export type Id22 = string | null;
 export type Job22 = string | null;
@@ -451,7 +451,7 @@ export interface RunSettings {
   shorts?: ShortsRange | null;
 }
 export interface LlmRef {
-  model: Model;
+  model?: Model;
   provider: Provider2;
 }
 export interface ShortsRange {

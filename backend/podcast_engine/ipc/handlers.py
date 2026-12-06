@@ -45,8 +45,10 @@ class Engine:
         self._send = send
         self.keys: dict[str, str | None] = {"gemini": None, "anthropic": None}   # memory only, never persisted/logged
         self.roots: list[Path] = []
+        self.connected: list[Path] = []                     # ONLY workspace_connect adds here: the read-only file viewer is scoped to it
         self.workspace_id: str | None = None
         self._job_lock = threading.Lock()
+        self._preview_tok: CancelToken | None = None         # latest preview wins; older ffmpeg is killed
         self._cleaning: set[str] = set()                     # projects whose cache is being deleted (same-process exclusion)
         self._download: tuple[CancelToken, threading.Thread] | None = None
         self._job: tuple[str, CancelToken, threading.Thread] | None = None
@@ -117,6 +119,10 @@ class Engine:
 
     def on_shutdown(self, c: m.Shutdown) -> None:
         self.cancel_active()
+        if self._preview_tok is not None:
+            self._preview_tok.cancel()
+        if self._download is not None:
+            self._download[0].cancel()
         self.ack(c)
         self.shutting_down.set()
 
@@ -124,6 +130,7 @@ class Engine:
     def on_workspace_connect(self, c: m.WorkspaceConnect) -> None:
         info = ws.connect(c.path, c.expected_workspace_id, c.create_marker)
         self.roots = [r for r in self.roots if r != info.path] + [info.path]
+        self.connected = [r for r in self.connected if r != info.path] + [info.path]
         self.workspace_id = info.workspace_id
         self.emit("workspace_info", re=c.id, path=str(info.path), workspace_id=info.workspace_id,
                   marker_present=info.marker_present, created_marker=info.created_marker)
@@ -231,13 +238,16 @@ class Engine:
         self._in_thread("test_model", work)
 
     def on_select_inputs(self, c: m.SelectInputs) -> None:
+        with self._job_lock:
+            if self._job is not None and self._job[2].is_alive():
+                raise EngineError("E_BUSY")                      # the job thread owns state.json; a concurrent write would be lost
         sel = projects.select_inputs(self._project(c.project_dir),
                                      Selection(video=c.video, audio=c.audio, audio_stream=c.audio_stream, report=c.report))
         self.emit("inputs_selected", re=c.id, selection=sel.model_dump(mode="json"))
 
     def on_preview_text(self, c: m.PreviewText) -> None:
         p = Path(c.path).resolve()
-        if not any(_inside(p, r.resolve()) for r in self.roots) or p.suffix.lower() not in TEXT_SUFFIXES or not p.is_file():
+        if not any(_inside(p, r.resolve()) for r in self.connected) or p.suffix.lower() not in TEXT_SUFFIXES or not p.is_file():
             raise EngineError("E_PATH_POLICY", details={"path": c.path})
         text = load_report(p) if p.suffix.lower() == ".docx" else p.read_text(encoding="utf-8-sig", errors="replace")
         self.emit("text", re=c.id, path=str(p), content=text[:MAX_PREVIEW_CHARS])
@@ -300,6 +310,8 @@ class Engine:
         with self._job_lock:
             if (self._job is not None and self._job[2].is_alive()) or self._cleaning:
                 raise EngineError("E_BUSY")
+            if self._download is not None and self._download[1].is_alive():
+                raise EngineError("E_BUSY", details={"reason": "model_download"})        # the model dir is being written
             lock = jobs.lock_for(pdir)
             lock.acquire()                                   # E_PROJECT_LOCKED if another process owns it
             job_id = c.id or f"job-{os.getpid()}-{int(threading.get_ident())}"
@@ -406,9 +418,18 @@ class Engine:
         from ..export.preview import preview_clip
 
         pdir = self._project(c.project_dir)
+        with self._job_lock:
+            if self._cleaning:
+                raise EngineError("E_BUSY")                     # the preview cache is being deleted
+            if self._preview_tok is not None:
+                self._preview_tok.cancel()                      # scrubbing: only the newest range is worth rendering
+            tok = self._preview_tok = CancelToken()
 
         def work() -> None:
-            path, a, b = preview_clip(pdir, c.src_in, c.src_out)
+            try:
+                path, a, b = preview_clip(pdir, c.src_in, c.src_out, tok)
+            except Cancelled:
+                return                                          # superseded or shutting down: no reply, the UI already moved on
             self.emit("preview_ready", re=c.id, project_dir=str(pdir), path=str(path), src_in=a, src_out=b)
         work.cmd_id = c.id                                                              # type: ignore[attr-defined]
         self._in_thread("preview", work)

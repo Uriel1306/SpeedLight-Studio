@@ -203,7 +203,7 @@ def looks_settled(path: Path, min_age_sec: float = 5.0) -> bool:
 
 # --------------------------------------------------------------------------- model location
 def _is_model_dir(p: Path) -> bool:
-    return (p / "model.bin").is_file() and (p / "config.json").is_file()
+    return (p / "model.bin").is_file() and (p / "config.json").is_file() and not (p / ".download_incomplete").exists()
 
 
 def model_candidates(name: str = MODEL_NAME) -> list[Path]:

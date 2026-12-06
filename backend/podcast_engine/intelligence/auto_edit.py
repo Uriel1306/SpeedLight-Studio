@@ -414,7 +414,8 @@ def effective(persona: Persona, settings) -> Persona:
     if settings.llm is not None:
         llm = persona.llm.model_copy(update={"provider": settings.llm.provider})
         sub = "gemini" if settings.llm.provider == "gemini" else "anthropic"
-        llm = llm.model_copy(update={sub: getattr(llm, sub).model_copy(update={"model": settings.llm.model})})
+        if settings.llm.model:
+            llm = llm.model_copy(update={sub: getattr(llm, sub).model_copy(update={"model": settings.llm.model})})
         upd["llm"] = llm
     return persona.model_copy(update=upd) if upd else persona
 

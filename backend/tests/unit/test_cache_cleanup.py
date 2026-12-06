@@ -37,14 +37,14 @@ def test_storage_breakdown_and_cleanup_preserve_everything_else(tmp_path):
     assert cache == 12000 and total >= 12000 + 1100
     s = projects.summarize(pdir)
     assert (s.total_bytes, s.cache_bytes) == (total, cache)
-    assert projects.clean_cache(pdir) == 12000
-    assert (pdir / ".studio" / "cache").is_dir() and list((pdir / ".studio" / "cache").iterdir()) == []
+    assert projects.clean_cache(pdir) == 7000                       # audio_48k.wav (5000) is an NLE media reference: kept
+    assert [f.name for f in (pdir / ".studio" / "cache").iterdir()] == ["audio_48k.wav"]
     st = pdir / ".studio"
     assert json.loads((st / "transcript.json").read_text(encoding="utf-8")) == {"keep": "me"}
     assert (st / "project.json").exists() and (st / "decisions.json").exists() and (st / "Episode_Metrics.json").exists()
     assert (pdir / "output" / "Full_Podcast_Clean.mp4").read_bytes() == b"x" * 100
     assert (pdir / "input" / "פרק.mp4").stat().st_size == 1000
-    assert projects.clean_cache(pdir) == 0 and projects.summarize(pdir).cache_bytes == 0
+    assert projects.clean_cache(pdir) == 0 and projects.summarize(pdir).cache_bytes == 5000
 
 
 @pytest.mark.skipif(os.name != "nt", reason="junctions are a Windows thing")
@@ -84,7 +84,7 @@ def test_ipc_command_roundtrip(tmp_path):
     e, out = engine()
     e.handle(m.CleanProjectCache(id="c1", project_dir=str(pdir)))
     ev = wait(out, "cache_cleaned")
-    assert ev["type"] == "cache_cleaned" and ev["freed_bytes"] == 12000 and ev["summary"]["cache_bytes"] == 0 and ev["re"] == "c1"
+    assert ev["type"] == "cache_cleaned" and ev["freed_bytes"] == 7000 and ev["summary"]["cache_bytes"] == 5000 and ev["re"] == "c1"
     e.handle(m.GetEpisodeMetrics(id="c2", project_dir=str(pdir)))
     assert out[-1]["type"] == "episode_metrics" and out[-1]["metrics"] == {}
     (pdir / ".studio" / "Episode_Metrics.json").unlink()
@@ -116,7 +116,7 @@ def test_cleanup_refuses_while_another_process_holds_the_project(tmp_path):
 def test_next_run_recreates_what_was_cleaned(tmp_path):
     """The stage cache check looks at artifact files, so a cleaned cache means that stage re-runs instead of reading ghosts."""
     pdir = make(tmp_path)
-    arts = {"audio_48k": ".studio/cache/audio_48k.wav"}
+    arts = {"render": ".studio/cache/render/deep/v.mp4"}
 
     class C:
         def abs(self, p):
@@ -163,3 +163,26 @@ def test_a_running_clean_blocks_start_job_and_a_second_clean(tmp_path, monkeypat
     wait(out, "cache_cleaned")
     eng.on_clean_project_cache(m.CleanProjectCache(id="c3", project_dir=str(pdir)))     # free again
     wait(out, "cache_cleaned")
+
+
+def test_concat_lists_escape_apostrophes_and_cross_volume_moves_fall_back(tmp_path, monkeypatch):
+    from pathlib import Path as P
+
+    from podcast_engine.export import master_render as mr
+
+    assert mr.concat_line(P("C:/ws/צ'יפס/a.mp4")) == "file 'C:/ws/צ'" + chr(92) + "''יפס/a.mp4'" + chr(10)
+    tmp, out = tmp_path / "t.mp4", tmp_path / "o" / "m.mp4"
+    out.parent.mkdir()
+    tmp.write_bytes(b"data")
+    real = mr.os.replace
+    calls = []
+
+    def fake(a, b):
+        calls.append(str(a))
+        if str(a) == str(tmp):
+            raise OSError(17, "cross-device")
+        real(a, b)
+
+    monkeypatch.setattr(mr.os, "replace", fake)
+    mr.move_into_place(tmp, out)
+    assert out.read_bytes() == b"data" and not tmp.exists() and not list(out.parent.glob(".*partial"))

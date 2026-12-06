@@ -9,6 +9,7 @@ equal-power crossfade at every cut and J-cuts expressed in frames.
 from __future__ import annotations
 
 import os
+import shutil
 from fractions import Fraction
 from pathlib import Path
 from typing import Callable
@@ -134,6 +135,32 @@ def render_video(omap: OffsetMap, project_dir: Path, work: Path, cancel: CancelT
         run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
                     "-pix_fmt", "yuv420p", "-r", f"{rate.num}/{rate.den}", str(out)], cancel=cancel, stage="export")
     return out
+
+
+def concat_line(p: Path) -> str:
+    """One ffconcat `file` line; a single quote inside the path must be written as quote-backslash-quote-quote or the demuxer misreads it."""
+    return "file '" + p.as_posix().replace("'", "'" + chr(92) + "''") + "'" + chr(10)
+
+
+def move_into_place(tmp: Path, out: Path) -> None:
+    """Atomic when `tmp` is on the same volume; when the cache was redirected to another drive, copy to a `.partial`
+    sibling of `out` first (os.replace cannot cross volumes) and rename inside the output volume."""
+    try:
+        os.replace(tmp, out)
+        return
+    except PermissionError as e:
+        raise EngineError("E_OUTPUT_LOCKED", details={"path": str(out)}) from e
+    except OSError:
+        pass
+    part = out.with_name(f".{out.name}.partial")
+    try:
+        shutil.copyfile(tmp, part)
+        os.replace(part, out)
+    except PermissionError as e:
+        raise EngineError("E_OUTPUT_LOCKED", details={"path": str(out)}) from e
+    finally:
+        part.unlink(missing_ok=True)
+    tmp.unlink(missing_ok=True)
 
 
 def count_frames(path: Path) -> int:
@@ -326,10 +353,7 @@ def render_master(omap: OffsetMap, project_dir: Path, audio_wav: Path, out: Path
     tmp = work / "master_tmp.mp4"
     mux(video, master_wav, tmp, cancel)
     out.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        os.replace(tmp, out)
-    except PermissionError as e:
-        raise EngineError("E_OUTPUT_LOCKED", details={"path": str(out)}) from e
+    move_into_place(tmp, out)
     if on_progress:
         on_progress(1.0)
     return out

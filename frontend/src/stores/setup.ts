@@ -74,7 +74,7 @@ export function toRunSettings(c: SetupChoices): RunSettings {
   const s: RunSettings = {};
   if (c.mode === "auto") {
     s.shorts = c.shortsOn ? c.shorts : { ...c.shorts, min_count: 0, max_count: 0 };
-    if (c.model) s.llm = { provider: c.provider, model: c.model };
+    s.llm = { provider: c.provider, model: c.model };               // the provider is ALWAYS sent: a null model means "that provider's default", never "the persona's provider"
   }
   s.outputs = ["master", "srt_full", "transcript_txt", "xmeml", "fcpxml", "otio", "edl_markers", "report", ...(c.mode === "auto" && c.shortsOn ? ["shorts"] : [])];
   return s;

@@ -213,7 +213,10 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
             except (ValueError, OSError, TypeError):
                 duration = None
         ctx.ram_probe = ram_probe
-        pre = hardware.preflight(project_dir=project_dir, sources=srcs, duration_sec=duration, needs_llm=False,
+        needs_llm = ctx.state.mode == "auto" and meta.allow_cloud     # no key -> fail BEFORE hours of ASR; local-only auto needs no LLM
+        eff_provider = ctx.state.settings.llm.provider if ctx.state.settings.llm else "gemini"
+        pre = hardware.preflight(project_dir=project_dir, sources=srcs, duration_sec=duration, needs_llm=needs_llm,
+                                 provider=eff_provider, llm_key_present=bool((keys or {}).get(eff_provider)),
                                  allow_cloud=meta.allow_cloud, asr_model=asr_model,
                                  ram_free_gb=ram_probe() if ram_probe else None,
                                  stable_sec=ctx.state.settings.preflight_settle_sec,

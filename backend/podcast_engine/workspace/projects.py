@@ -289,6 +289,11 @@ def storage(project_dir: Path) -> tuple[int, int]:
     return dir_bytes(Path(project_dir)), dir_bytes(cache_dir_of(project_dir))
 
 
+# The NLE timelines (xmeml/fcpxml/otio) point at these two files as their A1/V1 media: deleting them would leave the
+# editor offline, so cleaning keeps them (they are the only sizeable files that are also deliverable references).
+NLE_REFERENCED = frozenset({"audio_48k.wav", "video_cfr.mp4"})
+
+
 def clean_cache(project_dir: Path) -> int:
     """Delete the heavy scratch in `.studio/cache/` ONLY (conformed video, 48k/16k audio, render work, asset conform).
     `transcript.json`, project metadata, decisions/offset map, reports and `output/` are never touched: the next run
@@ -298,6 +303,9 @@ def clean_cache(project_dir: Path) -> int:
         return 0
     freed = dir_bytes(cache)
     for child in cache.iterdir():
+        if child.name in NLE_REFERENCED and child.is_file() and not _is_link(child):
+            freed -= child.stat().st_size
+            continue
         try:
             if _is_link(child) or child.is_file():
                 child.unlink()

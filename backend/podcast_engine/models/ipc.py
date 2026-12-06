@@ -162,8 +162,8 @@ class StartJob(Msg):
     project_dir: str
     mode: Mode = "rough_cut"
     settings: RunSettings | None = None
-    until_stage: str | None = None           # run up to and including this stage (M1: transcribe)
-    from_stage: str | None = None
+    until_stage: Literal["ingest", "transcribe", "decide", "review", "optimize", "export"] | None = None   # run up to and including this stage
+    from_stage: Literal["ingest", "transcribe", "decide", "review", "optimize", "export"] | None = None
     force: bool = False                      # ignore cache keys
 
 

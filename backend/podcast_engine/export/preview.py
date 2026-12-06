@@ -16,7 +16,7 @@ MAX_PREVIEW_SEC = 180.0
 KEEP_PREVIEWS = 12
 
 
-def preview_clip(project_dir: Path, src_in: float, src_out: float) -> tuple[Path, float, float]:
+def preview_clip(project_dir: Path, src_in: float, src_out: float, cancel=None) -> tuple[Path, float, float]:
     if not (src_in >= 0 and src_out > src_in) or src_in != src_in or src_out != src_out:
         raise EngineError("E_INVALID_ARGUMENT", details={"field": "range"})
     src_out = min(src_out, src_in + MAX_PREVIEW_SEC)
@@ -35,17 +35,17 @@ def preview_clip(project_dir: Path, src_in: float, src_out: float) -> tuple[Path
         lock = _LOCKS.setdefault(str(out), threading.Lock())
     with lock:                                              # one render per clip; a second request waits and reuses it
         if not out.is_file():
-            _render(src, src_in, src_out, out)
+            _render(src, src_in, src_out, out, cancel)
     _prune(out_dir, keep=out)
     return out, src_in, src_out
 
 
-def _render(src: Path, src_in: float, src_out: float, out: Path) -> None:
+def _render(src: Path, src_in: float, src_out: float, out: Path, cancel=None) -> None:
     tmp = out.with_name(f"{out.stem}.{os.getpid()}.{threading.get_ident()}.part")
     try:
         run_ffmpeg(["-ss", f"{src_in:.3f}", "-t", f"{src_out - src_in:.3f}", "-i", str(src), "-vf", "scale=-2:480",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
-                    "-movflags", "+faststart", "-f", "mp4", str(tmp)])
+                    "-movflags", "+faststart", "-f", "mp4", str(tmp)], cancel=cancel)
         os.replace(tmp, out)
     finally:
         tmp.unlink(missing_ok=True)

@@ -74,6 +74,9 @@ def sha256_file(p: Path, cancel: CancelToken | None = None) -> str:
     return h.hexdigest()
 
 
+INCOMPLETE = ".download_incomplete"
+
+
 def is_complete(dest: Path, m: Manifest, *, verify_hash: bool = True) -> bool:
     for f in m.files:
         p = dest / f.path
@@ -133,6 +136,8 @@ def download_model(m: Manifest, dest: Path, *, progress: Callable[[int, int, str
     """Fetch every missing/invalid file into `dest`. Safe to re-run after a crash, a cancel or a lost connection."""
     dest = Path(dest)
     total, done = m.total_bytes, 0
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / INCOMPLETE).write_text("download in progress", encoding="utf-8")   # preflight refuses a half-downloaded model dir
     for spec in m.files:
         final = dest / spec.path
         if final.is_file() and final.stat().st_size == spec.size and sha256_file(final, cancel) == spec.sha256:
@@ -150,4 +155,5 @@ def download_model(m: Manifest, dest: Path, *, progress: Callable[[int, int, str
                 progress(base + min(_b[0], spec.size), total, spec.path)
         _fetch(spec, m.base_url + spec.path, final, on_bytes, cancel)
         done += spec.size
+    (dest / INCOMPLETE).unlink(missing_ok=True)
     return dest

@@ -81,9 +81,21 @@ class Channel:
         self.send({"type": "error", "code": code, "he_message": he_message, "re": re, "details": details})
 
     # ---- receiving
+    def _read_line(self) -> bytes:
+        """One line, never buffering more than the cap: an oversized line is drained and reported as too long."""
+        nl = bytes([10])
+        raw = self._reader.readline(MAX_LINE_BYTES + 1)
+        if len(raw) > MAX_LINE_BYTES and not raw.endswith(nl):
+            while True:
+                rest = self._reader.readline(1 << 16)
+                if not rest or rest.endswith(nl):
+                    break
+            return b"x" * (MAX_LINE_BYTES + 1)                   # trips the existing 'line too long' protocol error
+        return raw
+
     def commands(self, on_invalid: Callable[[str, str | None], None] | None = None):
         """Yield validated command models until EOF. Invalid lines produce an E_PROTOCOL error, never an exit."""
-        for raw in iter(self._reader.readline, b""):
+        for raw in iter(lambda: self._read_line(), b""):
             raw = raw.strip()
             if not raw:
                 continue

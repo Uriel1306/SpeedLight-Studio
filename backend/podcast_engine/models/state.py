@@ -64,12 +64,12 @@ class ShortsRange(Model):
 
 class LlmRef(Model):
     provider: Literal["gemini", "anthropic"]
-    model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")     # any id from the live list or a custom one
+    model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")     # any id from the live list or a custom one
 
     @field_validator("model")
     @classmethod
-    def _no_dotdot(cls, v: str) -> str:
-        if ".." in v:
+    def _no_dotdot(cls, v: str | None) -> str | None:
+        if v and ".." in v:
             raise ValueError("model id must not contain '..'")
         return v
 

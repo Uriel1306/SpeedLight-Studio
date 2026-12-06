@@ -85,6 +85,12 @@ def check_ffmpeg_separation(bin_dir: Path) -> Check:
         problems.append("ffmpeg executable inside the sidecar bundle")
     libs = gpl_libs(sidecar) if sidecar.is_dir() else []
     note = f" | NOTE: {len(libs)} FFmpeg/x264 libs ship inside the sidecar via PyAV (GPL; ship their licence text)" if libs else ""
+    try:
+        variant = json.loads(info.read_text(encoding="utf-8")).get("variant")
+    except (OSError, ValueError):
+        variant = None
+    if libs and variant == "lgpl":
+        problems.append("release is labelled LGPL but GPL FFmpeg/x264 libs ship inside the sidecar (PyAV)")
     return "ffmpeg kept separate", not problems, ("; ".join(problems) or "ok") + note
 
 

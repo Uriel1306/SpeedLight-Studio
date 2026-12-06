@@ -505,7 +505,7 @@ impl Sidecar {
     /// `init` carries the keys from the keychain; it is written straight to the pipe and dropped.
     fn send_init(&self, app: &AppHandle) {
         let (gemini, anthropic) = secrets::both();
-        let root = app.path().app_data_dir().ok().map(|p| p.to_string_lossy().into_owned());
+        let root = app.path().app_local_data_dir().ok().map(|p| p.to_string_lossy().into_owned());
         let init = json!({
             "v": proto::PROTOCOL, "type": "init", "id": "init",
             "gemini_api_key": gemini, "anthropic_api_key": anthropic,

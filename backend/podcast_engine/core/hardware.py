@@ -204,7 +204,8 @@ def preflight(*, project_dir: Path, sources: list[Path], duration_sec: float | N
         raise EngineError("E_INPUT_NOT_SETTLED", details={"files": bad})
 
     # 3. model
-    if check_model and (asr_model is None or not (Path(asr_model) / "model.bin").is_file()):
+    if check_model and (asr_model is None or not (Path(asr_model) / "model.bin").is_file()
+                        or (Path(asr_model) / ".download_incomplete").exists()):
         raise EngineError("E_MODEL_MISSING", details={"model": paths.MODEL_NAME})
 
     # 4. file system + disk

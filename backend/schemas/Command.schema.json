@@ -765,9 +765,17 @@
       "additionalProperties": false,
       "properties": {
         "model": {
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$",
-          "title": "Model",
-          "type": "string"
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
         },
         "provider": {
           "enum": [
@@ -779,8 +787,7 @@
         }
       },
       "required": [
-        "provider",
-        "model"
+        "provider"
       ],
       "title": "LlmRef",
       "type": "object"
@@ -1555,6 +1562,14 @@
         "from_stage": {
           "anyOf": [
             {
+              "enum": [
+                "ingest",
+                "transcribe",
+                "decide",
+                "review",
+                "optimize",
+                "export"
+              ],
               "type": "string"
             },
             {
@@ -1633,6 +1648,14 @@
         "until_stage": {
           "anyOf": [
             {
+              "enum": [
+                "ingest",
+                "transcribe",
+                "decide",
+                "review",
+                "optimize",
+                "export"
+              ],
               "type": "string"
             },
             {

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import socket
 import time
 from pathlib import Path
@@ -32,7 +33,7 @@ def _replace_with_retry(src: Path, dst: Path) -> None:
 def write_bytes_atomic(path: Path, data: bytes, *, keep_bak: bool = False) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         with open(tmp, "wb") as f:
             f.write(data)
@@ -40,7 +41,7 @@ def write_bytes_atomic(path: Path, data: bytes, *, keep_bak: bool = False) -> No
             os.fsync(f.fileno())
         if keep_bak and path.exists():
             bak = path.with_name(path.name + ".bak")
-            bak_tmp = path.with_name(f".{path.name}.{os.getpid()}.baktmp")
+            bak_tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.baktmp")
             bak_tmp.write_bytes(path.read_bytes())
             _replace_with_retry(bak_tmp, bak)
         _replace_with_retry(tmp, path)

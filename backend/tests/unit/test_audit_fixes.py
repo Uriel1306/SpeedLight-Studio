@@ -1,0 +1,168 @@
+"""Regression tests for the Final System Auditor's verified findings."""
+from __future__ import annotations
+
+import io
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+from podcast_engine.core import hardware, model_download as md, paths
+from podcast_engine.core.atomic import write_json_atomic
+from podcast_engine.core.errors import EngineError
+from podcast_engine.ipc.channel import Channel, MAX_LINE_BYTES
+from podcast_engine.ipc.handlers import Engine
+from podcast_engine.models import ipc as m
+from podcast_engine.models.state import LlmRef, RunSettings
+from podcast_engine.workspace import projects
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+
+def test_every_frontend_source_file_is_tracked_not_ignored():
+    """A `.gitignore` template rule (`lib/`) once hid frontend/src/lib/tauriBridge.ts from git: a fresh clone could not build."""
+    r = subprocess.run(["git", "ls-files", "frontend/src/lib/tauriBridge.ts"], cwd=REPO, capture_output=True, text=True)
+    assert r.stdout.strip() == "frontend/src/lib/tauriBridge.ts"
+    files = [str(p.relative_to(REPO)).replace("\\", "/") for p in (REPO / "frontend" / "src").rglob("*") if p.is_file()]
+    ign = subprocess.run(["git", "check-ignore", *files], cwd=REPO, capture_output=True, text=True)
+    assert ign.stdout.strip() == ""
+
+
+def test_preview_text_is_scoped_to_connected_workspaces_not_to_any_root_a_command_names(tmp_path):
+    secret = tmp_path / "outside" / "secret.json"
+    secret.parent.mkdir()
+    secret.write_text("{}", encoding="utf-8")
+    out: list[dict] = []
+    e = Engine(out.append)
+    e.handle(m.ListProjects(id="l1", root=str(secret.parent)))
+    e.handle(m.PreviewText(id="p1", path=str(secret)))
+    assert out[-1]["type"] == "error" and out[-1]["code"] == "E_PATH_POLICY"
+
+
+def test_llm_ref_without_a_model_still_carries_the_provider():
+    s = RunSettings(llm=LlmRef(provider="anthropic"))
+    assert s.llm.provider == "anthropic" and s.llm.model is None
+    from podcast_engine.intelligence import auto_edit
+    from podcast_engine.models.persona import Persona
+    import yaml
+    persona = Persona.model_validate(yaml.safe_load((Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")))
+    eff = auto_edit.effective(persona, s)
+    assert eff.llm.provider == "anthropic" and eff.llm.anthropic.model == persona.llm.anthropic.model
+
+
+def test_invalid_stage_names_are_protocol_errors_not_internal_errors():
+    with pytest.raises(Exception):
+        m.StartJob(project_dir="x", from_stage="nonsense")
+    assert m.StartJob(project_dir="x", from_stage="review").from_stage == "review"
+
+
+def test_a_half_downloaded_model_dir_is_not_a_model(tmp_path, monkeypatch):
+    d = tmp_path / "מודל"
+    d.mkdir()
+    (d / "model.bin").write_bytes(b"x")
+    (d / "config.json").write_text("{}", encoding="utf-8")
+    assert paths._is_model_dir(d)
+    (d / md.INCOMPLETE).write_text("x", encoding="utf-8")
+    assert not paths._is_model_dir(d)
+    with pytest.raises(EngineError) as e:
+        hardware.preflight(project_dir=tmp_path, sources=[], asr_model=d, free_bytes_fn=lambda p: 1 << 40, fs_type_fn=lambda p: "NTFS")
+    assert e.value.code == "E_MODEL_MISSING"
+
+
+def test_auto_without_a_key_fails_in_preflight_but_local_only_auto_does_not():
+    with pytest.raises(EngineError) as e:
+        hardware.preflight(project_dir=Path("."), sources=[], needs_llm=True, allow_cloud=True, llm_key_present=False, provider="anthropic", check_model=False)
+    assert e.value.code == "E_API_KEY_MISSING" and e.value.details["provider"] == "anthropic"
+
+
+def test_concurrent_atomic_writes_to_one_path_never_collide(tmp_path):
+    p = tmp_path / "state.json"
+    errs: list[BaseException] = []
+
+    def hammer(n: int) -> None:
+        try:
+            for i in range(40):
+                write_json_atomic(p, {"w": n, "i": i}, keep_bak=False)
+        except BaseException as ex:  # noqa: BLE001
+            errs.append(ex)
+
+    ts = [threading.Thread(target=hammer, args=(n,)) for n in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert errs == []
+
+
+def test_oversized_ipc_line_is_reported_without_killing_the_stream():
+    big = b'{"type":"ping","pad":"' + b"x" * (MAX_LINE_BYTES + 10) + b'"}\n'
+    good = b'{"v":1,"id":"a","type":"ping"}\n'
+    sent = io.BytesIO()
+    ch = Channel(io.BytesIO(big + good), sent)
+    cmds = list(ch.commands())
+    assert [c.type for c in cmds] == ["ping"] and b"E_PROTOCOL" in sent.getvalue()
+
+
+def test_the_engine_data_dir_is_local_not_roaming():
+    src = (REPO / "frontend" / "src-tauri" / "src" / "sidecar.rs").read_text(encoding="utf-8")
+    assert "app_local_data_dir()" in src and "app_data_dir()" not in src
+
+
+def test_release_gate_fails_an_lgpl_label_with_gpl_libs_inside_the_sidecar(tmp_path):
+    import json
+
+    import verify_release as vr
+
+    ff, side = tmp_path / "ffmpeg", tmp_path / "podcast_engine"
+    ff.mkdir()
+    (side / "av.libs").mkdir(parents=True)
+    (side / "av.libs" / "libx264-164.dll").write_bytes(b"x")
+    (ff / "LICENSE.txt").write_text("l", encoding="utf-8")
+    (ff / "BUILD_INFO.json").write_text(json.dumps({"variant": "lgpl", "nonfree": False}), encoding="utf-8")
+    name, ok, detail = vr.check_ffmpeg_separation(tmp_path)
+    assert ok is False and "LGPL" in detail
+    (ff / "BUILD_INFO.json").write_text(json.dumps({"variant": "gpl", "nonfree": False}), encoding="utf-8")
+    assert vr.check_ffmpeg_separation(tmp_path)[1] is True
+
+
+def test_start_job_is_refused_while_a_model_download_is_running(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    pdir, _ = projects.create_project(root, "פרק")
+    out: list[dict] = []
+    e = Engine(out.append)
+    gate = threading.Event()
+    t = threading.Thread(target=gate.wait, args=(5,), daemon=True)
+    t.start()
+    e._download = (None, t)  # type: ignore[assignment]
+    e.handle(m.StartJob(id="j", project_dir=str(pdir)))
+    gate.set()
+    assert out[-1]["type"] == "error" and out[-1]["code"] == "E_BUSY"
+
+
+def test_a_new_preview_cancels_the_previous_one_and_clean_blocks_previews(tmp_path, monkeypatch):
+    import podcast_engine.export.preview as pv
+
+    root = tmp_path / "ws"
+    root.mkdir()
+    pdir, _ = projects.create_project(root, "פרק")
+    tokens = []
+    gate = threading.Event()
+
+    def fake(project_dir, a, b, cancel=None):
+        tokens.append(cancel)
+        gate.wait(3)
+        cancel.check("preview")
+        return Path("x.mp4"), a, b
+
+    monkeypatch.setattr(pv, "preview_clip", fake)
+    out: list[dict] = []
+    e = Engine(out.append)
+    e.handle(m.PreviewRequest(id="a", project_dir=str(pdir), src_in=0, src_out=5))
+    e.handle(m.PreviewRequest(id="b", project_dir=str(pdir), src_in=1, src_out=6))
+    assert tokens[0].cancelled if hasattr(tokens[0], "cancelled") else tokens[0].is_set()
+    gate.set()
+    e._cleaning.add("x")
+    e.handle(m.PreviewRequest(id="c", project_dir=str(pdir), src_in=2, src_out=7))
+    assert out[-1]["type"] == "error" and out[-1]["code"] == "E_BUSY"
