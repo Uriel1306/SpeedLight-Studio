@@ -1,0 +1,178 @@
+"""`editorial_persona.yaml` (ARCHITECTURE §6.7). Cross-field validation lives HERE and nowhere else."""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field, ValidationError, model_validator
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
+
+from .base import Model
+
+MIN_FPS_FOR_CHECKS = 24.0   # worst case (longest frame) for the J-cut padding rule when fps is not known yet
+
+
+class Host(Model):
+    id: str
+    name: str
+    label: str | None = None
+    channel: Literal["left", "right", "mono", "auto"] = "auto"
+
+
+class Show(Model):
+    name: str
+    language: str = "he"
+    hosts: list[Host] = []
+    unknown_speaker_label: str = "דובר"
+
+
+class Asr(Model):
+    hotwords: list[str] = []
+
+
+class Subtitles(Model):
+    max_chars_per_line: int = Field(42, ge=10, le=100)
+    max_lines: int = Field(2, ge=1, le=4)
+    max_cps: int = Field(17, ge=5, le=40)
+    min_cue_ms: int = 1000
+    max_cue_ms: int = 6000
+    min_gap_frames: int = 2
+    rtl_mode: Literal["rlm", "rle", "rli", "none"] = "rlm"
+    bom: bool = True
+
+
+class Pads(Model):
+    before_ms: int = Field(150, ge=0)
+    after_ms: int = Field(200, ge=0)
+
+
+class Cleanup(Model):
+    max_silence_ms: int = 700
+    target_pause_ms: int = 250
+    filler_words: list[str] = []
+    filler_policy: Literal["keep", "trim_isolated", "trim_all"] = "trim_isolated"
+    remove_retakes: bool = True
+    remove_tangents: bool = False
+    pads: Pads = Pads()
+    jcut_frames: int = Field(2, ge=0, le=12)
+    crossfade_ms: int = Field(25, ge=0, le=200)
+
+
+class CropBox(Model):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+
+
+class Shorts(Model):
+    min_count: int = Field(3, ge=0, le=50)            # 0 = skip Shorts
+    max_count: int = Field(8, ge=0, le=50)
+    min_duration_sec: int = Field(30, ge=5)
+    max_duration_sec: int = Field(60, le=180)
+    quality_floor: int = Field(60, ge=0, le=100)
+    fill_policy: Literal["strict", "fill_flagged"] = "fill_flagged"
+    apply_cleanup: bool = True
+    hook_rules: list[str] = []
+    aspect: Literal["16:9"] = "16:9"                   # v1 renders 16:9 only
+    crop_9x16: dict[str, CropBox] = {}                 # optional static per-speaker boxes for the NLE files
+    export_nle_per_short: bool = True
+
+
+class Sponsor(Model):
+    name: str
+    terms: list[str]
+    policy: Literal["protect", "protect_allow_internal_cleanup"] = "protect"
+
+
+class Chapters(Model):
+    min_count: int = 3
+    min_gap_sec: int = 10
+    max_title_chars: int = 60
+
+
+class GeminiCfg(Model):
+    model: str = "gemini-3.8-flash"
+    thinking: Literal["off", "low", "medium", "high"] = "low"
+
+
+class AnthropicCfg(Model):
+    model: str = "claude-sonnet-5-5"
+    effort: Literal["low", "medium", "high"] = "medium"
+
+
+class LlmSettings(Model):
+    """No `allow_cloud` here: that is per project, in `.studio/project.json` (ARCHITECTURE §6.2a)."""
+    provider: Literal["gemini", "anthropic"] = "gemini"
+    gemini: GeminiCfg = GeminiCfg()
+    anthropic: AnthropicCfg = AnthropicCfg()
+
+
+class Persona(Model):
+    schema_version: int = 1
+    show: Show
+    asr: Asr = Asr()
+    audience: str | None = None
+    pacing: Literal["fast", "balanced", "relaxed"] = "balanced"
+    subtitles: Subtitles = Subtitles()
+    transcript_txt: dict = {}
+    cleanup: Cleanup = Cleanup()
+    shorts: Shorts = Shorts()
+    red_lines: list[str] = []
+    sponsors: list[Sponsor] = []
+    sponsor_block_gap_sec: int = 300
+    chapters: Chapters = Chapters()
+    few_shot: list[dict] = []
+    llm: LlmSettings = LlmSettings()
+
+    @model_validator(mode="after")
+    def _cross_field(self) -> "Persona":
+        errs = cross_field_errors(self)
+        if errs:
+            raise ValueError(";".join(f"{e['code']}|{e['path']}|{e['he_message']}" for e in errs))
+        return self
+
+
+def cross_field_errors(p: Persona, min_fps: float = MIN_FPS_FOR_CHECKS) -> list[dict]:
+    s, c = p.shorts, p.cleanup
+    out: list[dict] = []
+    if s.min_count > s.max_count:
+        out.append({"path": "shorts.min_count", "code": "SHORTS_COUNT_RANGE",
+                    "he_message": "מספר הקליפים המינימלי גדול מהמקסימלי"})
+    if s.max_duration_sec - s.min_duration_sec < 10:
+        out.append({"path": "shorts.max_duration_sec", "code": "SHORTS_DURATION_GAP",
+                    "he_message": "הפער בין משך הקליפ המקסימלי למינימלי חייב להיות לפחות 10 שניות"})
+    need = c.jcut_frames / min_fps * 1000 + c.crossfade_ms / 2
+    if c.pads.after_ms < need:
+        out.append({"path": "cleanup.pads.after_ms", "code": "PADS_TOO_SHORT",
+                    "he_message": f"ריפוד הסיום קצר מדי ל-J-cut ולהצלבה: נדרשים לפחות {need:.0f} מ״ש"})
+    return out
+
+
+def validate_persona_text(text: str, min_fps: float = MIN_FPS_FOR_CHECKS) -> tuple[Persona | None, list[dict]]:
+    """Parse + validate YAML text. Returns (persona, []) or (None, [{path, code, he_message}, ...])."""
+    try:
+        data = YAML(typ="safe").load(text)
+    except YAMLError as e:
+        return None, [{"path": "", "code": "YAML_SYNTAX", "he_message": f"שגיאת תחביר ב-YAML: {str(e).splitlines()[0]}"}]
+    if not isinstance(data, dict):
+        return None, [{"path": "", "code": "YAML_NOT_MAPPING", "he_message": "קובץ הפרסונה חייב להיות אובייקט YAML"}]
+    try:
+        persona = Persona.model_validate(data)
+    except ValidationError as e:
+        errors: list[dict] = []
+        for err in e.errors():
+            msg = err["msg"]
+            if err["type"] == "value_error" and "|" in msg:
+                for part in msg.removeprefix("Value error, ").split(";"):
+                    code, path, he = part.split("|", 2)
+                    errors.append({"path": path, "code": code, "he_message": he})
+            else:
+                errors.append({"path": ".".join(str(x) for x in err["loc"]), "code": err["type"].upper(),
+                               "he_message": f"ערך לא תקין: {msg}"})
+        return None, errors
+    if min_fps != MIN_FPS_FOR_CHECKS:
+        errs = cross_field_errors(persona, min_fps)
+        if errs:
+            return None, errs
+    return persona, []

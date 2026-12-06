@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# sample media for spikes (large binaries)
+training/*.mp4
+training/*.mov
+training/*.wav

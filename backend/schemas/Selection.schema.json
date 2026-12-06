@@ -1,0 +1,46 @@
+{
+  "additionalProperties": false,
+  "description": "`.studio/selection.json`: which input/ files the user chose in Setup.",
+  "properties": {
+    "audio": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Audio",
+      "type": "array"
+    },
+    "audio_stream": {
+      "default": 0,
+      "title": "Audio Stream",
+      "type": "integer"
+    },
+    "report": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Report"
+    },
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "video": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Video",
+      "type": "array"
+    }
+  },
+  "title": "Selection",
+  "type": "object"
+}

@@ -1,0 +1,202 @@
+{
+  "$defs": {
+    "InputFileInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "video",
+            "audio",
+            "report",
+            "insert",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mtime": {
+          "title": "Mtime",
+          "type": "number"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "settled": {
+          "title": "Settled",
+          "type": "boolean"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "size",
+        "mtime",
+        "settled",
+        "kind"
+      ],
+      "title": "InputFileInfo",
+      "type": "object"
+    },
+    "OutputFileInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "mtime": {
+          "title": "Mtime",
+          "type": "number"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "size",
+        "mtime",
+        "kind"
+      ],
+      "title": "OutputFileInfo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "allow_cloud": {
+      "default": true,
+      "title": "Allow Cloud",
+      "type": "boolean"
+    },
+    "created_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Created At"
+    },
+    "dir": {
+      "title": "Dir",
+      "type": "string"
+    },
+    "display_name": {
+      "title": "Display Name",
+      "type": "string"
+    },
+    "inputs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/InputFileInfo"
+      },
+      "title": "Inputs",
+      "type": "array"
+    },
+    "last_error_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Last Error Code"
+    },
+    "locked_by": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Locked By"
+    },
+    "outputs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/OutputFileInfo"
+      },
+      "title": "Outputs",
+      "type": "array"
+    },
+    "project_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Project Id"
+    },
+    "stage": {
+      "default": "awaiting_input",
+      "enum": [
+        "awaiting_input",
+        "ready",
+        "ingest",
+        "transcribe",
+        "transcribed",
+        "decide",
+        "awaiting_review",
+        "optimize",
+        "export",
+        "done",
+        "failed",
+        "adoptable"
+      ],
+      "title": "Stage",
+      "type": "string"
+    },
+    "stage_percent": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stage Percent"
+    }
+  },
+  "required": [
+    "dir",
+    "display_name"
+  ],
+  "title": "ProjectSummary",
+  "type": "object"
+}

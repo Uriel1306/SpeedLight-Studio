@@ -1,0 +1,35 @@
+# Editorial persona for PodcastStudio AI (validated by Persona; unknown keys are rejected).
+schema_version: 1
+show:
+  name: "למי אכפת"
+  language: he
+  hosts:
+    - { id: A, name: "עינת", channel: left }
+    - { id: B, name: "אלי", channel: right }
+asr:
+  hotwords: ["עינת", "אלי", "למי אכפת", "סופר-פארם", "ההסתדרות", "מעוניין"]
+subtitles: { max_chars_per_line: 42, max_lines: 2, max_cps: 17, rtl_mode: rlm, bom: true }
+cleanup:
+  max_silence_ms: 700
+  target_pause_ms: 250
+  crossfade_ms: 25
+  jcut_frames: 2
+  pads: { before_ms: 150, after_ms: 200 }
+  filler_words: ["אממ", "אהה"]
+shorts:
+  min_count: 3          # 0 = skip Shorts
+  max_count: 8
+  min_duration_sec: 30
+  max_duration_sec: 60
+  aspect: "16:9"        # v1 renders 16:9 only
+  crop_9x16:            # optional static per-speaker boxes (normalized 0-1), written into the per-short NLE files
+    A: { x: 0.05, y: 0.0, w: 0.316, h: 1.0 }
+    B: { x: 0.63, y: 0.0, w: 0.316, h: 1.0 }
+sponsors:               # Sponsor Shield; terms are matched with the Hebrew normalizer on both sides
+  - { name: "סופר-פארם", terms: ["סופר פארם"] }
+  - { name: "ההסתדרות", terms: ["הסתדרות", "ביחד"] }
+sponsor_block_gap_sec: 300
+llm:                    # allow_cloud is per project (.studio/project.json), not here
+  provider: gemini      # gemini (default) | anthropic
+  gemini: { model: "gemini-3.8-flash", thinking: low }
+  anthropic: { model: "claude-sonnet-5-5", effort: medium }

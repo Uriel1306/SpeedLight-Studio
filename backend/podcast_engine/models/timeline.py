@@ -1,0 +1,129 @@
+"""`decisions.json` (§6.4) and `offset_map.json` (§6.5). Report times are exact Fractions stored as "num/den"."""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field
+
+from .base import Model
+
+Confidence = Literal["green", "yellow", "red"]
+
+
+# ------------------------------------------------------------------------------ decisions
+class Provenance(Model):
+    source: str = "report"
+    lines: list[int] = []
+
+
+class Keep(Model):
+    id: str
+    w_start: int
+    w_end: int                                   # inclusive word index
+    confidence: Confidence
+    provenance: list[Provenance] = []
+    tags: list[str] = []
+
+
+class InsertDecision(Model):
+    asset: str
+    mode: Literal["insert_external", "source_segment"] = "insert_external"
+    position: str = "after_keep"                 # at_start | after_keep | before_keep
+    after_keep: str | None = None
+    slot_report: list[str] | None = None         # ["num/den", "num/den"]
+    line: int | None = None
+
+
+class MarkerDecision(Model):
+    category: Literal["CAM", "NOTE", "SPONSOR", "BEAT"]
+    at_word: int | None
+    note: str
+    line: int | None = None
+
+
+class SponsorBlock(Model):
+    w_start: int
+    w_end: int
+    lines: list[int] = []
+
+
+class SnapRecord(Model):
+    anchor: str
+    quote: str
+    word: int | None
+    time: float | None
+    score: float
+    margin: float
+    dt: float | None
+    confidence: Confidence
+    alternatives: list[dict] = []
+    notes: list[str] = []
+
+
+class Drift(Model):
+    drift_sec: float = 0.0
+    samples: int = 0
+
+
+class Decisions(Model):
+    schema_version: int = 1
+    mode: Literal["auto", "rough_cut"] = "rough_cut"
+    semantics: str = "keep-list"
+    keeps: list[Keep]
+    inserts: list[InsertDecision] = []
+    markers: list[MarkerDecision] = []
+    sponsor_blocks: list[SponsorBlock] = []
+    audio_patches: list[dict] = []
+    chapters: list[dict] = []
+    shorts: list[dict] = []
+    snaps: list[SnapRecord] = []
+    drift: Drift = Drift()
+    unresolved_lines: list[int] = []
+
+
+# ------------------------------------------------------------------------------ offset map
+class Rate(Model):
+    num: int = Field(gt=0)
+    den: int = Field(1, gt=0)
+
+
+class TimelineSource(Model):
+    id: str
+    kind: Literal["video", "audio"]
+    path: str                                    # project-relative
+    stream: int = 0
+    offset_samples: int = 0
+    sync: dict = {}
+
+
+class Segment(Model):
+    kind: Literal["source", "asset"]
+    master_in: int
+    keep: str | None = None
+    video: str | None = None
+    audio: str | None = None
+    src_in: int | None = None                    # half-open source frame range (source segments)
+    src_out: int | None = None
+    audio_lead_frames: int = 0                   # J-cut
+    crossfade_ms: int = 25
+    asset: str | None = None
+    asset_path: str | None = None                # conformed video-only file (same fps/size/pix_fmt as the master)
+    asset_audio_path: str | None = None          # conformed 48 kHz PCM, loudness-matched; None = the asset has no sound
+    frames: int | None = None                    # asset length in master frames
+    gain_db: float = 0.0
+
+    @property
+    def length(self) -> int:
+        return (self.src_out - self.src_in) if self.kind == "source" else int(self.frames or 0)
+
+
+class OffsetMap(Model):
+    schema_version: int = 1
+    fps: Rate
+    sample_rate: int = 48000
+    sources: list[TimelineSource]
+    segments: list[Segment]
+    master_frames: int
+    markers: list[dict] = []                     # {category, master_frame, note}
+    audio_patches: list[dict] = []               # {master_in, frames}: mute + room tone, picture untouched
+    roomtone_path: str | None = None

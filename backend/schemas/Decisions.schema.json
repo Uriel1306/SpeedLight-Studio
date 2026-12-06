@@ -1,0 +1,434 @@
+{
+  "$defs": {
+    "Drift": {
+      "additionalProperties": false,
+      "properties": {
+        "drift_sec": {
+          "default": 0.0,
+          "title": "Drift Sec",
+          "type": "number"
+        },
+        "samples": {
+          "default": 0,
+          "title": "Samples",
+          "type": "integer"
+        }
+      },
+      "title": "Drift",
+      "type": "object"
+    },
+    "InsertDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "after_keep": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After Keep"
+        },
+        "asset": {
+          "title": "Asset",
+          "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line"
+        },
+        "mode": {
+          "default": "insert_external",
+          "enum": [
+            "insert_external",
+            "source_segment"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "position": {
+          "default": "after_keep",
+          "title": "Position",
+          "type": "string"
+        },
+        "slot_report": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slot Report"
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "title": "InsertDecision",
+      "type": "object"
+    },
+    "Keep": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "enum": [
+            "green",
+            "yellow",
+            "red"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "provenance": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Provenance"
+          },
+          "title": "Provenance",
+          "type": "array"
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "w_end": {
+          "title": "W End",
+          "type": "integer"
+        },
+        "w_start": {
+          "title": "W Start",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "w_start",
+        "w_end",
+        "confidence"
+      ],
+      "title": "Keep",
+      "type": "object"
+    },
+    "MarkerDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "at_word": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "At Word"
+        },
+        "category": {
+          "enum": [
+            "CAM",
+            "NOTE",
+            "SPONSOR",
+            "BEAT"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line"
+        },
+        "note": {
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "at_word",
+        "note"
+      ],
+      "title": "MarkerDecision",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "source": {
+          "default": "report",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "title": "Provenance",
+      "type": "object"
+    },
+    "SnapRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "alternatives": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Alternatives",
+          "type": "array"
+        },
+        "anchor": {
+          "title": "Anchor",
+          "type": "string"
+        },
+        "confidence": {
+          "enum": [
+            "green",
+            "yellow",
+            "red"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "dt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dt"
+        },
+        "margin": {
+          "title": "Margin",
+          "type": "number"
+        },
+        "notes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "quote": {
+          "title": "Quote",
+          "type": "string"
+        },
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Time"
+        },
+        "word": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Word"
+        }
+      },
+      "required": [
+        "anchor",
+        "quote",
+        "word",
+        "time",
+        "score",
+        "margin",
+        "dt",
+        "confidence"
+      ],
+      "title": "SnapRecord",
+      "type": "object"
+    },
+    "SponsorBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "w_end": {
+          "title": "W End",
+          "type": "integer"
+        },
+        "w_start": {
+          "title": "W Start",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "w_start",
+        "w_end"
+      ],
+      "title": "SponsorBlock",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "audio_patches": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Audio Patches",
+      "type": "array"
+    },
+    "chapters": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Chapters",
+      "type": "array"
+    },
+    "drift": {
+      "$ref": "#/$defs/Drift",
+      "default": {
+        "drift_sec": 0.0,
+        "samples": 0
+      }
+    },
+    "inserts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/InsertDecision"
+      },
+      "title": "Inserts",
+      "type": "array"
+    },
+    "keeps": {
+      "items": {
+        "$ref": "#/$defs/Keep"
+      },
+      "title": "Keeps",
+      "type": "array"
+    },
+    "markers": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/MarkerDecision"
+      },
+      "title": "Markers",
+      "type": "array"
+    },
+    "mode": {
+      "default": "rough_cut",
+      "enum": [
+        "auto",
+        "rough_cut"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "semantics": {
+      "default": "keep-list",
+      "title": "Semantics",
+      "type": "string"
+    },
+    "shorts": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Shorts",
+      "type": "array"
+    },
+    "snaps": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SnapRecord"
+      },
+      "title": "Snaps",
+      "type": "array"
+    },
+    "sponsor_blocks": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SponsorBlock"
+      },
+      "title": "Sponsor Blocks",
+      "type": "array"
+    },
+    "unresolved_lines": {
+      "default": [],
+      "items": {
+        "type": "integer"
+      },
+      "title": "Unresolved Lines",
+      "type": "array"
+    }
+  },
+  "required": [
+    "keeps"
+  ],
+  "title": "Decisions",
+  "type": "object"
+}

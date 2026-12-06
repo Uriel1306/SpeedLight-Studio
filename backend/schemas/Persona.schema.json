@@ -1,0 +1,632 @@
+{
+  "$defs": {
+    "AnthropicCfg": {
+      "additionalProperties": false,
+      "properties": {
+        "effort": {
+          "default": "medium",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "model": {
+          "default": "claude-sonnet-5-5",
+          "title": "Model",
+          "type": "string"
+        }
+      },
+      "title": "AnthropicCfg",
+      "type": "object"
+    },
+    "Asr": {
+      "additionalProperties": false,
+      "properties": {
+        "hotwords": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Hotwords",
+          "type": "array"
+        }
+      },
+      "title": "Asr",
+      "type": "object"
+    },
+    "Chapters": {
+      "additionalProperties": false,
+      "properties": {
+        "max_title_chars": {
+          "default": 60,
+          "title": "Max Title Chars",
+          "type": "integer"
+        },
+        "min_count": {
+          "default": 3,
+          "title": "Min Count",
+          "type": "integer"
+        },
+        "min_gap_sec": {
+          "default": 10,
+          "title": "Min Gap Sec",
+          "type": "integer"
+        }
+      },
+      "title": "Chapters",
+      "type": "object"
+    },
+    "Cleanup": {
+      "additionalProperties": false,
+      "properties": {
+        "crossfade_ms": {
+          "default": 25,
+          "maximum": 200,
+          "minimum": 0,
+          "title": "Crossfade Ms",
+          "type": "integer"
+        },
+        "filler_policy": {
+          "default": "trim_isolated",
+          "enum": [
+            "keep",
+            "trim_isolated",
+            "trim_all"
+          ],
+          "title": "Filler Policy",
+          "type": "string"
+        },
+        "filler_words": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Filler Words",
+          "type": "array"
+        },
+        "jcut_frames": {
+          "default": 2,
+          "maximum": 12,
+          "minimum": 0,
+          "title": "Jcut Frames",
+          "type": "integer"
+        },
+        "max_silence_ms": {
+          "default": 700,
+          "title": "Max Silence Ms",
+          "type": "integer"
+        },
+        "pads": {
+          "$ref": "#/$defs/Pads",
+          "default": {
+            "after_ms": 200,
+            "before_ms": 150
+          }
+        },
+        "remove_retakes": {
+          "default": true,
+          "title": "Remove Retakes",
+          "type": "boolean"
+        },
+        "remove_tangents": {
+          "default": false,
+          "title": "Remove Tangents",
+          "type": "boolean"
+        },
+        "target_pause_ms": {
+          "default": 250,
+          "title": "Target Pause Ms",
+          "type": "integer"
+        }
+      },
+      "title": "Cleanup",
+      "type": "object"
+    },
+    "CropBox": {
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "H",
+          "type": "number"
+        },
+        "w": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "W",
+          "type": "number"
+        },
+        "x": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "title": "CropBox",
+      "type": "object"
+    },
+    "GeminiCfg": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "default": "gemini-3.8-flash",
+          "title": "Model",
+          "type": "string"
+        },
+        "thinking": {
+          "default": "low",
+          "enum": [
+            "off",
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Thinking",
+          "type": "string"
+        }
+      },
+      "title": "GeminiCfg",
+      "type": "object"
+    },
+    "Host": {
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "default": "auto",
+          "enum": [
+            "left",
+            "right",
+            "mono",
+            "auto"
+          ],
+          "title": "Channel",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Host",
+      "type": "object"
+    },
+    "LlmSettings": {
+      "additionalProperties": false,
+      "description": "No `allow_cloud` here: that is per project, in `.studio/project.json` (ARCHITECTURE §6.2a).",
+      "properties": {
+        "anthropic": {
+          "$ref": "#/$defs/AnthropicCfg",
+          "default": {
+            "effort": "medium",
+            "model": "claude-sonnet-5-5"
+          }
+        },
+        "gemini": {
+          "$ref": "#/$defs/GeminiCfg",
+          "default": {
+            "model": "gemini-3.8-flash",
+            "thinking": "low"
+          }
+        },
+        "provider": {
+          "default": "gemini",
+          "enum": [
+            "gemini",
+            "anthropic"
+          ],
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "title": "LlmSettings",
+      "type": "object"
+    },
+    "Pads": {
+      "additionalProperties": false,
+      "properties": {
+        "after_ms": {
+          "default": 200,
+          "minimum": 0,
+          "title": "After Ms",
+          "type": "integer"
+        },
+        "before_ms": {
+          "default": 150,
+          "minimum": 0,
+          "title": "Before Ms",
+          "type": "integer"
+        }
+      },
+      "title": "Pads",
+      "type": "object"
+    },
+    "Shorts": {
+      "additionalProperties": false,
+      "properties": {
+        "apply_cleanup": {
+          "default": true,
+          "title": "Apply Cleanup",
+          "type": "boolean"
+        },
+        "aspect": {
+          "const": "16:9",
+          "default": "16:9",
+          "title": "Aspect",
+          "type": "string"
+        },
+        "crop_9x16": {
+          "additionalProperties": {
+            "$ref": "#/$defs/CropBox"
+          },
+          "default": {},
+          "title": "Crop 9X16",
+          "type": "object"
+        },
+        "export_nle_per_short": {
+          "default": true,
+          "title": "Export Nle Per Short",
+          "type": "boolean"
+        },
+        "fill_policy": {
+          "default": "fill_flagged",
+          "enum": [
+            "strict",
+            "fill_flagged"
+          ],
+          "title": "Fill Policy",
+          "type": "string"
+        },
+        "hook_rules": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Hook Rules",
+          "type": "array"
+        },
+        "max_count": {
+          "default": 8,
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Max Count",
+          "type": "integer"
+        },
+        "max_duration_sec": {
+          "default": 60,
+          "maximum": 180,
+          "title": "Max Duration Sec",
+          "type": "integer"
+        },
+        "min_count": {
+          "default": 3,
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Min Count",
+          "type": "integer"
+        },
+        "min_duration_sec": {
+          "default": 30,
+          "minimum": 5,
+          "title": "Min Duration Sec",
+          "type": "integer"
+        },
+        "quality_floor": {
+          "default": 60,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Quality Floor",
+          "type": "integer"
+        }
+      },
+      "title": "Shorts",
+      "type": "object"
+    },
+    "Show": {
+      "additionalProperties": false,
+      "properties": {
+        "hosts": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Host"
+          },
+          "title": "Hosts",
+          "type": "array"
+        },
+        "language": {
+          "default": "he",
+          "title": "Language",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "unknown_speaker_label": {
+          "default": "דובר",
+          "title": "Unknown Speaker Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Show",
+      "type": "object"
+    },
+    "Sponsor": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "policy": {
+          "default": "protect",
+          "enum": [
+            "protect",
+            "protect_allow_internal_cleanup"
+          ],
+          "title": "Policy",
+          "type": "string"
+        },
+        "terms": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Terms",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "terms"
+      ],
+      "title": "Sponsor",
+      "type": "object"
+    },
+    "Subtitles": {
+      "additionalProperties": false,
+      "properties": {
+        "bom": {
+          "default": true,
+          "title": "Bom",
+          "type": "boolean"
+        },
+        "max_chars_per_line": {
+          "default": 42,
+          "maximum": 100,
+          "minimum": 10,
+          "title": "Max Chars Per Line",
+          "type": "integer"
+        },
+        "max_cps": {
+          "default": 17,
+          "maximum": 40,
+          "minimum": 5,
+          "title": "Max Cps",
+          "type": "integer"
+        },
+        "max_cue_ms": {
+          "default": 6000,
+          "title": "Max Cue Ms",
+          "type": "integer"
+        },
+        "max_lines": {
+          "default": 2,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Max Lines",
+          "type": "integer"
+        },
+        "min_cue_ms": {
+          "default": 1000,
+          "title": "Min Cue Ms",
+          "type": "integer"
+        },
+        "min_gap_frames": {
+          "default": 2,
+          "title": "Min Gap Frames",
+          "type": "integer"
+        },
+        "rtl_mode": {
+          "default": "rlm",
+          "enum": [
+            "rlm",
+            "rle",
+            "rli",
+            "none"
+          ],
+          "title": "Rtl Mode",
+          "type": "string"
+        }
+      },
+      "title": "Subtitles",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "asr": {
+      "$ref": "#/$defs/Asr",
+      "default": {
+        "hotwords": []
+      }
+    },
+    "audience": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Audience"
+    },
+    "chapters": {
+      "$ref": "#/$defs/Chapters",
+      "default": {
+        "max_title_chars": 60,
+        "min_count": 3,
+        "min_gap_sec": 10
+      }
+    },
+    "cleanup": {
+      "$ref": "#/$defs/Cleanup",
+      "default": {
+        "crossfade_ms": 25,
+        "filler_policy": "trim_isolated",
+        "filler_words": [],
+        "jcut_frames": 2,
+        "max_silence_ms": 700,
+        "pads": {
+          "after_ms": 200,
+          "before_ms": 150
+        },
+        "remove_retakes": true,
+        "remove_tangents": false,
+        "target_pause_ms": 250
+      }
+    },
+    "few_shot": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Few Shot",
+      "type": "array"
+    },
+    "llm": {
+      "$ref": "#/$defs/LlmSettings",
+      "default": {
+        "anthropic": {
+          "effort": "medium",
+          "model": "claude-sonnet-5-5"
+        },
+        "gemini": {
+          "model": "gemini-3.8-flash",
+          "thinking": "low"
+        },
+        "provider": "gemini"
+      }
+    },
+    "pacing": {
+      "default": "balanced",
+      "enum": [
+        "fast",
+        "balanced",
+        "relaxed"
+      ],
+      "title": "Pacing",
+      "type": "string"
+    },
+    "red_lines": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Red Lines",
+      "type": "array"
+    },
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "shorts": {
+      "$ref": "#/$defs/Shorts",
+      "default": {
+        "apply_cleanup": true,
+        "aspect": "16:9",
+        "crop_9x16": {},
+        "export_nle_per_short": true,
+        "fill_policy": "fill_flagged",
+        "hook_rules": [],
+        "max_count": 8,
+        "max_duration_sec": 60,
+        "min_count": 3,
+        "min_duration_sec": 30,
+        "quality_floor": 60
+      }
+    },
+    "show": {
+      "$ref": "#/$defs/Show"
+    },
+    "sponsor_block_gap_sec": {
+      "default": 300,
+      "title": "Sponsor Block Gap Sec",
+      "type": "integer"
+    },
+    "sponsors": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Sponsor"
+      },
+      "title": "Sponsors",
+      "type": "array"
+    },
+    "subtitles": {
+      "$ref": "#/$defs/Subtitles",
+      "default": {
+        "bom": true,
+        "max_chars_per_line": 42,
+        "max_cps": 17,
+        "max_cue_ms": 6000,
+        "max_lines": 2,
+        "min_cue_ms": 1000,
+        "min_gap_frames": 2,
+        "rtl_mode": "rlm"
+      }
+    },
+    "transcript_txt": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Transcript Txt",
+      "type": "object"
+    }
+  },
+  "required": [
+    "show"
+  ],
+  "title": "Persona",
+  "type": "object"
+}

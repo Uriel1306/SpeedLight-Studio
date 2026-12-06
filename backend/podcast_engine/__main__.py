@@ -1,0 +1,96 @@
+"""`python -m podcast_engine serve` (IPC sidecar) | `run <project_dir>` (headless CLI over the same orchestrator)."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import sys
+import uuid
+from pathlib import Path
+
+
+def serve(heartbeat_sec: float = 5.0) -> int:
+    from .ipc.channel import Channel
+    from .ipc.handlers import Engine
+
+    ch = Channel.from_stdio()
+    if os.environ.get("PODCASTSTUDIO_TEST_NOISE"):           # test hook: prove stray output cannot corrupt the stream
+        print("stray print to stdout")
+        os.write(1, b"raw fd1 noise\n")
+        import ctypes
+        ctypes.CDLL("msvcrt" if sys.platform == "win32" else None).puts(b"C-level noise")
+    if os.environ.get("PODCASTSTUDIO_DEBUG_DUMP"):
+        import faulthandler
+        faulthandler.dump_traceback_later(float(os.environ["PODCASTSTUDIO_DEBUG_DUMP"]), file=sys.stderr)
+    from .pipeline import jobs
+    jobs.registry()        # import numpy/soundfile/stages HERE, on the main thread, before any job thread exists
+    eng = Engine(ch.send)
+    stop_hb = ch.start_heartbeat(heartbeat_sec)
+    eng.hello()
+    try:
+        for cmd in ch.commands():
+            eng.handle(cmd)
+            if eng.shutting_down.is_set():
+                break
+    finally:
+        eng.cancel_active()
+        eng.join_job(5)
+        stop_hb.set()
+    return 0
+
+
+def run(args: argparse.Namespace) -> int:
+    from .core.procs import CancelToken
+    from .models.state import RunSettings
+    from .pipeline import jobs
+
+    cancel = CancelToken()
+    signal.signal(signal.SIGINT, lambda *_: cancel.cancel())
+    settings = RunSettings()
+    upd = {}
+    if args.chunk_sec:
+        upd["asr_chunk_sec"] = args.chunk_sec
+    if args.settle_sec is not None:
+        upd["preflight_settle_sec"] = args.settle_sec
+    settings = settings.model_copy(update=upd)
+    sys.stdout.reconfigure(encoding="utf-8")
+
+    def emit(t: str, **kw) -> None:
+        print(json.dumps({"type": t, **kw}, ensure_ascii=False, default=str), flush=True)
+
+    pdir = Path(args.project_dir)
+    if args.report:
+        from .models.state import Selection
+        from .workspace import projects
+
+        rep = projects.rel_path(pdir, Path(args.report) if Path(args.report).is_absolute() else pdir / args.report)
+        sel = projects.auto_select_inputs(pdir)
+        if sel is not None:
+            projects.select_inputs(pdir, Selection(video=sel.video, report=rep))
+    until = None if args.until == "rough_cut" else args.until
+    res = jobs.execute_job(pdir, job_id=uuid.uuid4().hex[:8], emit=emit, cancel=cancel, mode=args.mode,
+                           settings=settings, until=until, force=args.force)
+    return {"done": 0, "cancelled": 130, "failed": 1}[res]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="podcast_engine")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sp = sub.add_parser("serve")
+    sp.add_argument("--heartbeat-sec", type=float, default=5.0)
+    rp = sub.add_parser("run")
+    rp.add_argument("project_dir")
+    rp.add_argument("--until", choices=["ingest", "transcribe", "decide", "review", "optimize", "export", "rough_cut"],
+                    default=None, help="last stage to run; rough_cut = everything (ingest..export)")
+    rp.add_argument("--mode", choices=["rough_cut", "auto"], default="rough_cut")
+    rp.add_argument("--report", default=None, help="editing report (txt/docx), project-relative or absolute")
+    rp.add_argument("--chunk-sec", type=float, default=None)
+    rp.add_argument("--settle-sec", type=float, default=None)
+    rp.add_argument("--force", action="store_true")
+    a = ap.parse_args(argv)
+    return serve(a.heartbeat_sec) if a.cmd == "serve" else run(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

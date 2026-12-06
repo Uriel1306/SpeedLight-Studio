@@ -1,0 +1,95 @@
+"""Engine error catalogue: stable codes, retryability, Hebrew UI messages (ARCHITECTURE §6.6).
+
+The UI translates by `code` (frontend i18n); `he_message` here is the default text sent over IPC and
+used by the CLI, so every code has one and a test enforces it.
+"""
+from __future__ import annotations
+
+# code -> (Hebrew message, retryable)
+CATALOG: dict[str, tuple[str, bool]] = {
+    "E_LOCAL_ONLY": ("הפרויקט במצב מקומי בלבד (NDA): לא נשלח מידע לשירותי ענן", False),
+    "E_ASR_INIT": ("אתחול התמלול נכשל: סוג החישוב הנדרש לא נתמך במחשב זה", False),
+    "E_ASR_CRASH": ("מנוע התמלול קרס. ניתן להמשיך מהקטע האחרון שהושלם", True),
+    "E_WORKSPACE_NOT_FOUND": ("תיקיית סביבת העבודה לא נמצאה. ייתכן שהכונן החליף אות", True),
+    "E_WORKSPACE_NOT_WRITABLE": ("אין הרשאת כתיבה לתיקיית סביבת העבודה", False),
+    "E_WORKSPACE_MARKER_MISMATCH": ("התיקייה שנבחרה שייכת לסביבת עבודה אחרת", False),
+    "E_STORAGE_UNAVAILABLE": ("הכונן אינו זמין (נותק באמצע העבודה?). חברו אותו שוב והמשיכו", True),
+    "E_FS_UNSUPPORTED": ("מערכת הקבצים (FAT32) אינה תומכת בקבצים גדולים מ-4GB. בחרו כונן NTFS או exFAT", False),
+    "E_SOURCE_CHANGED": ("קובץ המקור השתנה מאז העיבוד האחרון", False),
+    "E_INPUT_NOT_SETTLED": ("הקובץ עדיין מועתק או נעול. המתינו לסיום ההעתקה", True),
+    "E_PROTOCOL": ("הודעה לא תקינה בין הממשק למנוע", False),
+    "E_INIT_REQUIRED": ("המנוע טרם אותחל", False),
+    "E_BUSY": ("עיבוד אחר כבר רץ", True),
+    "E_SOURCE_NOT_FOUND": ("קובץ המקור לא נמצא", False),
+    "E_UNSUPPORTED_MEDIA": ("סוג הקובץ אינו נתמך", False),
+    "E_FFPROBE": ("קריאת פרטי המדיה נכשלה", False),
+    "E_DISK_SPACE": ("אין מספיק מקום פנוי בדיסק", False),
+    "E_LOW_RAM": ("אין מספיק זיכרון פנוי", True),
+    "E_MODEL_MISSING": ("מודל התמלול לא נמצא. הורידו אותו במסך ההגדרות", False),
+    "E_MODEL_DOWNLOAD": ("הורדת המודל נכשלה", True),
+    "E_API_KEY_MISSING": ("חסר מפתח API לספק הבינה המלאכותית שנבחר", False),
+    "E_API_AUTH": ("מפתח ה-API נדחה על ידי הספק", False),
+    "E_API_RATE_LIMIT": ("חרגתם ממכסת הבקשות. נסו שוב בעוד רגע", True),
+    "E_API_OVERLOADED": ("השירות עמוס כרגע", True),
+    "E_API_REFUSAL": ("הספק סירב לעבד את התוכן", False),
+    "E_API_NETWORK": ("אין חיבור לרשת", True),
+    "E_LLM_INVALID_OUTPUT": ("תשובת הבינה המלאכותית אינה תקינה", True),
+    "E_REPORT_PARSE": ("לא ניתן לקרוא את דוח העריכה", False),
+    "E_REPORT_EMPTY": ("דוח העריכה ריק", False),
+    "E_ASSET_MISSING": ("קובץ נכס חסר (פתיח/ביט)", False),
+    "E_PATH_POLICY": ("הנתיב אינו מותר", False),
+    "E_PROJECT_LOCKED": ("הפרויקט פתוח בתהליך אחר", True),
+    "E_STATE_CORRUPT": ("קובץ מצב הפרויקט פגום", False),
+    "E_RENDER_FAILED": ("יצירת הסרטון נכשלה", True),
+    "E_SMARTCUT_FALLBACK": ("חיתוך חכם לא זמין, נעשה קידוד מלא", True),
+    "E_OUTPUT_LOCKED": ("קובץ התוצר נעול על ידי תוכנה אחרת", True),
+    "E_CANCELLED": ("העיבוד בוטל", False),
+    "E_PERSONA_INVALID": ("קובץ הפרסונה אינו תקין", False),
+    "E_ASSETS_INVALID": ("מפת הנכסים אינה תקינה", False),
+    "E_CHUNK_PLAN": ("תכנון קטעי התמלול נכשל", False),
+    "E_NOT_IMPLEMENTED": ("הפעולה טרם מומשה", False),
+    "E_TIMELINE_EMPTY": ("לא נותרו קטעים לשמירה לפי הדוח", False),
+    "E_REPORT_MISSING": ("לא נבחר דוח עריכה למצב רף קאט", False),
+    "E_INTERNAL": ("שגיאה פנימית במנוע", False),
+}
+
+# warnings (never raised; emitted as `warning` events)
+WARNINGS: dict[str, str] = {
+    "W_LOW_RAM": "מעט זיכרון פנוי. סגרו דפדפנים ותוכנות כבדות כדי להאיץ את העיבוד",
+    "W_CACHE_REDIRECTED": "קבצי העבודה הזמניים הועברו לכונן אחר כי אין מספיק מקום בכונן הפרויקט",
+    "W_CHUNK_NO_SILENCE": "לא נמצאה שקיקה בין קטעי התמלול; נוספה חפיפה קצרה",
+    "W_LLM_FREE_TIER": "בגרסה החינמית של Gemini גוגל עשויה להשתמש בתוכן לשיפור המוצרים שלה",
+    "W_VFR_DETECTED": "קצב הפריימים של הווידאו אינו קבוע (VFR)",
+    "W_NO_ROOM_TONE": "לא נמצא קטע שקט מספיק לשימוש כרעש חדר",
+    "W_VFR_CONFORMED": "הווידאו הומר לקצב פריימים קבוע (CFR) לפני העריכה",
+    "W_REVIEW_AUTO_APPROVED": "הסקירה אושרה אוטומטית (ממשק CLI)",
+    "W_ASSET_MISSING": "קובץ נכס חסר: הוא לא ייכנס לסרטון",
+    "W_ANCHORS_NEED_REVIEW": "חלק מעוגני הדוח אינם ודאיים ודורשים בדיקה",
+    "W_TIER_CHANGED": "זיכרון פנוי השתנה: תוכנית העיבוד עודכנה",
+    "W_JOIN_REENCODED": "חיבור ללא קידוד מחדש לא היה אפשרי: הווידאו קודד מחדש",
+    "W_STAGE_NOT_IMPLEMENTED": "שלבים נוספים טרם מומשו בגרסה זו",
+}
+
+
+class EngineError(Exception):
+    def __init__(self, code: str, he_message: str | None = None, *, retryable: bool | None = None,
+                 details: dict | None = None, stage: str | None = None):
+        default_msg, default_retry = CATALOG.get(code, CATALOG["E_INTERNAL"])
+        self.code = code
+        self.he_message = he_message or default_msg
+        self.retryable = default_retry if retryable is None else retryable
+        self.details = details or {}
+        self.stage = stage
+        super().__init__(f"{code}: {self.he_message} {self.details or ''}".strip())
+
+    def to_payload(self) -> dict:
+        p = {"code": self.code, "retryable": self.retryable, "he_message": self.he_message,
+             "details": self.details}
+        if self.stage:
+            p["stage"] = self.stage
+        return p
+
+
+class Cancelled(EngineError):
+    def __init__(self, stage: str | None = None):
+        super().__init__("E_CANCELLED", stage=stage)

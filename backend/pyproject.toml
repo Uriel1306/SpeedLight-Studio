@@ -1,0 +1,30 @@
+[project]
+name = "podcast-engine"
+version = "0.0.1"
+description = "PodcastStudio AI engine (sidecar)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "faster-whisper>=1.2,<1.3",  # used with numpy input only: its PyAV file decoder breaks on av>=15 (M0 F3/F6)
+  "ctranslate2>=4.5",
+  "smartcut==1.7",             # pins av==16.0.1 (MIT; PyAV wheel bundles GPL x264/x265, see ARCHITECTURE §7.5)
+  "numpy",
+  "soundfile",
+  "rapidfuzz>=3",
+  "python-docx",
+  "charset-normalizer",
+  "psutil",
+  "pydantic>=2",
+  "ruamel.yaml>=0.18",         # comment-preserving persona editor (replaces pyyaml)
+  "truststore",                # TLS interception (M0 F2)
+]
+
+[dependency-groups]
+dev = ["pytest", "hypothesis"]
+
+[tool.uv]
+package = false
+no-build-package = ["av"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

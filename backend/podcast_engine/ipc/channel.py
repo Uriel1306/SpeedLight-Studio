@@ -1,0 +1,104 @@
+"""NDJSON transport (ARCHITECTURE §6.6).
+
+The protocol stream is a PRIVATE duplicate of the original stdout; fd 1 is then re-pointed at stderr so that any
+stray `print`, C-library or child-process write can never corrupt a protocol line. Lines are `ensure_ascii`
+(so the Rust side and any pipe encoding are safe) and capped at 1 MB.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import traceback
+from datetime import datetime, timezone
+from typing import BinaryIO, Callable
+
+import psutil
+from pydantic import ValidationError
+
+from ..models.ipc import COMMAND_ADAPTER, EVENT_ADAPTER, MAX_LINE_BYTES, PROTOCOL
+
+
+def now_ts() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+class Channel:
+    def __init__(self, reader: BinaryIO, writer: BinaryIO):
+        self._reader, self._writer = reader, writer
+        self._lock = threading.Lock()
+        self._closed = False
+
+    # ---- construction
+    @classmethod
+    def from_stdio(cls) -> "Channel":
+        os.environ.setdefault("PYTHONUTF8", "1")
+        sys.stdout.flush()
+        proto_fd = os.dup(1)
+        os.dup2(2, 1)                                  # fd 1 → stderr from now on
+        writer = os.fdopen(proto_fd, "wb", buffering=0)
+        sys.stdout = sys.stderr                        # Python-level prints too
+        return cls(sys.stdin.buffer, writer)
+
+    # ---- sending
+    def send(self, event: dict) -> None:
+        """Validate against the Event schema and write one line. Never raises into the caller's thread."""
+        try:
+            msg = {"v": PROTOCOL, "ts": now_ts(), **{k: v for k, v in event.items() if v is not None or k in ("eta_sec",)}}
+            msg = EVENT_ADAPTER.validate_python(msg).model_dump(mode="json")
+        except ValidationError as e:
+            traceback.print_exc(file=sys.stderr)
+            msg = {"v": PROTOCOL, "ts": now_ts(), "type": "error", "code": "E_INTERNAL", "retryable": False,
+                   "he_message": "שגיאה פנימית", "details": {"invalid_event": str(event.get("type")), "n": e.error_count()},
+                   "re": event.get("re"), "job": event.get("job")}
+        self._write(msg)
+
+    def _write(self, msg: dict) -> None:
+        data = json.dumps(msg, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+        if len(data) + 1 > MAX_LINE_BYTES:
+            data = json.dumps({"v": PROTOCOL, "ts": now_ts(), "type": "error", "code": "E_PROTOCOL", "retryable": False,
+                               "he_message": "הודעה גדולה מדי", "details": {"type": msg.get("type"), "bytes": len(data)},
+                               "re": msg.get("re"), "job": msg.get("job")},
+                              ensure_ascii=True, separators=(",", ":")).encode("ascii")
+        with self._lock:
+            if self._closed:
+                return
+            try:
+                self._writer.write(data + b"\n")
+                self._writer.flush()
+            except (BrokenPipeError, OSError, ValueError):
+                self._closed = True                    # parent went away; the read loop will end too
+
+    def error(self, code: str, he_message: str, re: str | None = None, **details) -> None:
+        self.send({"type": "error", "code": code, "he_message": he_message, "re": re, "details": details})
+
+    # ---- receiving
+    def commands(self, on_invalid: Callable[[str, str | None], None] | None = None):
+        """Yield validated command models until EOF. Invalid lines produce an E_PROTOCOL error, never an exit."""
+        for raw in iter(self._reader.readline, b""):
+            raw = raw.strip()
+            if not raw:
+                continue
+            msg_id = None
+            try:
+                if len(raw) > MAX_LINE_BYTES:
+                    raise ValueError("line too long")
+                obj = json.loads(raw.decode("utf-8"))
+                msg_id = obj.get("id") if isinstance(obj, dict) else None
+                yield COMMAND_ADAPTER.validate_python(obj)
+            except (ValueError, ValidationError, UnicodeDecodeError) as e:
+                self.send({"type": "error", "code": "E_PROTOCOL", "he_message": "הודעה לא תקינה בין הממשק למנוע",
+                           "re": msg_id, "details": {"reason": str(e)[:200]}})
+
+    # ---- heartbeat
+    def start_heartbeat(self, interval: float = 5.0) -> threading.Event:
+        stop = threading.Event()
+
+        def beat() -> None:
+            proc = psutil.Process()
+            while not stop.wait(interval):
+                self.send({"type": "heartbeat", "rss_mb": round(proc.memory_info().rss / 2**20, 1)})
+
+        threading.Thread(target=beat, name="heartbeat", daemon=True).start()
+        return stop

@@ -1,0 +1,99 @@
+{
+  "$defs": {
+    "Asset": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "duck_under_ms": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Duck Under Ms",
+          "type": "integer"
+        },
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "gain_db": {
+          "default": 0.0,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "kind": {
+          "default": "beat",
+          "enum": [
+            "intro",
+            "beat",
+            "transition",
+            "outro",
+            "bumper"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mode": {
+          "default": "insert_external",
+          "enum": [
+            "insert_external",
+            "source_segment"
+          ],
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "title": "Asset",
+      "type": "object"
+    },
+    "AssetDefaults": {
+      "additionalProperties": false,
+      "properties": {
+        "insert_intro_at_start": {
+          "default": true,
+          "title": "Insert Intro At Start",
+          "type": "boolean"
+        }
+      },
+      "title": "AssetDefaults",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "assets": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Asset"
+      },
+      "default": {},
+      "title": "Assets",
+      "type": "object"
+    },
+    "defaults": {
+      "$ref": "#/$defs/AssetDefaults",
+      "default": {
+        "insert_intro_at_start": true
+      }
+    },
+    "root": {
+      "default": "./assets",
+      "title": "Root",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "title": "AssetsMap",
+  "type": "object"
+}

@@ -1,0 +1,17 @@
+schema_version: 1
+root: "./assets"        # relative to this file; every asset must resolve inside it
+assets:
+  intro:
+    file: "intro.mp4"
+    aliases: ["פתיח", "הפתיח"]
+    kind: intro
+    gain_db: 0
+    mode: insert_external
+  meunyan_beat:
+    file: "meunyan_beat.mp4"
+    aliases: ["ביט מעוניין"]
+    kind: beat
+    gain_db: -2
+    mode: insert_external   # insert_external | source_segment (keep the source range, add a BEAT marker)
+defaults:
+  insert_intro_at_start: true
