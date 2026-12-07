@@ -3116,6 +3116,18 @@
           "default": null,
           "title": "Stage Percent"
         },
+        "thumbnail_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Thumbnail Path"
+        },
         "total_bytes": {
           "default": 0,
           "title": "Total Bytes",
@@ -3573,6 +3585,18 @@
         "start_sec": {
           "title": "Start Sec",
           "type": "number"
+        },
+        "thumbnail_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Thumbnail Path"
         },
         "title_he": {
           "title": "Title He",

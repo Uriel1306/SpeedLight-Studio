@@ -2,16 +2,98 @@
 @tailwind components;
 @tailwind utilities;
 
+/* M18 studio design system: see docs/DESIGN_SYSTEM.md (tokens live in tailwind.config.ts). */
+:root {
+  --canvas: #090B0E;
+  --surface-1: #11141B;
+  --surface-2: #171C26;
+  --surface-3: #1E2430;
+  --hairline: rgba(255, 255, 255, 0.07);
+  --brand: 63, 127, 240;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur: 150ms;
+  color-scheme: dark;
+}
+
 html, body, #root { height: 100%; }
-body { @apply bg-ink-950 text-slate-200 font-sans antialiased; font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+body {
+  @apply bg-ink-950 text-slate-300 font-sans antialiased;
+  font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums;
+  background-image: radial-gradient(1200px 500px at 85% -10%, rgba(var(--brand), 0.06), transparent 60%);
+  background-attachment: fixed;
+}
 /* every timecode, duration, ETA, size, path and counter: monospace with fixed-width digits */
 .tnum, .mono, bdi, [role="progressbar"], time, output { font-variant-numeric: tabular-nums; }
 bdi { unicode-bidi: isolate; }
 .mono { @apply font-mono; font-size: 0.92em; direction: ltr; unicode-bidi: isolate; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible { @apply outline outline-1 outline-offset-1 outline-brand-400; }
-button:not(:disabled), select, summary { transition: background-color .1s, border-color .1s; }
-h1, h2, h3 { line-height: 1.25; letter-spacing: -0.005em; }
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: #262A33; border-radius: 2px; }
-::-webkit-scrollbar-thumb:hover { background: #343A46; }
+h1, h2, h3 { @apply text-slate-100; line-height: 1.25; letter-spacing: -0.01em; }
+::selection { background: rgba(var(--brand), 0.35); }
+
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid rgba(var(--brand), 0.85); outline-offset: 2px;
+}
+button, select, summary, a, input, textarea, [data-surface] {
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+              color var(--dur) var(--ease), transform var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+button:not(:disabled):active { transform: scale(0.985); }
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea {
+  @apply rounded-md border border-ink-700 bg-ink-950 text-slate-100;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):hover, select:hover, textarea:hover { border-color: #33405A; }
+input::placeholder, textarea::placeholder { @apply text-slate-500; }
+input[type="checkbox"], input[type="radio"] { accent-color: #3F7FF0; }
+input[type="range"] { accent-color: #5B9BFF; }
+
+/* ---- surfaces: tone steps + 1px top-edge hairline, never border-only boxes */
+@layer components {
+  .surface   { @apply rounded-lg bg-ink-900 shadow-elev-1; }
+  .surface-2 { @apply rounded-md bg-ink-800 shadow-hair; }
+  .media-card { @apply rounded-xl bg-ink-900 shadow-elev-1; }
+  .lift:hover { transform: translateY(-1px); @apply shadow-elev-2; }
+  .glow { @apply shadow-glow; }
+  .anim-in { animation: rise 180ms var(--ease) both; }
+}
+
+/* ---- skeleton shimmer */
+.skeleton {
+  position: relative; overflow: hidden; background: var(--surface-3);
+}
+.skeleton::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.055), transparent);
+  animation: shimmer 1.4s linear infinite;
+}
+[dir="rtl"] .skeleton::after { animation-name: shimmer-rtl; }
+@keyframes shimmer { to { transform: translateX(100%); } }
+@keyframes shimmer-rtl { from { transform: translateX(100%); } to { transform: translateX(-100%); } }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes pulse-soft { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.pulse-soft { animation: pulse-soft 1.8s var(--ease) infinite; }
+
+/* ---- launch splash: a light-speed playhead sweeps across the waveform, then the emblem and title appear */
+.splash { transition: opacity 320ms var(--ease); }
+.splash[data-leaving="true"] { opacity: 0; pointer-events: none; }
+.splash-bar { transform-origin: 50% 50%; animation: bar 1.1s var(--ease) infinite alternate; }
+.splash-beam { animation: beam 1.25s var(--ease) infinite; }
+.splash-emblem { animation: emblem 700ms var(--ease) 350ms both; }
+.splash-title { animation: rise 500ms var(--ease) 550ms both; }
+@keyframes bar { from { transform: scaleY(0.35); opacity: 0.45; } to { transform: scaleY(1); opacity: 1; } }
+@keyframes beam { from { transform: translateX(-24px); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { transform: translateX(244px); opacity: 0; } }
+@keyframes emblem { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
+
+/* ---- processing loader */
+.studio-ring { transform-origin: 50% 50%; animation: spin 2.4s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+  .skeleton::after { display: none; }
+  button:not(:disabled):active, .lift:hover { transform: none; }
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #232A36; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #2F3847; background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }

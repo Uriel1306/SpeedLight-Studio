@@ -20,7 +20,7 @@ function kp(id: string, start: number, end: number, confidence = "green", tags: 
 }
 
 async function mountWithProject(over: Record<string, unknown> = {}) {
-  render(<App />);
+  render(<App splash={false} />);
   await flush();
   await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
   await emit({ type: "projects", root: "C:/ws", items: [summary(over)] });
@@ -213,8 +213,10 @@ describe("Review: 4-metric strip + short rationale (KISS-2/4)", () => {
     expect(screen.getByTestId("metric-counts").textContent).toBe("42 חיתוכים • 6 שורטס");
     expect(screen.getByTestId("metric-health").textContent).toBe("🟢 38 🟡 2 🔴 0");
     expect(screen.getByTestId("metric-run").textContent).toBe("2.4 דק׳ (תמלול מהקאש)");
-    expect(screen.getByTestId("rationale-Short_01").textContent).toBe("פתיחה חזקה (ציון 90)");
     fireEvent.click(screen.getByLabelText("לכלול K01"));
+    expect(screen.queryByTestId("rationale-Short_01")).toBeNull();                           // the full episode is selected first
+    fireEvent.click(screen.getByTestId("playlist-Short_01"));
+    expect(screen.getByTestId("rationale-Short_01").textContent).toBe("פתיחה חזקה (ציון 90)");
     fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
     await flush();
     expect(bridge.commands("submit_review")).toEqual([expect.objectContaining({ review: expect.objectContaining({ drop_keeps: ["K01"], drop_shorts: [] }) })]);
@@ -228,7 +230,7 @@ describe("Review: 4-metric strip + short rationale (KISS-2/4)", () => {
 describe("Live model discovery + real verification (UPGRADE-1)", () => {
   it("lists models from the engine, refreshes on demand, and reports the real test result", async () => {
     bridge.natives["api_key_status"] = () => ({ gemini: true, anthropic: false });
-    render(<App />);
+    render(<App splash={false} />);
     await flush();
     await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
     await act(async () => { nav.go("settings"); });
@@ -255,7 +257,7 @@ describe("Live model discovery + real verification (UPGRADE-1)", () => {
 
   it("a custom model id wins over the list and the key is never echoed back", async () => {
     bridge.natives["api_key_status"] = () => ({ gemini: true, anthropic: false });
-    render(<App />);
+    render(<App splash={false} />);
     await flush();
     await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
     await act(async () => { nav.go("settings"); });
@@ -396,7 +398,7 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
     expect(useApp.getState().modelTest["gemini"]).not.toBe("pending");
   });
 
-  it("pause-for-review stops after decide, opens Review, and 'אישור וייצוא' continues from review", async () => {
+  it("pause-for-review stops after decide, opens Review, and 'אשר וייצא סופית' continues from review", async () => {
     await mountWithProject();
     await act(async () => { await nav.open("C:/ws/פרק 81"); });
     await act(async () => { (await import("../stores/app")).actions.setChoices({ pauseForReview: true }); });
@@ -408,7 +410,7 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
     expect(bridge.commands("get_review").length).toBeGreaterThan(0);
     await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
       keeps: [kp("K01", 0, 5, "green", [])] });
-    fireEvent.click(screen.getByRole("button", { name: "אישור וייצוא" }));
+    fireEvent.click(screen.getByRole("button", { name: "אשר וייצא סופית" }));
     await flush();
     await emit({ type: "ack", re: bridge.commands("submit_review")[0]!["id"] });
     await flush();
@@ -467,7 +469,9 @@ describe("Review editing: word nudges, alternatives, Short titles", () => {
   it("Short titles are editable and submitted; unchanged state does not enable submit", async () => {
     await openReview([kp("K01", 0, 5)], [{ id: "Short_01", title_he: "הוק", virality: 90, start_sec: 0, end_sec: 5, fit: "in_range", rationale_line: "x" }]);
     expect(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" })).toBeDisabled();
+    fireEvent.click(screen.getByTestId("playlist-Short_01"));
     fireEvent.change(screen.getByLabelText("כותרת Short_01"), { target: { value: "כותרת חדשה" } });
+    expect(screen.getByTestId("playlist-Short_01").textContent).toContain("כותרת חדשה");      // the playlist follows the edit
     fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
     await flush();
     expect((bridge.commands("submit_review")[0]!["review"] as Record<string, unknown>)["short_titles"]).toEqual({ Short_01: "כותרת חדשה" });
@@ -504,15 +508,17 @@ describe("branding, live thoughts and click-to-play", () => {
     expect(screen.getByTestId("xray-drawer").textContent).toContain("gemini-3.8-flash");
   });
 
-  it("clicking a Short card or a keep row asks the engine for that range", async () => {
+  it("choosing a Short in the playlist or a keep row asks the engine for that range", async () => {
     await mountWithProject();
     await act(async () => { await nav.open("C:/ws/פרק 81"); nav.go("review"); });
     await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
       keeps: [kp("K01", 0, 60), kp("K02", 70, 90)],
       shorts: [{ id: "Short_01", title_he: "הוק", virality: 90, start_sec: 100, end_sec: 140, fit: "in_range", rationale_line: "x" }] });
-    fireEvent.click(screen.getByTestId("rationale-Short_01"));
+    fireEvent.click(screen.getByTestId("playlist-Short_01"));
     await flush();
     expect(bridge.commands("preview_request").at(-1)).toMatchObject({ src_in: 100, src_out: 140 });
+    expect(screen.getByTestId("playlist-Short_01").getAttribute("aria-current")).toBe("true");
+    fireEvent.click(screen.getByTestId("playlist-full"));
     fireEvent.click(screen.getByLabelText("נגן K02").closest("li")!);
     await flush();
     expect(bridge.commands("preview_request").at(-1)).toMatchObject({ src_in: 70, src_out: 90 });
@@ -538,7 +544,7 @@ describe("Editor customisation: one prompt + four technical controls (no YAML)",
   const parsed = { show: { name: "למי אכפת" }, editor_prompt: PROMPT, asr: { beam_size: 5, hotwords: ["גוגיאל"] },
     shorts: { min_duration_sec: 30, max_duration_sec: 60, min_count: 3, max_count: 8, overlap_dedup_threshold: 0.7 } };
   async function open() {
-    render(<App />);
+    render(<App splash={false} />);
     await flush();
     await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
     await act(async () => { nav.go("settings"); });
@@ -612,7 +618,7 @@ describe("Editor customisation: one prompt + four technical controls (no YAML)",
   });
 
   it("tells the editor when no prompt is saved yet (an older persona) instead of silently replacing her settings", async () => {
-    render(<App />);
+    render(<App splash={false} />);
     await flush();
     await act(async () => { nav.go("settings"); });
     await emit({ type: "persona", yaml_text: "x", is_default: false, errors: [], parsed: { show: { name: "תוכנית" }, audience: "קהל" } });
@@ -638,7 +644,7 @@ describe("Editor customisation: one prompt + four technical controls (no YAML)",
 describe("Shorts library (global)", () => {
   const item = { id: "short_001", display_name: "פתיח חזק", rating: 4, is_good: true, duration_sec: 42, platform: "tiktok", hook: "אתם לא תאמינו", reason: "שאלה בשנייה הראשונה" };
   async function open() {
-    render(<App />);
+    render(<App splash={false} />);
     await flush();
     await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
     await act(async () => { nav.go("settings"); });
@@ -752,20 +758,22 @@ describe("Shorts library (global)", () => {
 describe("Workstation chrome + honest engine status", () => {
   const pill = () => screen.getByTestId("engine-badge").textContent ?? "";
   async function boot(mode: "http" | "tauri" | "mock" | "injected" = "http") {
-    render(<App />);
+    render(<App splash={false} />);
     await flush();
     await act(async () => { useApp.setState((s) => ({ ...s, engine: { ...s.engine, mode } })); });
     await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
   }
 
-  it("shows the persistent top bar (brand, tabs, breadcrumb, engine pill) and the bottom status bar", async () => {
+  it("shows the persistent top bar (brand, two nav items, breadcrumb, engine pill) and the bottom status bar", async () => {
     await mountWithProject();
     await emit({ type: "workspace_info", path: "C:/Podcasts", workspace_id: "W", marker: true, cloud_sync: null });
     await act(async () => { await nav.open("C:/ws/פרק 81"); });
     const top = screen.getByTestId("top-bar");
     expect(top.className).toContain("h-11");                                               // 44px workstation bar
-    for (const t of ["פרויקטים", "הגדרת פרק", "עיבוד", "סקירה", "הגדרות"]) expect(within(top).getByRole("button", { name: t })).toBeInTheDocument();
-    expect(within(top).getByRole("button", { name: "הגדרת פרק" }).getAttribute("aria-current")).toBe("page");
+    const navBar = within(top).getByRole("navigation", { name: "ניווט ראשי" });
+    expect(within(navBar).getAllByRole("button").map((b) => b.textContent)).toEqual(["פרויקטים", "הגדרות"]);   // no pipeline tabs
+    for (const t of ["הגדרת פרק", "עיבוד", "סקירה"]) expect(within(top).queryByRole("button", { name: t })).toBeNull();
+    expect(within(navBar).getByRole("button", { name: "פרויקטים" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByTestId("breadcrumb").textContent).toContain("פרק 81");
     expect(screen.getByTestId("breadcrumb").textContent).toContain("הגדרת פרק");
     const bar = screen.getByTestId("app-footer");
@@ -940,7 +948,7 @@ describe("More Shorts for a finished episode (M17)", () => {
   describe("restart persistence", () => {
     it("reconnects the last workspace and reopens the last project and screen, and preloads the persona and the library", async () => {
       localStorage.setItem("ps.session", JSON.stringify({ workspace: "C:/ws", projectDir: "C:/ws/פרק 81", screen: "settings" }));
-      render(<App />);
+      render(<App splash={false} />);
       await flush();
       await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
       expect(bridge.commands("get_persona").length).toBeGreaterThan(0);
@@ -956,7 +964,7 @@ describe("More Shorts for a finished episode (M17)", () => {
 
     it("does not reconnect when the engine already has a workspace (the dev server replays it), and a different workspace forgets the old project", async () => {
       localStorage.setItem("ps.session", JSON.stringify({ workspace: "C:/ws", projectDir: "C:/ws/פרק 81", screen: "setup" }));
-      render(<App />);
+      render(<App splash={false} />);
       await flush();
       await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
       await emit({ type: "workspace_info", path: "C:/other", workspace_id: "w2", marker_present: true, created_marker: false });

@@ -37,7 +37,7 @@ export function savePrefs(store: StorageLike, c: SetupChoices): void {
   }
 }
 
-function loadPrefs(store: StorageLike): SetupChoices {
+export function loadPrefs(store: StorageLike): SetupChoices {
   try {
     const v = JSON.parse(store.getItem(PREFS) ?? "null") as Partial<SetupChoices> | null;
     if (!v || typeof v !== "object") return DEFAULT_CHOICES;

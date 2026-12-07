@@ -4,9 +4,21 @@ import * as engine from "../engine";
 import type { CommandInput, RunSettings } from "../types/protocol";
 import { blankJob, engineDown, initialData, reduce, type AppData } from "./reduce";
 import { loadSession, saveSession } from "./session";
-import { DEFAULT_CHOICES, loadChoices, saveChoices, savePrefs, toRunSettings, type SetupChoices, type StorageLike } from "./setup";
+import { DEFAULT_CHOICES, loadChoices, loadPrefs, saveChoices, savePrefs, toRunSettings, type SetupChoices, type StorageLike } from "./setup";
 
-export type Screen = "hub" | "setup" | "processing" | "review" | "settings";
+export type Screen = "hub" | "new" | "setup" | "processing" | "review" | "settings";
+
+/** "צור והתחל עיבוד": create the project -> copy the raw video into input/ -> select it -> start. Each step answers with an event. */
+export interface Launch {
+  re: string;
+  name: string;
+  source: string;
+  selected: string[] | null;
+  step: "creating" | "copying" | "starting" | "failed";
+  dir: string | null;
+  selRe: string | null;
+  error: string | null;
+}
 
 interface UiState {
   screen: Screen;
@@ -18,12 +30,13 @@ interface UiState {
   previewReq: { a: number; b: number } | null;
   jobDir: string | null;
   pausedForReview: boolean;     // the run stops after `decide` so a human can review before optimize/export
+  launch: Launch | null;
 }
 
 export type Store = AppData & UiState;
 
 const uiDefaults = (): UiState => ({ screen: "hub", currentDir: null, choices: DEFAULT_CHOICES, inheritedFrom: null, setupLoadedFor: null, submitting: false,
-  previewReq: null, jobDir: null, pausedForReview: false });
+  previewReq: null, jobDir: null, pausedForReview: false, launch: null });
 
 export const useApp = create<Store>(() => ({ ...initialData(), ...uiDefaults() }));
 
@@ -41,9 +54,21 @@ export function storage(): StorageLike {
 
 export const nav = {
   go(screen: Screen): void {
+    if (screen === "new") {                                                              // a fresh project starts from the global last-used choices
+      const l = get().launch;
+      if (l && l.step !== "failed") { set({ screen, viewer: null }); return; }          // a launch in flight: just look at it again
+      set({ screen, viewer: null, currentDir: null, review: null, preview: null, choices: loadPrefs(storage()), inheritedFrom: null,
+            launch: null });
+      return;
+    }
     set({ screen, viewer: null, ...(screen === "hub" ? { lastCleaned: null } : {}) });
     if (screen === "hub") saveSession(storage(), { screen, projectDir: null });          // the editor left the project: restart on the project list
     else if (screen !== "processing") saveSession(storage(), { screen });
+  },
+  /** Back to a run that kept going in the background. */
+  watchJob(): void {
+    const dir = get().jobDir;
+    if (dir) set({ screen: "processing", currentDir: dir, viewer: null });
   },
   async open(dir: string): Promise<void> {
     const p = get().projects.find((x) => x.dir === dir);
@@ -104,6 +129,23 @@ export const actions = {
       return null;
     }
   },
+  /** The New Project screen's one button: everything after the click is driven by the engine's answers (see the event handler). */
+  async launchProject(p: { name: string; source: string; selected: string[] | null }): Promise<void> {
+    const cur = get().launch;
+    if ((cur && cur.step !== "failed") || !p.name.trim() || !p.source.trim()) return;
+    if (cur?.step === "failed" && cur.dir && get().currentDir === cur.dir) {     // the project already exists (the copy failed / was cancelled): retry the copy only
+      set({ launch: { ...cur, source: p.source.trim(), selected: p.selected, step: "copying", error: null } });
+      await actions.importVideo(p.source.trim());
+      return;
+    }
+    const re = engine.nextId("np");
+    set({ launch: { re, name: p.name.trim(), source: p.source.trim(), selected: p.selected, step: "creating", dir: null, selRe: null, error: null } });
+    try {
+      await engine.send({ type: "create_project", id: re, display_name: p.name.trim() } as never);
+    } catch (e) {
+      set({ launch: { ...get().launch!, step: "failed", error: lastErrorOf(e).he_message } });
+    }
+  },
   async createProject(name: string): Promise<void> {
     await engine.send({ type: "create_project", display_name: name } as never);
     await engine.send({ type: "list_projects" } as never);
@@ -162,13 +204,16 @@ export const actions = {
   async importVideo(source: string): Promise<void> {
     const dir = get().currentDir;
     const src = source.trim();
-    if (!dir || !src || get().inputCopy) return;
+    const failLaunch = (msg: string) => { const l = get().launch; if (l && l.step === "copying") set({ launch: { ...l, step: "failed", error: msg } }); };
+    if (!dir || !src) return;
+    if (get().inputCopy) { failLaunch("עוד קובץ מועתק כרגע. המתינו לסיום ונסו שוב."); return; }
     const id = engine.nextId("cp");
     set({ inputCopy: { re: id, name: "", copied: 0, total: 0 } });
     try {
       await engine.send({ type: "import_input_video", id, project_dir: dir, source: src } as never);
     } catch (e) {
       set({ inputCopy: null });
+      failLaunch(lastErrorOf(e).he_message);
       if (!(e instanceof engine.TransportError)) set({ lastError: lastErrorOf(e) });
     }
   },
@@ -285,7 +330,7 @@ export const actions = {
   preview(a: number, b: number): void {
     const dir = get().currentDir;
     if (!dir) return;
-    set({ previewReq: { a, b } });
+    set({ previewReq: { a, b }, preview: null });                                     // never keep showing the previous clip while the new one is cut
     void engine.send({ type: "preview_request", project_dir: dir, src_in: a, src_out: b } as never);
   },
   dismissError: () => set({ lastError: null }),
@@ -377,6 +422,7 @@ export async function bootstrap(): Promise<() => void> {
       if (e.type === "ack") w.ok();
       else w.fail(Object.assign(new Error(e.code), { code: e.code, he: e.he_message }));
     }
+    const copyRe = get().inputCopy?.re ?? null;                   // read before the reducer clears it
     useApp.setState((s) => {
       // Replies for a project/request the user already left must not repaint the screen.
       if (e.type === "review_data" && e.project_dir !== s.currentDir) return s;
@@ -392,8 +438,30 @@ export async function bootstrap(): Promise<() => void> {
       void engine.invokeNative("set_workspace", { path: e.path }).catch(() => undefined);         // only a path the engine accepted
       void engine.send({ type: "list_projects" } as never);
     }
+    const launch = get().launch;
+    if (e.type === "project_created" && launch && launch.step === "creating" && e.re === launch.re) {
+      const { choices } = get();
+      set({ currentDir: e.dir, launch: { ...launch, step: "copying", dir: e.dir }, inheritedFrom: null, setupLoadedFor: e.dir });
+      saveChoices(storage(), e.dir, launch.name, choices);
+      void engine.send({ type: "list_projects" } as never).catch(() => undefined);
+      if (launch.selected !== null) void engine.send({ type: "update_project_meta", project_dir: e.dir, selected_short_example_ids: launch.selected } as never).catch(() => undefined);
+      void actions.importVideo(launch.source);
+    }
     if (e.type === "input_copied" && e.project_dir === get().currentDir) {
-      void engine.send({ type: "select_inputs", project_dir: e.project_dir, video: [e.path] } as never);      // the video the editor just chose is the one that runs
+      const l = get().launch;
+      const selRe = l && l.step === "copying" && l.dir === e.project_dir ? engine.nextId("sel") : undefined;
+      if (selRe && l) set({ launch: { ...l, step: "starting", selRe } });
+      void engine.send({ type: "select_inputs", ...(selRe ? { id: selRe } : {}), project_dir: e.project_dir, video: [e.path] } as never);      // the video the editor just chose is the one that runs
+    }
+    if (e.type === "inputs_selected" && launch && launch.step === "starting" && e.re === launch.selRe) {
+      const here = get().screen;
+      set({ launch: null });
+      void actions.start();
+      if (here !== "new") set({ screen: here });                                      // she moved on while it copied: the job runs, the card shows it
+    }
+    if (e.type === "error" && launch && launch.step !== "failed" && e.re
+        && (e.re === launch.re || e.re === launch.selRe || (launch.step === "copying" && e.re === copyRe))) {
+      set({ launch: { ...launch, step: "failed", error: e.he_message } });
     }
     if (e.type === "short_examples") {
       void engine.invokeNative("allow_shorts_library", { path: e.library_dir }).catch(() => undefined);     // lets the Tauri player open the saved videos
@@ -408,6 +476,9 @@ export async function bootstrap(): Promise<() => void> {
       if (get().pausedForReview && dir && get().screen === "processing") {                                     // the run stopped after `decide` on purpose
         useApp.setState((s) => ({ screen: "review", job: { ...s.job, status: "awaiting_review" }, currentDir: dir, ...(s.currentDir !== dir ? { review: null } : {}) }));
         void engine.send({ type: "get_review", project_dir: dir } as never);
+      } else if (dir && get().screen === "processing") {                                                        // the editor is watching: straight to the results
+        useApp.setState((s) => ({ screen: "review", currentDir: dir, preview: null, previewReq: null, ...(s.currentDir !== dir ? { review: null } : {}) }));
+        saveSession(storage(), { projectDir: dir, screen: "review" });
       }
     }
     if (e.type === "projects" && pendingRestore && e.root === loadSession(storage()).workspace) {     // only the list of the workspace we are restoring

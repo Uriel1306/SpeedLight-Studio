@@ -148,6 +148,7 @@ export type Stage =
   | "failed"
   | "adoptable";
 export type StagePercent = number | null;
+export type ThumbnailPath = string | null;
 export type TotalBytes = number;
 export type Items = ProjectSummary[];
 export type Job7 = string | null;
@@ -241,6 +242,7 @@ export type Fit = string;
 export type Id15 = string;
 export type RationaleLine = string;
 export type StartSec1 = number;
+export type ThumbnailPath1 = string | null;
 export type TitleHe1 = string;
 export type Virality = number;
 export type Shorts = ReviewShort[];
@@ -643,6 +645,7 @@ export interface ProjectSummary {
   selected_short_example_ids: SelectedShortExampleIds;
   stage: Stage;
   stage_percent: StagePercent;
+  thumbnail_path: ThumbnailPath;
   total_bytes: TotalBytes;
 }
 export interface InputFileInfo {
@@ -785,6 +788,7 @@ export interface ReviewShort {
   id: Id15;
   rationale_line: RationaleLine;
   start_sec: StartSec1;
+  thumbnail_path: ThumbnailPath1;
   title_he: TitleHe1;
   virality: Virality;
 }

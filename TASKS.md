@@ -101,3 +101,12 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 ## M17 - more Shorts + persistence
 - [x] 58. `generate_more_shorts` / `render_more_shorts`: extra Shorts from the cached transcript + decisions, >= 50 % overlap exclusion, Short_NN continues, Sponsor Shield, rationale appended, no master re-render; panel "הפק שורטס נוספים".
 - [x] 59. Restart persistence: session (workspace/project/screen) + prefs (model/free-auto/Shorts), persona + library preload, dev-server workspace replay, dev API-key file (DPAPI) outside the repo.
+
+## M18 - Premium studio UI (design system, launch splash, skeletons, 2-tab shell, media cards, New Project, YouTube-style Review, thumbnails)
+- [x] 60. Design research + `docs/DESIGN_SYSTEM.md` (diagnosis, references, tokens, elevation, motion, typography, layout rules).
+- [x] 61. Tokens + `index.css` rebuilt (obsidian canvas, layered surfaces, top-edge hairlines, 6/8/10 radii, 150 ms motion, press scale, CTA glow); animated SVG launch splash (min 600 ms, fade, reduced-motion); `<Skeleton />` on every loading state.
+- [x] 62. 44 px top bar: brand + `פרויקטים` / `הגדרות` only + breadcrumb + honest engine pill. Home: `+ פתיחת פרויקט חדש`, media cards (thumbnail, status, quick actions), background-run card (`מעבד ברקע...`, live thought, `חזור למסך העיבוד`).
+- [x] 63. New Project screen (name + raw video + prompt preview + Shorts steppers + library picks -> `צור והתחל עיבוד`); Processing redesign (studio loader, live thought, stage bar, collapsed drawer, `חזור לפרויקטים (המשך ברקע)`, `ביטול`), auto-open Review on completion.
+- [x] 64. Review = 2-column workspace: player stage (CC toggle from each video's .srt), details + edits under it, playlist sidebar (full episode pinned, Shorts with thumbnails, duration pills, score badges).
+- [x] 65. Backend thumbnails (ffmpeg `-ss` before `-i`, `-vframes 1 -q:v 4`): `.studio/thumb.jpg` at ingest, `.studio/thumbs/short_<id>.jpg` at decide / more-Shorts render; `thumbnail_path` in ProjectSummary + ReviewShort; `.jpg` on `/media`. Importer per-row stars + reason restored and persisted.
+- [x] 66. gen_schemas, backend + frontend tests, Critic (Sonnet 5.5), one sequential verification, HANDOFF, commit.

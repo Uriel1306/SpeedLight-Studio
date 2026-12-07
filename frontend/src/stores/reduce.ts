@@ -57,6 +57,7 @@ export interface AppData {
   preview: { path: string; src_in: number; src_out: number } | null;
   editor: { personaOk: boolean | null; personaErrors: { path?: string; message?: string }[]; saved: string | null };
   rawEvents: number;
+  projectsLoaded: boolean;    // the first `projects` list arrived (the launch splash waits for it)
 }
 
 const blankStage = (): StageView => ({ status: "pending", percent: 0, chunk: null, chunks: null, etaSec: null });
@@ -73,7 +74,7 @@ export function initialData(): AppData {
     engine: { health: "starting", reason: null, logPath: null, version: null, mode: null }, hardware: null,
     workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
     modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, inputCopy: null, moreShorts: null, assets: null,
-    lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0,
+    lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0, projectsLoaded: false,
   };
 }
 
@@ -105,7 +106,7 @@ export function reduce(s: AppData, e: Event): AppData {
     case "workspace_info":
       return { ...d, workspace: { path: e.path, id: e.workspace_id, marker: e.marker_present, cloudSync: e.cloud_sync ?? null } };
     case "projects":
-      return { ...d, projects: e.items };
+      return { ...d, projects: e.items, projectsLoaded: true };
     case "project_meta": {
       const m = e.meta as { project_id?: string; display_name?: string; allow_cloud?: boolean; selected_short_example_ids?: string[] | null };
       return { ...d, projects: d.projects.map((x) => (x.project_id && x.project_id === m.project_id

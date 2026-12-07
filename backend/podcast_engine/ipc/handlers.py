@@ -629,8 +629,12 @@ class Engine:
         tr = Transcript.model_validate_json(projects.resolve_path(pdir, rel).read_text(encoding="utf-8"))
         original = self._decisions(pdir)
         ov = review_data.read_overrides(projects.studio(pdir), state.stages["decide"].cache_key)
-        self.emit("review_data", re=c.id, project_dir=str(pdir),
-                  **review_data.build(review_data.apply(original, ov, drops=False), tr, original, ov),
+        from ..export import thumbs
+
+        data = review_data.build(review_data.apply(original, ov, drops=False), tr, original, ov)
+        for s in data["shorts"]:
+            s["thumbnail_path"] = thumbs.short_thumb_rel(pdir, s["id"])
+        self.emit("review_data", re=c.id, project_dir=str(pdir), **data,
                   warnings=sorted({w for st in state.stages.values() for w in st.warnings if isinstance(w, str)}))
 
     def on_submit_review(self, c: m.SubmitReview) -> None:

@@ -307,6 +307,8 @@ def derive_stage(state: ProjectState | None, has_video: bool) -> tuple[str, floa
 
 
 def summarize(project_dir: Path) -> ProjectSummary:
+    from ..export import thumbs
+
     project_dir = Path(project_dir)
     inputs = list_inputs(project_dir)
     outputs = list_outputs(project_dir)
@@ -333,7 +335,7 @@ def summarize(project_dir: Path) -> ProjectSummary:
                           missing_assets=missing, created_at=meta.created_at, allow_cloud=meta.allow_cloud, selected_short_example_ids=meta.selected_short_example_ids, stage=stage,  # type: ignore[arg-type]
                           stage_percent=pct, last_error_code=state.last_error.code if state and state.last_error else None,
                           inputs=inputs, outputs=outputs, locked_by=locked,
-                          total_bytes=total, cache_bytes=cache_b)
+                          total_bytes=total, cache_bytes=cache_b, thumbnail_path=thumbs.project_thumb_rel(project_dir))
 
 
 # ----------------------------------------------------------------------------- storage / cache cleanup

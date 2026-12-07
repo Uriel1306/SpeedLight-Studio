@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { Bidi, Button, Panel, NumberRange } from "../common/ui";
+import { Bidi, Button, Loading, NumberRange, Panel, Skeleton } from "../common/ui";
 import { actions, useApp } from "../../stores/app";
 
 type P = Record<string, any>;   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -62,9 +62,11 @@ export function EditorProfileForm() {
           <h3 className="text-[13px] font-semibold text-slate-100">פרומפט העורכת</h3>
           <span className="text-[11px] text-slate-500"><Bidi mono>{prompt.length} / {PROMPT_MAX}</Bidi></span>
         </div>
-        <textarea aria-label="פרומפט העורכת" dir="auto" spellCheck={false} rows={16} maxLength={PROMPT_MAX} value={prompt} disabled={!parsed}
-                  onChange={(e) => { setPrompt(e.target.value); setPromptSent(false); }}
-                  className="min-h-40 w-full resize-y rounded-[4px] border border-ink-700 bg-ink-950 p-2 font-mono text-[12px] leading-5 text-slate-200" />
+        {parsed ? (
+          <textarea aria-label="פרומפט העורכת" dir="auto" spellCheck={false} rows={16} maxLength={PROMPT_MAX} value={prompt}
+                    onChange={(e) => { setPrompt(e.target.value); setPromptSent(false); }}
+                    className="min-h-40 w-full resize-y p-2.5 font-mono text-[12px] leading-5 text-slate-200" />
+        ) : <Loading label="טוען את פרומפט העורכת"><Skeleton className="h-[21rem] w-full" testId="prompt-skeleton" /></Loading>}
         {parsed && !saved && <p role="note" className="text-[11px] text-yellow-300">עדיין אין פרומפט שמור, ולכן העורכת משתמשת בהגדרות הישנות. כתבו פרומפט משלכם או לחצו על ״שחזר ברירת מחדל״.</p>}
         {prompt.length >= PROMPT_MAX && <p role="alert" className="text-[11px] text-red-300">הגעתם למגבלת האורך ({PROMPT_MAX} תווים). טקסט נוסף לא יישמר.</p>}
         <p className="text-[11px] text-slate-500">
@@ -100,13 +102,13 @@ export function EditorProfileForm() {
               <div className="flex gap-1">
                 {BEAM.map(([v, label]) => (
                   <button key={v} type="button" role="radio" aria-checked={t.beam === v} onClick={() => setTech("beam")(v)}
-                          className={`rounded-[3px] border px-2.5 py-0.5 ${t.beam === v ? "border-brand-500 bg-brand-600 text-white" : "border-ink-700 bg-ink-800 text-slate-300 hover:bg-ink-750"}`}>{label}</button>
+                          className={`rounded-md border px-2.5 py-0.5 ${t.beam === v ? "border-brand-500 bg-brand-600 text-white" : "border-ink-700 bg-ink-800 text-slate-300 hover:bg-ink-750"}`}>{label}</button>
                 ))}
               </div>
             </div>
             <label className="block"><span className="mb-0.5 block text-slate-400">מילות מפתח לתמלול</span>
               <input aria-label="מילות מפתח לתמלול" value={t.hot} onChange={(e) => setTech("hot")(e.target.value)} placeholder="שמות ומונחים, מופרדים בפסיק"
-                     className="w-full rounded-[3px] border border-ink-700 bg-ink-950 px-2 py-1" />
+                     className="w-full rounded-md border border-ink-700 bg-ink-950 px-2 py-1" />
             </label>
           </div>
         </div>

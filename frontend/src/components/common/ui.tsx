@@ -7,40 +7,42 @@ export function Bidi({ children, mono = false }: { children: ReactNode; mono?: b
 
 type Tone = "neutral" | "ok" | "warn" | "bad" | "info";
 const TONES: Record<Tone, string> = {
-  neutral: "bg-ink-750 text-slate-300 border-ink-700", ok: "bg-green-950 text-green-300 border-green-900", warn: "bg-yellow-950 text-yellow-300 border-yellow-900",
-  bad: "bg-red-950 text-red-300 border-red-900", info: "bg-blue-950 text-blue-300 border-blue-900",
+  neutral: "bg-white/[0.06] text-slate-300 ring-white/[0.08]", ok: "bg-green-500/10 text-green-300 ring-green-400/20", warn: "bg-yellow-500/10 text-yellow-300 ring-yellow-400/20",
+  bad: "bg-red-500/10 text-red-300 ring-red-400/25", info: "bg-brand-500/12 text-blue-200 ring-brand-400/25",
 };
 
 export function Badge({ tone = "neutral", children, title, testId }: { tone?: Tone; children: ReactNode; title?: string; testId?: string }) {
   return (
-    <span data-testid={testId} title={title} className={`inline-flex items-center gap-1 rounded-[3px] border px-2 py-px text-[11px] font-medium ${TONES[tone]}`}>
+    <span data-testid={testId} title={title} className={`inline-flex items-center gap-1 rounded-full px-2 py-px text-[11px] font-medium ring-1 ring-inset ${TONES[tone]}`}>
       {children}
     </span>
   );
 }
 
-export function Button({ variant = "primary", className = "", ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger" }) {
+/** `glow` = the screen's ONE primary action (docs/DESIGN_SYSTEM.md: glow is never decoration). */
+export function Button({ variant = "primary", glow = false, className = "", ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger" | "quiet"; glow?: boolean }) {
   const v = {
-    primary: "border border-brand-500 bg-brand-600 hover:bg-brand-500 text-white",
-    ghost: "border border-ink-700 bg-ink-800 hover:bg-ink-750 text-slate-200",
-    danger: "border border-red-700 bg-red-800 hover:bg-red-700 text-white",
+    primary: `bg-brand-600 text-white hover:bg-brand-500 ${glow ? "shadow-glow" : "shadow-hair"}`,
+    ghost: "bg-ink-800 text-slate-200 shadow-hair ring-1 ring-inset ring-white/[0.06] hover:bg-ink-750",
+    quiet: "bg-transparent text-slate-300 hover:bg-white/[0.05] hover:text-slate-100",
+    danger: "bg-red-600/90 text-white shadow-hair hover:bg-red-600",
   }[variant];
-  return <button {...p} className={`rounded-[4px] px-3 py-1 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-40 ${v} ${className}`} />;
+  return <button {...p} className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium disabled:pointer-events-none disabled:opacity-40 ${v} ${className}`} />;
 }
 
 export function Card({ children, className = "", ...rest }: { children: ReactNode; className?: string } & HTMLAttributes<HTMLElement>) {
-  return <section {...rest} className={`rounded-[4px] border border-ink-700 bg-ink-900 p-3 ${className}`}>{children}</section>;
+  return <section {...rest} className={`surface p-4 ${className}`}>{children}</section>;
 }
 
 /** Panel with a compact header bar: the building block of the settings screens. */
 export function Panel({ title, aside, children, className = "", ...rest }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string } & Omit<HTMLAttributes<HTMLElement>, "title">) {
   return (
-    <section {...rest} className={`rounded-[4px] border border-ink-700 bg-ink-900 ${className}`}>
-      <header className="flex items-center justify-between border-b border-ink-700 px-3 py-1.5">
-        <h2 className="text-[12px] font-semibold text-slate-300">{title}</h2>
+    <section {...rest} className={`surface ${className}`}>
+      <header className="flex items-center justify-between border-b border-white/[0.05] px-4 py-2.5">
+        <h2 className="text-[13px] font-semibold text-slate-100">{title}</h2>
         {aside}
       </header>
-      <div className="space-y-3 p-3">{children}</div>
+      <div className="space-y-3 p-4">{children}</div>
     </section>
   );
 }
@@ -49,8 +51,8 @@ export function Progress({ percent, tone = "info" }: { percent: number; tone?: T
   const p = Math.max(0, Math.min(100, percent));
   const bar = tone === "ok" ? "bg-ok" : tone === "bad" ? "bg-bad" : "bg-brand-500";
   return (
-    <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p)} className="h-1.5 w-full overflow-hidden rounded-[2px] bg-ink-700">
-      <div className={`h-full ${bar} transition-all`} style={{ width: `${p}%` }} />
+    <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p)} className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+      <div className={`h-full rounded-full ${bar} transition-[width] duration-300 ease-studio`} style={{ width: `${p}%` }} />
     </div>
   );
 }
@@ -66,7 +68,7 @@ export function NumberBox({ label, value, min, max, step = 1, onCommit }: { labe
   return (
     <input aria-label={label} type="number" inputMode="numeric" dir="ltr" min={min} max={max} step={step}
            value={draft ?? String(value)} onChange={(e) => commit(e.target.value)} onBlur={() => setDraft(null)} aria-invalid={draft !== null && draft !== String(value)}
-           className="w-20 rounded-[3px] border border-ink-700 bg-ink-950 px-2 py-1 text-center tabular-nums text-slate-100 aria-[invalid=true]:border-red-500" />
+           className="w-20 px-2 py-1 text-center tabular-nums text-slate-100 aria-[invalid=true]:border-red-500" />
   );
 }
 
@@ -112,14 +114,31 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     return () => { document.removeEventListener("keydown", onKey); prev?.focus?.(); };
   }, [onClose]);
   return (
-    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
-      <div className="flex max-h-full w-full max-w-4xl flex-col rounded-[4px] border border-ink-700 bg-ink-900">
-        <header className="flex items-center justify-between border-b border-ink-700 px-3 py-1.5">
-          <h2 className="text-[13px] font-semibold">{title}</h2>
-          <Button variant="ghost" onClick={onClose} aria-label="סגירה">✕</Button>
+    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6 backdrop-blur-[2px]">
+      <div className="anim-in flex max-h-full w-full max-w-4xl flex-col rounded-lg bg-ink-900 shadow-elev-3">
+        <header className="flex items-center justify-between border-b border-white/[0.05] px-4 py-2.5">
+          <h2 className="text-[14px] font-semibold">{title}</h2>
+          <Button variant="quiet" onClick={onClose} aria-label="סגירה">✕</Button>
         </header>
-        <div className="overflow-auto p-3">{children}</div>
+        <div className="overflow-auto p-4">{children}</div>
       </div>
     </div>
   );
+}
+
+/** Shimmer placeholder shaped like the content that will replace it (same box = no layout shift). Hidden from screen readers. */
+export function Skeleton({ className = "", lines = 0, testId }: { className?: string; lines?: number; testId?: string }) {
+  if (lines > 0) {
+    return (
+      <div aria-hidden="true" data-testid={testId} className="space-y-2">
+        {Array.from({ length: lines }, (_, i) => <div key={i} className={`skeleton h-3 rounded-sm ${i === lines - 1 ? "w-2/3" : "w-full"}`} />)}
+      </div>
+    );
+  }
+  return <div aria-hidden="true" data-testid={testId} className={`skeleton rounded-md ${className}`} />;
+}
+
+/** A region that is still loading: skeleton blocks for the eye, one polite status for screen readers. */
+export function Loading({ label, children }: { label: string; children: ReactNode }) {
+  return <div role="status" aria-busy="true" aria-label={label}>{children}</div>;
 }

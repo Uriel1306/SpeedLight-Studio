@@ -1,0 +1,299 @@
+// M18: launch splash, skeletons, two-item top bar, media cards, New Project flow, background runs, YouTube-style Review.
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { App } from "../App";
+import { bootSettled, SPLASH_FADE_MS, SPLASH_MAX_MS, SPLASH_MIN_MS } from "../components/common/Splash";
+import { nav, useApp } from "../stores/app";
+import { setupBridge, summary, type MockBridge } from "../test/mockBridge";
+
+let bridge: MockBridge;
+const flush = () => act(async () => { await Promise.resolve(); });
+const emit = async (e: Record<string, unknown>) => { await act(async () => { bridge.emit(e); }); };
+const DIR = "C:/ws/פרק 81";
+const hello = { type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} };
+const ws = { type: "workspace_info", path: "C:/ws", workspace_id: "W", marker: true, cloud_sync: null };
+const master = { kind: "master", name: "Full_Podcast_Clean.mp4", path: "output/Full_Podcast_Clean.mp4", size: 1, mtime: 1 };
+const srtFull = { kind: "srt_full", name: "Full_Podcast_Clean.srt", path: "output/Full_Podcast_Clean.srt", size: 1, mtime: 1 };
+const url = (p: string) => `asset://localhost/${encodeURIComponent(p)}`;
+
+beforeEach(async () => {
+  bridge = await setupBridge();
+  bridge.natives["api_key_status"] = () => ({ gemini: true, anthropic: false });
+});
+afterEach(() => vi.useRealTimers());
+
+async function boot(items: unknown[] = [summary()]) {
+  render(<App splash={false} />);
+  await flush();
+  await emit(hello);
+  await emit(ws);
+  await emit({ type: "projects", root: "C:/ws", items });
+  await flush();
+}
+
+describe("launch splash", () => {
+  it("settles only when the engine answered and the saved workspace's projects arrived (or the engine is down)", () => {
+    const s = (health: string, projectsLoaded: boolean) => ({ engine: { health }, projectsLoaded });
+    expect(bootSettled(s("starting", true), null)).toBe(false);
+    expect(bootSettled(s("ready", false), null)).toBe(true);                         // nothing to restore
+    expect(bootSettled(s("ready", false), "C:/ws")).toBe(false);                     // still waiting for the project list
+    expect(bootSettled(s("ready", true), "C:/ws")).toBe(true);
+    expect(bootSettled(s("down", false), "C:/ws")).toBe(true);                       // a dead engine is the pill's job, not the splash's
+  });
+
+  it("stays at least 600 ms, fades out smoothly, then leaves the DOM; never longer than the cap", async () => {
+    vi.useFakeTimers();
+    render(<App />);
+    await act(async () => { bridge.emit(hello); });
+    const sp = screen.getByTestId("splash");
+    expect(sp.getAttribute("role")).toBe("status");
+    expect(sp.querySelector("svg")).not.toBeNull();                                  // bespoke SVG, no library
+    await act(async () => { vi.advanceTimersByTime(SPLASH_MIN_MS - 50); });
+    expect(screen.getByTestId("splash").getAttribute("data-leaving")).toBe("false"); // settled early, still on screen
+    await act(async () => { vi.advanceTimersByTime(60); });
+    expect(screen.getByTestId("splash").getAttribute("data-leaving")).toBe("true");
+    await act(async () => { vi.advanceTimersByTime(SPLASH_FADE_MS + 10); });
+    expect(screen.queryByTestId("splash")).toBeNull();
+  });
+
+  it("waits for a slow engine but gives up at the cap", async () => {
+    vi.useFakeTimers();
+    render(<App />);
+    await act(async () => { vi.advanceTimersByTime(SPLASH_MIN_MS * 2); });
+    expect(screen.getByTestId("splash").getAttribute("data-leaving")).toBe("false");
+    await act(async () => { vi.advanceTimersByTime(SPLASH_MAX_MS); });
+    await act(async () => { vi.advanceTimersByTime(SPLASH_FADE_MS + 10); });
+    expect(screen.queryByTestId("splash")).toBeNull();
+  });
+});
+
+describe("Home: media cards, skeletons, the one primary action", () => {
+  it("shows shimmer cards (no 'loading' text) until the project list arrives", async () => {
+    render(<App splash={false} />);
+    await flush();
+    await emit(hello);
+    await emit(ws);
+    expect(screen.getByTestId("projects-skeleton")).toBeInTheDocument();
+    expect(screen.queryByText(/טוען\.\.\./)).toBeNull();
+    await emit({ type: "projects", root: "C:/ws", items: [summary()] });
+    expect(screen.queryByTestId("projects-skeleton")).toBeNull();
+    expect(screen.getAllByTestId("project-card")).toHaveLength(1);
+  });
+
+  it("a card shows its real still, title, status and quick actions; an older project gets the dark placeholder", async () => {
+    await boot([summary({ stage: "done", outputs: [master], thumbnail_path: ".studio/thumb.jpg" }),
+                summary({ dir: "C:/ws/ישן", display_name: "ישן", project_id: "Q", thumbnail_path: null })]);
+    const [card, old] = screen.getAllByTestId("project-card");
+    await flush();
+    expect(within(card!).getByRole("img", { name: "פרק 81" }).getAttribute("src")).toBe(url(`${DIR}/.studio/thumb.jpg`));
+    expect(within(card!).getByText("הושלם")).toBeInTheDocument();
+    for (const a of ["פתח תוצאות", "הפק שורטס נוספים"]) expect(within(card!).getByRole("button", { name: a })).toBeInTheDocument();
+    expect(within(card!).getByRole("button", { name: /נקה קובצי ביניים/ })).toBeEnabled();
+    expect(within(old!).getByTestId("thumb").getAttribute("data-state")).toBe("none");
+    expect(within(old!).queryByRole("img")).toBeNull();
+  });
+
+  it("'+ פתיחת פרויקט חדש' opens the New Project screen; the top bar keeps only two places", async () => {
+    await boot();
+    const nav_ = screen.getByRole("navigation", { name: "ניווט ראשי" });
+    expect(within(nav_).getAllByRole("button").map((b) => b.textContent)).toEqual(["פרויקטים", "הגדרות"]);
+    fireEvent.click(screen.getByRole("button", { name: "+ פתיחת פרויקט חדש" }));
+    expect(useApp.getState().screen).toBe("new");
+    expect(screen.getByTestId("breadcrumb").textContent).toContain("פרויקט חדש");
+  });
+});
+
+describe("New Project: one screen from a raw video to a running job", () => {
+  async function openNew() {
+    await boot([]);
+    await emit({ type: "persona", scope: "app", path: "p.yaml", text: "", parsed: { editor_prompt: "את עורכת פודקאסטים בעברית.\nשמרי על הסיפור." }, errors: [], is_default: false });
+    await emit({ type: "short_examples", library_dir: "C:/lib", items: [{ id: "short_001", display_name: "א", rating: 5 }, { id: "short_002", display_name: "ב", rating: 2 }] });
+    fireEvent.click(screen.getByRole("button", { name: "+ פתיחת פרויקט חדש" }));
+  }
+
+  it("previews the calibrated prompt, picks every library example by default, and names the project after the video", async () => {
+    await openNew();
+    expect(screen.getByTestId("prompt-preview").textContent).toContain("את עורכת פודקאסטים בעברית.");
+    expect(([screen.getByLabelText("דוגמה short_001"), screen.getByLabelText("דוגמה short_002")] as HTMLInputElement[]).map((b) => b.checked)).toEqual([true, true]);
+    expect(screen.getByLabelText("כמות שורטס לפרק: מינימום")).toHaveAttribute("type", "number");
+    expect(screen.getByRole("button", { name: "צור והתחל עיבוד" })).toBeDisabled();
+    bridge.natives["pick_videos"] = () => ["D:/raw/פרק_82.mp4"];
+    fireEvent.click(screen.getByRole("button", { name: "בחירת קובץ וידאו מהמחשב" }));
+    await flush();
+    expect((screen.getByLabelText("שם הפרויקט") as HTMLInputElement).value).toBe("פרק 82");
+    expect(screen.getByTestId("chosen-video").textContent).toContain("פרק_82.mp4");
+    expect(screen.getByRole("button", { name: "צור והתחל עיבוד" })).toBeEnabled();
+  });
+
+  it("'צור והתחל עיבוד' creates the project, copies the video, saves the example choice, selects it and starts", async () => {
+    await openNew();
+    fireEvent.change(screen.getByLabelText("נתיב לקובץ וידאו"), { target: { value: "\"D:/raw/גולמי.mp4\"" } });
+    fireEvent.click(screen.getByRole("button", { name: "הוספה" }));
+    fireEvent.click(screen.getByLabelText("דוגמה short_002"));                           // keep only the 5-star example
+    fireEvent.click(screen.getByRole("button", { name: "צור והתחל עיבוד" }));
+    await flush();
+    const create = bridge.commands("create_project")[0]!;
+    expect(create).toMatchObject({ display_name: "גולמי" });
+    expect(screen.getByTestId("launch-progress").textContent).toContain("יוצר את תיקיית הפרויקט");
+    await emit({ type: "project_created", re: create["id"], dir: "C:/ws/גולמי", project_id: "N", meta: {} });
+    await flush();
+    expect(bridge.commands("update_project_meta").at(-1)).toMatchObject({ project_dir: "C:/ws/גולמי", selected_short_example_ids: ["short_001"] });
+    const imp = bridge.commands("import_input_video")[0]!;
+    expect(imp).toMatchObject({ project_dir: "C:/ws/גולמי", source: "D:/raw/גולמי.mp4" });
+    await emit({ type: "input_copy_progress", re: imp["id"], project_dir: "C:/ws/גולמי", name: "גולמי.mp4", copied_bytes: 1, total_bytes: 4 });
+    expect(screen.getByTestId("launch-progress").textContent).toContain("מעתיק");
+    await emit({ type: "input_copied", project_dir: "C:/ws/גולמי", path: "input/גולמי.mp4", already_inside: false,
+                 summary: summary({ dir: "C:/ws/גולמי", display_name: "גולמי", project_id: "N" }) });
+    const sel = bridge.commands("select_inputs")[0]!;
+    expect(sel).toMatchObject({ project_dir: "C:/ws/גולמי", video: ["input/גולמי.mp4"] });
+    expect(bridge.commands("start_job")).toHaveLength(0);                               // never before the engine confirmed the selection
+    await emit({ type: "inputs_selected", re: sel["id"], selection: {} });
+    await flush();
+    expect(bridge.commands("start_job")[0]).toMatchObject({ project_dir: "C:/ws/גולמי", mode: "auto", until_stage: "decide" });
+    expect(useApp.getState().screen).toBe("processing");
+    expect(useApp.getState().launch).toBeNull();
+  });
+
+  it("a refused copy stops the chain with a Hebrew reason, and a retry copies into the same project", async () => {
+    await openNew();
+    fireEvent.change(screen.getByLabelText("נתיב לקובץ וידאו"), { target: { value: "D:/raw/גדול.mp4" } });
+    fireEvent.click(screen.getByRole("button", { name: "הוספה" }));
+    fireEvent.click(screen.getByRole("button", { name: "צור והתחל עיבוד" }));
+    await flush();
+    await emit({ type: "project_created", re: bridge.commands("create_project")[0]!["id"], dir: "C:/ws/גדול", project_id: "N", meta: {} });
+    await flush();
+    const imp = bridge.commands("import_input_video")[0]!;
+    await emit({ type: "error", re: imp["id"], code: "E_DISK_SPACE", he_message: "אין מספיק מקום פנוי בדיסק", retryable: true, details: {} });
+    expect(screen.getByTestId("launch-error").textContent).toContain("אין מספיק מקום פנוי בדיסק");
+    expect(bridge.commands("start_job")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "צור והתחל עיבוד" }));
+    await flush();
+    expect(bridge.commands("create_project")).toHaveLength(1);                         // no second project folder
+    expect(bridge.commands("import_input_video")).toHaveLength(2);
+  });
+});
+
+describe("Processing in the background", () => {
+  async function running() {
+    await boot([summary()]);
+    await act(async () => { await nav.open(DIR); });
+    await act(async () => { await (await import("../stores/app")).actions.start(); });
+    await emit({ type: "job_accepted", job: "j", stages: [], memory_tier: "standard", warnings: [] });
+    await emit({ type: "stage", job: "j", stage: "transcribe", status: "started" });
+    await emit({ type: "live_thought", job: "j", stage: "transcribe", text_he: "מתמלל את הדקה השלישית" });
+  }
+
+  it("shows the studio loader, a stage bar and the live thought; 'continue in background' keeps the job and the card shows it", async () => {
+    await running();
+    expect(screen.getByTestId("processing-hero").querySelector("svg")).not.toBeNull();
+    expect(screen.getByTestId("live-thought").textContent).toBe("מתמלל את הדקה השלישית");
+    expect(screen.queryByTestId("xray-drawer")).toBeNull();                          // the drawer starts collapsed
+    fireEvent.click(screen.getByRole("button", { name: "חזור לפרויקטים (המשך ברקע)" }));
+    expect(useApp.getState().screen).toBe("hub");
+    expect(bridge.commands("cancel")).toHaveLength(0);
+    const card = screen.getByTestId("project-card");
+    expect(within(card).getByTestId("bg-running").textContent).toContain("מעבד ברקע...");
+    expect(within(card).getByTestId("card-thought").textContent).toBe("מתמלל את הדקה השלישית");
+    expect(within(card).queryByRole("button", { name: /נקה קובצי ביניים/ })).toBeDisabled();
+    fireEvent.click(within(card).getByRole("button", { name: "חזור למסך העיבוד" }));
+    expect(useApp.getState().screen).toBe("processing");
+  });
+
+  it("finishing while the editor watches opens the results; finishing in the background does not move her", async () => {
+    await running();
+    await act(async () => { useApp.setState({ pausedForReview: false }); });
+    await emit({ type: "job_done", job: "j", outputs: [], duration_sec: 9 });
+    expect(useApp.getState().screen).toBe("review");
+    await act(async () => { nav.go("hub"); });
+    await act(async () => { await nav.open(DIR); });
+    await act(async () => { await (await import("../stores/app")).actions.start(); });
+    await emit({ type: "job_accepted", job: "k", stages: [], memory_tier: "standard", warnings: [] });
+    await act(async () => { nav.go("hub"); useApp.setState({ pausedForReview: false }); });
+    await emit({ type: "job_done", job: "k", outputs: [], duration_sec: 9 });
+    expect(useApp.getState().screen).toBe("hub");
+  });
+});
+
+describe("Review: player stage + playlist", () => {
+  const shorts = [
+    { id: "Short_01", title_he: "הרגע שהכול השתנה", virality: 92, start_sec: 100, end_sec: 145, fit: "in_range", rationale_line: "פתיחה חזקה", thumbnail_path: ".studio/thumbs/short_01.jpg" },
+    { id: "Short_02", title_he: "צחוק באולפן", virality: 70, start_sec: 300, end_sec: 330, fit: "in_range", rationale_line: "רגע מצחיק", thumbnail_path: null },
+  ];
+  const short01 = { kind: "short", name: "Short_01.mp4", path: "output/Shorts/Short_01.mp4", size: 1, mtime: 1 };
+  const short01srt = { kind: "short", name: "Short_01.srt", path: "output/Shorts/Short_01.srt", size: 1, mtime: 1 };
+  async function open(outputs: unknown[]) {
+    Object.assign(URL, { createObjectURL: () => "blob:vtt", revokeObjectURL: () => undefined });     // jsdom has no blob URLs
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, text: async () => "1\n00:00:01,000 --> 00:00:02,000\nשלום\n" })));
+    await boot([summary({ stage: "done", outputs, thumbnail_path: ".studio/thumb.jpg" })]);
+    await act(async () => { await nav.open(DIR); });
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows skeletons for the stage details and the playlist until the review data arrives", async () => {
+    await open([master, srtFull]);
+    const pl = screen.getByTestId("playlist");
+    expect(within(pl).getByRole("status", { name: "טוען את רשימת הניגון" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "טוען את תוצאות העריכה" })).toBeInTheDocument();
+  });
+
+  it("pins the full edited podcast first, lists every Short with its still, duration and score, and plays files with their own subtitles", async () => {
+    await open([master, srtFull, short01, short01srt]);
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+                 keeps: [{ id: "K01", start_sec: 0, end_sec: 60, confidence: "green", tags: [], w_start: 0, w_end: 600, start_opts: [], end_opts: [], alternatives: [] }], shorts });
+    await flush();
+    const rows = within(screen.getByTestId("playlist")).getAllByRole("button").filter((b) => b.dataset["testid"]?.startsWith("playlist-"));
+    expect(rows.map((r) => r.dataset["testid"])).toEqual(["playlist-full", "playlist-Short_01", "playlist-Short_02"]);
+    expect(rows[0]!.getAttribute("aria-current")).toBe("true");
+    expect(rows[0]!.textContent).toContain("הפודקאסט המלא (ערוך)");
+    expect(rows[1]!.textContent).toContain("00:45");                                   // the duration pill
+    expect(rows[1]!.textContent).toContain("92");
+    expect(within(rows[1]!).getByRole("img").getAttribute("src")).toBe(url(`${DIR}/.studio/thumbs/short_01.jpg`));
+    expect(within(rows[2]!).getByTestId("thumb").getAttribute("data-state")).toBe("none");
+    expect((screen.getByTestId("review-player") as HTMLVideoElement).getAttribute("src")).toBe(url(`${DIR}/output/Full_Podcast_Clean.mp4`));
+    expect(fetch).toHaveBeenCalledWith(url(`${DIR}/output/Full_Podcast_Clean.srt`));
+    const cc = screen.getByRole("button", { name: "כתוביות" });
+    expect(cc.textContent).toBe("כתוביות (CC)");
+    expect(cc.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(cc);
+    expect(cc.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(rows[1]!);                                                          // a rendered Short: its own file + its own .srt
+    await flush();
+    expect((screen.getByTestId("review-player") as HTMLVideoElement).getAttribute("src")).toBe(url(`${DIR}/output/Shorts/Short_01.mp4`));
+    expect(fetch).toHaveBeenCalledWith(url(`${DIR}/output/Shorts/Short_01.srt`));
+    expect(screen.getByTestId("short-details").textContent).toContain("פתיחה חזקה");
+    expect(screen.queryByTestId("keeps")).toBeNull();
+    expect(bridge.commands("preview_request")).toHaveLength(0);
+
+    fireEvent.click(rows[2]!);                                                          // not rendered: a preview from the source
+    await flush();
+    expect(bridge.commands("preview_request").at(-1)).toMatchObject({ src_in: 300, src_out: 330 });
+  });
+
+  it("paused for review: no full file yet, an honest placeholder, and the final approval is the glowing primary", async () => {
+    await boot([summary({ stage: "awaiting_review" })]);
+    await act(async () => { await nav.open(DIR); });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+                 keeps: [{ id: "K01", start_sec: 0, end_sec: 60, confidence: "green", tags: [], w_start: 0, w_end: 600, start_opts: [], end_opts: [], alternatives: [] }], shorts });
+    expect(screen.getByTestId("player-empty").textContent).toContain("ייווצר אחרי האישור");
+    const approve = screen.getByRole("button", { name: "אשר וייצא סופית" });
+    expect(approve).toBeEnabled();
+    expect(approve.className).toContain("shadow-glow");
+  });
+});
+
+describe("Settings loading states", () => {
+  it("the prompt, the model list and the Shorts library shimmer instead of showing loading text", async () => {
+    await boot();
+    await act(async () => { nav.go("settings"); });
+    expect(screen.getByTestId("prompt-skeleton")).toBeInTheDocument();
+    expect(screen.getByTestId("lib-skeleton")).toBeInTheDocument();
+    expect(screen.queryByText(/טוען/)).toBeNull();
+    await emit({ type: "persona", scope: "app", path: "p.yaml", text: "", parsed: { editor_prompt: "פרומפט" }, errors: [], is_default: false });
+    await emit({ type: "short_examples", library_dir: "C:/lib", items: [] });
+    expect(screen.queryByTestId("prompt-skeleton")).toBeNull();
+    expect((screen.getByLabelText("פרומפט העורכת") as HTMLTextAreaElement).value).toBe("פרומפט");
+    expect(screen.getByText("הספרייה ריקה.")).toBeInTheDocument();
+  });
+});

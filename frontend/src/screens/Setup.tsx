@@ -25,11 +25,11 @@ export function Setup() {
         <h1 className="text-2xl font-bold">הגדרת פרק: <Bidi>{p?.display_name ?? ""}</Bidi></h1>
         <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
       </header>
-      {inheritedFrom && <p data-testid="inherited" className="rounded-[4px] bg-blue-900/40 px-3 py-2 text-sm text-blue-200">ההגדרות הועתקו מהפרויקט האחרון: «<Bidi>{inheritedFrom}</Bidi>». אפשר לשנות כל דבר.</p>}
+      {inheritedFrom && <p data-testid="inherited" className="rounded-lg bg-blue-900/40 px-3 py-2 text-sm text-blue-200">ההגדרות הועתקו מהפרויקט האחרון: «<Bidi>{inheritedFrom}</Bidi>». אפשר לשנות כל דבר.</p>}
       <p className="text-sm text-slate-400">עריכה אוטומטית עם בינה מלאכותית והפקת שורטס. לפני הייצוא הסופי תתבקשו לבדוק ולאשר את העריכה.</p>
 
       {p && !p.allow_cloud && (
-        <div role="alert" data-testid="offline-banner" className="flex items-center justify-between gap-3 rounded-[4px] border border-yellow-900 bg-yellow-950 px-3 py-2 text-sm text-yellow-200">
+        <div role="alert" data-testid="offline-banner" className="flex items-center justify-between gap-3 rounded-lg border border-yellow-900 bg-yellow-950 px-3 py-2 text-sm text-yellow-200">
           <span>בפרויקט הזה הוגדר בעבר מצב אופליין מלא, ולכן שום דבר לא נשלח ל-AI. העריכה האוטומטית והשורטס דורשים שליחת טקסט התמלול (בלבד) לספק ה-AI.</span>
           <Button onClick={() => void actions.allowCloud()}>אישור שליחת טקסט ל-AI</Button>
         </div>
@@ -42,12 +42,12 @@ export function Setup() {
           <span className="text-[12px] text-slate-500">או הדביקו נתיב מלא:</span>
           <input aria-label="נתיב לקובץ וידאו" dir="ltr" value={typed} disabled={copying} onChange={(e) => setTyped(e.target.value)}
                  onKeyDown={(e) => { if (e.key === "Enter") addTyped(); }} placeholder="נתיב מלא לקובץ"
-                 className="min-w-60 flex-1 rounded-[3px] border border-ink-700 bg-ink-950 px-2 py-1 font-mono text-[12px]" />
+                 className="min-w-60 flex-1 rounded-md border border-ink-700 bg-ink-950 px-2 py-1 font-mono text-[12px]" />
           <Button variant="ghost" onClick={addTyped} disabled={copying || !typed.trim()}>הוספה</Button>
         </div>
         <p className="text-[12px] text-slate-500">אפשר לבחור קובץ מכל תיקייה או כונן. העורכת תעתיק אותו אוטומטית לתיקיית input של הפרויקט, והקובץ המקורי לא משתנה.</p>
         {inputCopy && (
-          <div role="status" aria-live="polite" data-testid="copy-progress" className="space-y-1.5 rounded-[4px] border border-ink-700 bg-ink-950 p-3 text-sm">
+          <div role="status" aria-live="polite" data-testid="copy-progress" className="space-y-1.5 rounded-lg border border-ink-700 bg-ink-950 p-3 text-sm">
             <div className="flex items-center justify-between gap-2">
               <span>מעתיק את <Bidi mono>{inputCopy.name || "הקובץ"}</Bidi> לתיקיית הפרויקט…</span>
               <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>
@@ -92,7 +92,7 @@ export function Setup() {
         </div>
       </Card>
 
-      <div className="sticky bottom-0 flex items-center justify-between gap-4 rounded-[4px] border border-ink-700 bg-ink-900 p-4">
+      <div className="sticky bottom-0 flex items-center justify-between gap-4 rounded-lg border border-ink-700 bg-ink-900 p-4">
         <p data-testid="readiness" aria-live="polite" className={light.ok && !copying ? "text-green-300" : "text-red-300"}>{copying ? "🔴 הקובץ עדיין מועתק. המתינו לסיום" : light.message}</p>
         <Button disabled={!light.ok || copying} onClick={() => void actions.start()}>התחלת עיבוד</Button>
       </div>

@@ -178,3 +178,4 @@ class ProjectSummary(Model):
     total_bytes: int = 0             # whole project folder
     missing_assets: list[str] = []   # report mentions these insert assets but no file exists
     cache_bytes: int = 0             # `.studio/cache/` scratch that `clean_project_cache` can free
+    thumbnail_path: str | None = None    # project-relative card still (`.studio/thumb.jpg`); None = an older project (UI placeholder)

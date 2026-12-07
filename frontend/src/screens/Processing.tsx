@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { StudioSpinner } from "../components/hub/ProjectCard";
 import { Badge, Bidi, Button, Card, Progress } from "../components/common/ui";
 import { codeText, formatBytes, formatDuration, OUTPUT_HE, STAGE_HE } from "../i18n/he";
 import { actions, nav, useApp } from "../stores/app";
@@ -15,12 +16,35 @@ export function Processing() {
   const active = STAGES.find((s) => job.stages[s].status === "running");
   const eta = active ? job.stages[active].etaSec : null;
   const drift = driftText(job.driftSec);
+  const finished = STAGES.filter((s) => job.stages[s].status === "done" || job.stages[s].status === "cached").length;
+  const overall = Math.min(100, ((finished + (active ? job.stages[active].percent / 100 : 0)) / STAGES.length) * 100);
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">מעבד: <Bidi>{name}</Bidi></h1>
-        <Badge tone={privacy.tone} testId="privacy-badge" title="מה יוצא מהמחשב הזה">🔒 {privacy.text}</Badge>
+        <h1 className="text-[22px] font-semibold">מעבד: <Bidi>{name}</Bidi></h1>
+        <div className="flex items-center gap-2">
+          <Badge tone={privacy.tone} testId="privacy-badge" title="מה יוצא מהמחשב הזה">🔒 {privacy.text}</Badge>
+          <Button variant="ghost" onClick={() => nav.go("hub")}>{running ? "חזור לפרויקטים (המשך ברקע)" : "חזור לפרויקטים"}</Button>
+        </div>
       </header>
+
+      {running && (
+        <section data-testid="processing-hero" className="surface flex flex-col items-center gap-4 px-6 py-8 text-center">
+          <StudioSpinner size={64} />
+          <div className="text-[15px] font-medium text-slate-100">{active ? STAGE_HE[active] : "מתחיל…"}</div>
+          <div className="w-full max-w-md space-y-1.5">
+            <Progress percent={overall} />
+            <div className="flex justify-between text-[11px] text-slate-500">
+              <span>שלב <Bidi mono>{Math.min(finished + 1, STAGES.length)}/{STAGES.length}</Bidi></span>
+              <span>{eta !== null ? <>זמן משוער שנותר: <Bidi mono>{formatDuration(eta)}</Bidi></> : "\u00a0"}</span>
+            </div>
+          </div>
+          {job.thought && (
+            <p data-testid="live-thought" role="status" aria-live="off" className="pulse-soft line-clamp-2 max-w-lg text-[13px] text-slate-500">{job.thought}</p>
+          )}
+          <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>
+        </section>
+      )}
 
       {engine.health === "down" && (
         <Card className="space-y-2 border-red-700" data-testid="crash-card">
@@ -33,14 +57,14 @@ export function Processing() {
       )}
 
       <Card className="space-y-3">
-        <ol className="space-y-3">
+        <ol className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
           {STAGES.map((s) => {
             const v = job.stages[s];
             const b = stageBadge(v);
             return (
               <li key={s} data-testid={`stage-${s}`} className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className={v.status === "pending" ? "text-slate-500" : ""}>{STAGE_HE[s]}</span>
+                  <span className={v.status === "pending" ? "text-slate-500" : "text-slate-200"}>{STAGE_HE[s]}</span>
                   <Badge tone={b.tone}>{b.text}</Badge>
                 </div>
                 {v.status === "running" && <Progress percent={v.percent} />}
@@ -48,13 +72,6 @@ export function Processing() {
             );
           })}
         </ol>
-        {running && job.thought && (
-          <p data-testid="live-thought" role="status" aria-live="off" className="line-clamp-2 animate-pulse text-sm text-slate-500">{job.thought}</p>
-        )}
-        <div className="flex items-center justify-between text-sm text-slate-400">
-          <span>{running && eta !== null ? <>זמן משוער שנותר: <Bidi mono>{formatDuration(eta)}</Bidi></> : "\u00a0"}</span>
-          {running && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>}
-        </div>
       </Card>
 
       <Card>

@@ -177,7 +177,20 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
         ctx.warn("W_LLM_FREE_TIER")
     out = ctx.studio / "decisions.json"
     write_json_atomic(out, json.loads(dec.model_dump_json()))
+    shorts_stills(ctx, tr, dec.shorts, prune=True)
     return {"decisions": ctx.rel(out)}
+
+
+def shorts_stills(ctx: jobs.JobContext, tr: Transcript, shorts: list[dict], *, prune: bool) -> None:
+    """Playlist stills for the Review screen: 1.5 s into each Short of the source video. Never fails the stage."""
+    from ..export import thumbs
+
+    n = len(tr.words)
+    if not ctx.state.inputs.video or not n:
+        return
+    items = [(str(s.get("id", "")), tr.words[min(max(int(s["w_start"]), 0), n - 1)].start, tr.words[min(max(int(s["w_end"]), 0), n - 1)].end)
+             for s in shorts if "w_start" in s and "w_end" in s]
+    thumbs.short_thumbs(ctx.studio, ctx.abs(ctx.state.inputs.video[0].path), items, ctx.cancel, prune=prune)
 
 
 IMPL = jobs.StageImpl(VERSION, cache_key, run_decide)

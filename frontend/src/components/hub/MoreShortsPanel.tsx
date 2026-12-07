@@ -38,7 +38,7 @@ export function MoreShortsPanel({ p, onClose }: { p: ProjectSummary; onClose: ()
               <span className="text-[12px] text-slate-300">הכוונה לעורכת (לא חובה)</span>
               <textarea aria-label="הכוונה לעורכת" dir="auto" rows={2} maxLength={600} value={guidance} onChange={(e) => setGuidance(e.target.value)}
                         placeholder="למשל: רגעים מצחיקים, או סיפורים אישיים של האורח"
-                        className="w-full rounded-[3px] border border-ink-700 bg-ink-950 p-2 text-[13px]" />
+                        className="w-full rounded-md border border-ink-700 bg-ink-950 p-2 text-[13px]" />
             </label>
             <ExamplePicker projectDir={p.dir} selected={live.selected_short_example_ids} />
             <label className="flex items-center gap-2">
@@ -77,7 +77,7 @@ export function MoreShortsPanel({ p, onClose }: { p: ProjectSummary; onClose: ()
                 const id = String(s["id"]);
                 const r = (s["rationale"] ?? {}) as Record<string, unknown>;
                 return (
-                  <li key={id} className="flex items-start gap-2 rounded-[4px] border border-ink-700 bg-ink-950 p-2">
+                  <li key={id} className="flex items-start gap-2 rounded-lg border border-ink-700 bg-ink-950 p-2">
                     {!mine?.rendered && <input type="checkbox" aria-label={`הפק ${id}`} checked={chosen.has(id)}
                            onChange={() => { const n = new Set(chosen); if (n.has(id)) n.delete(id); else n.add(id); setPicked(n); }} />}
                     <div className="min-w-0 flex-1">

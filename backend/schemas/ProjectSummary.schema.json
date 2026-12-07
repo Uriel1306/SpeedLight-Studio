@@ -220,6 +220,18 @@
       "default": null,
       "title": "Stage Percent"
     },
+    "thumbnail_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Thumbnail Path"
+    },
     "total_bytes": {
       "default": 0,
       "title": "Total Bytes",

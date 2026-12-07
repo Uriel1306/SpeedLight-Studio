@@ -189,6 +189,10 @@ def run_ingest(ctx: jobs.JobContext) -> dict[str, str]:
     video_path = ctx.abs(ctx.state.inputs.video[0].path)
     info = probe(video_path, cancel=ctx.cancel)
     notes: list[str] = []
+    if info.video is not None:                    # the project card still (best effort, one decoded frame)
+        from ..export import thumbs
+
+        thumbs.project_thumb(ctx.studio, video_path, info.duration_sec, ctx.cancel)
     if info.video is not None and info.video.is_cfr is False:
         notes.append("W_VFR_DETECTED")
         ctx.warn("W_VFR_DETECTED")           # conformed to CFR below

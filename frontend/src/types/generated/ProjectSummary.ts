@@ -39,6 +39,7 @@ export type Stage =
   | "failed"
   | "adoptable";
 export type StagePercent = number | null;
+export type ThumbnailPath = string | null;
 export type TotalBytes = number;
 
 export interface ProjectSummary {
@@ -56,6 +57,7 @@ export interface ProjectSummary {
   selected_short_example_ids: SelectedShortExampleIds;
   stage: Stage;
   stage_percent: StagePercent;
+  thumbnail_path: ThumbnailPath;
   total_bytes: TotalBytes;
 }
 export interface InputFileInfo {

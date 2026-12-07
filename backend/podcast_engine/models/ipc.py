@@ -417,6 +417,7 @@ class ReviewShort(Model):
     end_sec: float
     fit: str
     rationale_line: str
+    thumbnail_path: str | None = None     # project-relative still (`.studio/thumbs/short_NN.jpg`), None = not made (older project)
 
 
 class ReviewChapter(Model):

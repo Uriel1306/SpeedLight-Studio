@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { PROVIDER_HE } from "../../i18n/he";
 import { actions, useApp } from "../../stores/app";
-import { Bidi, Button } from "../common/ui";
+import { Bidi, Button, Loading, Skeleton } from "../common/ui";
 
 type Provider = "gemini" | "anthropic";
 
@@ -38,7 +38,7 @@ export function ModelPicker() {
 
   return (
     <div className="space-y-3" data-testid="model-picker">
-      <label className="flex items-start gap-2 rounded-[4px] border border-ink-700 bg-ink-950 p-3 text-sm">
+      <label className="flex items-start gap-2 rounded-lg border border-ink-700 bg-ink-950 p-3 text-sm">
         <input type="checkbox" aria-label="מצב AI חינמי אוטומטי" checked={choices.autoFree} onChange={(e) => actions.setChoices({ autoFree: e.target.checked, ...(e.target.checked ? { provider: "gemini" as const, model: null } : {}) })} />
         <span>
           <span className="font-semibold">✨ מצב AI חינמי אוטומטי (Gemini Free)</span>
@@ -48,7 +48,7 @@ export function ModelPicker() {
       <label className="block text-sm">
         <span className="mb-1 block text-slate-300">ספק</span>
         <select aria-label="ספק" value={provider} disabled={choices.autoFree} onChange={(e) => { setTypedKey(""); actions.setChoices({ provider: e.target.value as Provider, model: null }); }}
-                className="w-full rounded-[4px] border border-ink-700 bg-ink-950 px-3 py-2">
+                className="w-full rounded-lg border border-ink-700 bg-ink-950 px-3 py-2">
           {(Object.keys(PROVIDER_HE) as Provider[]).map((p) => <option key={p} value={p}>{PROVIDER_HE[p]}</option>)}
         </select>
       </label>
@@ -57,7 +57,7 @@ export function ModelPicker() {
         <label className="block flex-1 text-sm">
           <span className="mb-1 block text-slate-300">מפתח API {keys[provider] && <span className="text-green-300">(שמור במחזיק המפתחות של Windows)</span>}</span>
           <input aria-label="מפתח API" type="password" autoComplete="off" dir="ltr" value={typedKey} onChange={(e) => setTypedKey(e.target.value)}
-                 placeholder={keys[provider] ? "••••••••••••" : "הדביקו מפתח"} className="w-full rounded-[4px] border border-ink-700 bg-ink-950 px-3 py-2" />
+                 placeholder={keys[provider] ? "••••••••••••" : "הדביקו מפתח"} className="w-full rounded-lg border border-ink-700 bg-ink-950 px-3 py-2" />
         </label>
         <Button variant="ghost" disabled={!typedKey.trim()} onClick={() => void saveKey()}>שמירת מפתח</Button>
         {keys[provider] && <Button variant="ghost" onClick={() => void actions.deleteKey(provider)}>מחיקה</Button>}
@@ -67,17 +67,18 @@ export function ModelPicker() {
       <div className="flex items-end gap-2">
         <label className="block flex-1 text-sm">
           <span className="mb-1 block text-slate-300">מודל</span>
+          {modelsLoading[provider] && list.length === 0 ? <Loading label="טוען את רשימת המודלים"><Skeleton className="h-[38px] w-full" testId="models-skeleton" /></Loading> : (
           <select aria-label="מודל" value={inList ? (choices.model ?? "") : ""} disabled={list.length === 0}
                   onChange={(e) => actions.setChoices({ model: e.target.value || null })}
-                  className="w-full rounded-[4px] border border-ink-700 bg-ink-950 px-3 py-2">
-            {list.length === 0 && <option value="">{modelsLoading[provider] ? "טוען רשימה…" : "לחצו על ״רענן רשימה״"}</option>}
+                  className="w-full px-3 py-2">
+            {list.length === 0 && <option value="">לחצו על ״רענן רשימה״</option>}
             {custom && <option value="">(מזהה מותאם אישית)</option>}
             {list.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.display_name} ({m.id}){m.input_token_limit ? ` · ${Math.round(m.input_token_limit / 1000)}K` : ""}
               </option>
             ))}
-          </select>
+          </select>)}
         </label>
         <Button variant="ghost" disabled={modelsLoading[provider] || engine.health !== "ready"}
                 onClick={() => void actions.listModels(provider, true, typedKey.trim() || undefined)}>רענן רשימה</Button>
@@ -86,7 +87,7 @@ export function ModelPicker() {
       <label className="block text-sm">
         <span className="mb-1 block text-slate-300">מזהה מודל מותאם (אופציונלי, גובר על הרשימה)</span>
         <input aria-label="מזהה מודל מותאם" dir="ltr" value={custom} onChange={(e) => actions.setChoices({ model: e.target.value.trim() || null })} placeholder="gemini-…"
-               className="w-full rounded-[4px] border border-ink-700 bg-ink-950 px-3 py-2" />
+               className="w-full rounded-lg border border-ink-700 bg-ink-950 px-3 py-2" />
       </label>
 
       <div className="flex items-center gap-3">

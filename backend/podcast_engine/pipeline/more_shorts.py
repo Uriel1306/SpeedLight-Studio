@@ -186,6 +186,9 @@ def run_render(ctx: jobs.JobContext, ids: list[str] | None) -> list[str]:
                   on_progress=lambda fr: ctx.emit("more_shorts_progress", percent=round(100 * fr, 1), text_he="מרנדר את השורטס החדשים…"),
                   roomtone_rel=omap.roomtone_path)
     done = [{k: v for k, v in s.items() if k != "pending"} for s in chosen]
+    from .decide import shorts_stills
+
+    shorts_stills(ctx, tr, done, prune=False)
     shorts = [*dec.shorts, *done]
     write_json_atomic(f, json.loads(dec.model_copy(update={"shorts": shorts}).model_dump_json()))
     discard_pending(ctx.project_dir)

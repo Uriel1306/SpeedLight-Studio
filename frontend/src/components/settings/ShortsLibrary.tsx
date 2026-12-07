@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Badge, Bidi, Button, Panel, StarRating } from "../common/ui";
+import { Badge, Bidi, Button, Loading, Panel, Skeleton, StarRating } from "../common/ui";
 import { OutputPlayer } from "../hub/OutputPlayer";
 import { actions, useApp } from "../../stores/app";
 
@@ -10,7 +10,7 @@ const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec 
 /** Same rule as the engine: names are unique ignoring case and spacing. */
 const nameKey = (s: string) => s.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
 const stem = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, "").slice(0, 80);
-const field = "w-full rounded-[3px] border border-ink-700 bg-ink-950 px-2 py-1 text-[12px]";
+const field = "w-full rounded-md border border-ink-700 bg-ink-950 px-2 py-1 text-[12px]";
 
 interface Row { key: number; source: string; name: string; rating: number; reason: string }
 
@@ -20,7 +20,7 @@ function LibraryCard({ it, dir, onPlay }: { it: Item; dir: string; onPlay: (path
   useEffect(() => { setName(it.display_name); setReason(it.reason ?? ""); }, [it]);
   const update = (fields: Record<string, unknown>) => void actions.send({ type: "update_short_example", short_id: it.id, fields } as never);
   return (
-    <article data-testid={`lib-${it.id}`} className="space-y-2 rounded-[4px] border border-ink-700 bg-ink-800 p-2.5">
+    <article data-testid={`lib-${it.id}`} className="space-y-2 rounded-lg border border-ink-700 bg-ink-800 p-2.5">
       <div className="flex items-center gap-2">
         <input aria-label={`שם ${it.id}`} className={field} value={name} maxLength={80} onChange={(e) => setName(e.target.value)}
                onBlur={() => name.trim() && name !== it.display_name && update({ display_name: name })} />
@@ -113,7 +113,7 @@ export function ShortsLibrary() {
         </div>
 
         {rows.length === 0 ? <p className="text-[12px] text-slate-500">עוד לא נוספו שורטס. הדביקו קישורים (שורה לכל קישור) או בחרו קבצים.</p> : (
-          <ul data-testid="staged-rows" className="divide-y divide-ink-700 rounded-[4px] border border-ink-700">
+          <ul data-testid="staged-rows" className="divide-y divide-ink-700 rounded-lg border border-ink-700">
             {rows.map((r, i) => {
               const n = i + 1, bad = dupes.has(r.key);
               return (
@@ -147,13 +147,17 @@ export function ShortsLibrary() {
       )}
       {libImport.done && libImport.done.imported.length > 0 && <p role="status" className="text-[12px] text-green-300">נשמרו בספרייה: <Bidi>{libImport.done.imported.length}</Bidi></p>}
       {rules.length > 0 && (
-        <div data-testid="suggested-rules" className="space-y-2 rounded-[4px] border border-ink-700 bg-ink-800 p-3 text-[12px]">
+        <div data-testid="suggested-rules" className="space-y-2 rounded-lg border border-ink-700 bg-ink-800 p-3 text-[12px]">
           <div className="font-medium">חוקי טעם מוצעים</div>
           <ul className="list-disc space-y-0.5 ps-5 text-slate-300">{rules.map((r) => <li key={r}>{r}</li>)}</ul>
           <Button onClick={addRules} disabled={added}>{added ? "נוסף לחוקי השורטס" : "הוסף לחוקי השורטס שלי"}</Button>
         </div>
       )}
-      {(library?.items.length ?? 0) === 0 ? <p className="text-[12px] text-slate-500">הספרייה ריקה.</p> : (
+      {!library ? (
+        <Loading label="טוען את ספריית השורטס">
+          <div data-testid="lib-skeleton" className="grid gap-3 sm:grid-cols-2">{[0, 1].map((i) => <div key={i} className="surface-2 space-y-2 p-3"><Skeleton className="h-6 w-2/3" /><Skeleton lines={2} /></div>)}</div>
+        </Loading>
+      ) : library.items.length === 0 ? <p className="text-[12px] text-slate-500">הספרייה ריקה.</p> : (
         <div className="grid gap-3 sm:grid-cols-2" data-testid="lib-items">
           {library!.items.map((it) => <LibraryCard key={it.id} it={it} dir={library!.dir} onPlay={(path, label) => setPlay({ path, label })} />)}
         </div>
