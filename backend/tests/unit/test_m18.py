@@ -7,6 +7,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
+
+from podcast_engine.core.errors import EngineError
 
 from podcast_engine import devserver
 from podcast_engine.export import thumbs
@@ -119,3 +122,117 @@ def test_each_imported_short_keeps_its_own_stars_and_reason_in_metadata_and_the_
     lib.update_item(made[1]["id"], {"rating": 4, "reason": "בעצם עבד"})          # still editable on the saved card
     meta = json.loads((lib.lib_dir() / made[1]["id"] / "metadata.json").read_text(encoding="utf-8"))
     assert (meta["rating"], meta["reason"], meta["is_good"]) == (4, "בעצם עבד", True)
+
+
+# ----------------------------------------------------------------------------- Gemini errors: real classification, safety, logs
+def _gemini(monkeypatch, generate):
+    import sys, types
+    from podcast_engine.intelligence import llm_client as lc
+
+    seen: list[dict] = []
+
+    class Models:
+        def generate_content(self, **kw):
+            seen.append(kw)
+            return generate(kw, len(seen))
+
+    class Client:
+        models = Models()
+
+    c = lc.GeminiClient(allow_cloud=True, api_key="AIzaSyFAKEKEYFAKEKEY1234567890", model="models/gemini-2.5-flash", sleep=lambda s: None)
+    monkeypatch.setattr(c, "_client", lambda: Client())
+    return c, seen
+
+
+class Resp:
+    def __init__(self, text="{}", block=None, finish=None):
+        N = type("E", (), {})
+        self.text = text
+        self.prompt_feedback = type("P", (), {"block_reason": type("B", (), {"name": block})() if block else None, "safety_ratings": []})()
+        self.candidates = [type("C", (), {"finish_reason": type("F", (), {"name": finish})() if finish else None, "safety_ratings": []})()]
+
+
+class Out(BaseModel):
+    ok: bool = True
+
+
+
+def test_gemini_call_uses_a_bare_model_id_json_schema_and_block_none_on_every_category(monkeypatch):
+    c, seen = _gemini(monkeypatch, lambda kw, n: Resp('{"ok": true}'))
+    assert c.generate("sys", "user", Out, cache=False).ok
+    kw = seen[0]
+    assert kw["model"] == "gemini-2.5-flash"                                     # `models/` prefix stripped
+    cfg = kw["config"]
+    assert cfg.response_mime_type == "application/json" and cfg.response_schema is Out
+    got = {s.category.name if hasattr(s.category, "name") else str(s.category): str(getattr(s.threshold, "name", s.threshold)) for s in cfg.safety_settings}
+    assert set(got) == set(c.SAFETY_CATEGORIES) and set(got.values()) == {"BLOCK_NONE"}
+
+
+def test_only_an_explicit_block_is_a_refusal_and_it_carries_the_reason(monkeypatch):
+    c, _ = _gemini(monkeypatch, lambda kw, n: Resp("", block="PROHIBITED_CONTENT"))
+    with pytest.raises(EngineError) as e:
+        c.generate("s", "u", Out, cache=False)
+    assert e.value.code == "E_API_REFUSAL" and e.value.details["block_reason"] == "PROHIBITED_CONTENT"
+    c2, _ = _gemini(monkeypatch, lambda kw, n: Resp("", finish="SAFETY"))
+    with pytest.raises(EngineError) as e2:
+        c2.generate("s", "u", Out, cache=False)
+    assert e2.value.code == "E_API_REFUSAL" and e2.value.details["block_reason"] == "SAFETY"
+    c3, _ = _gemini(monkeypatch, lambda kw, n: Resp("", finish="MAX_TOKENS"))        # empty for another reason: NOT a refusal
+    with pytest.raises(EngineError) as e3:
+        c3.generate("s", "u", Out, cache=False)
+    assert e3.value.code == "E_API_UNEXPECTED" and "MAX_TOKENS" in e3.value.details["technical"]
+
+
+@pytest.mark.parametrize("status,msg,code", [(400, "API key not valid. Please pass a valid API key.", "E_API_AUTH"), (403, "forbidden", "E_API_AUTH"),
+                                             (404, "model not found", "E_API_MODEL_UNAVAILABLE"), (400, "bad thing", "E_API_BAD_REQUEST")])
+def test_sdk_http_errors_are_never_mislabelled_as_refusals(monkeypatch, status, msg, code):
+    class ClientError(Exception):
+        pass
+
+    def boom(kw, n):
+        e = ClientError(msg)
+        e.code = status
+        raise e
+    c, _ = _gemini(monkeypatch, boom)
+    with pytest.raises(EngineError) as e:
+        c.generate("s", "u", Out, cache=False)
+    assert e.value.code == code and e.value.code != "E_API_REFUSAL"
+    assert "AIzaSyFAKEKEY" not in e.value.to_payload()["technical_detail"]
+    assert e.value.to_payload()["error_code"] == code
+
+
+def test_a_rejected_schema_is_retried_once_with_the_schema_in_the_prompt(monkeypatch, capsys):
+    class ClientError(Exception):
+        code = 400
+
+    def gen(kw, n):
+        if n == 1:
+            raise ClientError("Invalid JSON payload: unknown field additionalProperties in response_schema")
+        return Resp('{"ok": true}')
+    c, seen = _gemini(monkeypatch, gen)
+    assert c.generate("sys", "u", Out, cache=False).ok and len(seen) == 2
+    assert seen[1]["config"].response_schema is None and "JSON schema" in seen[1]["config"].system_instruction
+    err = capsys.readouterr().err
+    assert "[llm]" in err and "gemini request" in err and "schema rejected" in err and "AIzaSyFAKEKEY" not in err
+
+
+def test_a_socket_error_is_a_network_error_with_the_real_cause_and_a_scrubbed_traceback(monkeypatch, capsys):
+    class SSLError(Exception):
+        pass
+    c, _ = _gemini(monkeypatch, lambda kw, n: (_ for _ in ()).throw(SSLError("handshake failed key=AIzaSyFAKEKEYFAKEKEY1234567890")))
+    c.max_retries = 1
+    with pytest.raises(EngineError) as e:
+        c.generate("s", "u", Out, cache=False)
+    p = e.value.to_payload()
+    assert p["code"] == "E_API_NETWORK" and "SSLError" in p["message_he"] and "SSLError" in p["technical_detail"]
+    assert "AIzaSyFAKEKEY" not in p["technical_detail"] and "AIzaSyFAKEKEY" not in capsys.readouterr().err
+    c2, _ = _gemini(monkeypatch, lambda kw, n: (_ for _ in ()).throw(TypeError("weird sdk bug")))
+    with pytest.raises(EngineError) as e2:
+        c2.generate("s", "u", Out, cache=False)
+    assert e2.value.code == "E_API_UNEXPECTED"                                  # a bug is not "no internet"
+
+
+def test_a_failed_stage_names_the_stage_and_carries_technical_detail():
+    from podcast_engine.core.errors import EngineError as E
+    p = E("E_API_NETWORK", details={"technical": "ConnectionError: boom"}).to_payload()
+    assert p["error_code"] == "E_API_NETWORK" and p["message_he"] == p["he_message"] and p["technical_detail"] == "ConnectionError: boom"

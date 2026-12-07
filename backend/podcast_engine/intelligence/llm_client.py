@@ -20,6 +20,7 @@ from typing import Callable, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from ..core.errors import EngineError
+from ..core.log import log, register_secret, scrub, technical
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -52,8 +53,16 @@ def classify(exc: BaseException) -> TransportError:
             ra = float(headers.get("retry-after")) if headers.get("retry-after") else None
         except (TypeError, ValueError):
             ra = None
-    net = status is None and any(k in name for k in ("timeout", "connection", "network", "connect"))
+    net = status is None and any(k in name for k in ("timeout", "connection", "network", "connect", "ssl", "socket", "gaierror", "dns", "remoteprotocol", "readerror", "writeerror"))
     return TransportError(status, str(exc)[:200], ra, net)
+
+
+def _he_with_type(code: str, raw: BaseException, status: int | None) -> str:
+    """The catalogue sentence plus what exactly failed: `אין חיבור לרשת (ConnectionError)` / `(HTTP 400, ClientError)`."""
+    from ..core.errors import CATALOG
+
+    base = CATALOG[code][0]
+    return f"{base} ({'HTTP ' + str(status) + ', ' if status else ''}{type(raw).__name__})"
 
 
 class LlmClient(ABC):
@@ -63,6 +72,7 @@ class LlmClient(ABC):
                  sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None):
         self._allow = allow_cloud                                # bool, or a callable re-read before EVERY call (live NDA switch)
         self._key, self.model = api_key, model
+        register_secret(api_key)                                 # every console line and UI error is scrubbed of it
         self.cache_dir, self._sleep, self._rng = cache_dir, sleep, rng or random.Random(0)
         self.calls = 0                                          # real provider calls (cache hits excluded)
         self.max_retries = MAX_RETRIES
@@ -127,18 +137,22 @@ class LlmClient(ABC):
                 raise EngineError("E_API_SDK_MISSING", details={"provider": self.provider, "module": getattr(raw, "name", None)}) from None
             except Exception as raw:                            # noqa: BLE001 — SDK exceptions are provider specific
                 e = classify(raw)
+                tech = technical(raw, e.status)
+                det = {"status": e.status, "provider": self.provider, "model": self.model, "type": type(raw).__name__, "technical": tech}
+                log("llm", f"{self.provider} call failed (attempt {attempt + 1})", level="ERROR", exc=raw, model=self.model, status=e.status, network=e.network)
                 if e.status in (401, 403) or (e.status == 400 and re.search(r"api[ _-]?key", str(raw), re.I)
                                               and re.search(r"invalid|not valid|expired", str(raw), re.I)):
-                    raise EngineError("E_API_AUTH", details={"provider": self.provider}) from None
+                    raise EngineError("E_API_AUTH", details=det) from None
                 retryable = e.status in (429, 500, 502, 503, 504, 529) or e.network
                 if not retryable:
-                    raise EngineError("E_API_MODEL_UNAVAILABLE" if e.status == 404 else
-                                      "E_API_REFUSAL" if e.status in (400, 422) else "E_API_NETWORK",
-                                      details={"status": e.status, "provider": self.provider}) from None
+                    # Only an explicit block (see GeminiClient._check_block) is a "refusal". A rejected request is a bad request, anything else unexpected.
+                    code = ("E_API_MODEL_UNAVAILABLE" if e.status == 404 else "E_API_BAD_REQUEST" if e.status in (400, 422) else "E_API_UNEXPECTED")
+                    raise EngineError(code, he_message=_he_with_type(code, raw, e.status), details=det) from None
                 if attempt >= self.max_retries:
                     code = "E_API_RATE_LIMIT" if e.status == 429 else "E_API_OVERLOADED" if e.status else "E_API_NETWORK"
-                    raise EngineError(code, details={"status": e.status, "attempts": attempt + 1}) from None
+                    raise EngineError(code, he_message=_he_with_type(code, raw, e.status), details={**det, "attempts": attempt + 1}) from None
                 delay = min(MAX_DELAY, e.retry_after) if e.retry_after is not None else min(MAX_DELAY, BASE_DELAY * 2 ** attempt)
+                log("llm", f"retrying in {delay:.1f}s", level="WARN", model=self.model, attempt=attempt + 1, of=self.max_retries)
                 self._sleep(delay + self._rng.random() * 0.25 * delay)
                 attempt += 1
 
@@ -252,19 +266,59 @@ class GeminiClient(LlmClient):
                  "output": getattr(m, "output_token_limit", None), "actions": list(getattr(m, "supported_actions", None) or [])}
                 for m in self._client().models.list()]
 
-    def _call(self, system: str, user: str, schema: type[BaseModel]) -> str:
-        from google import genai                                 # lazy: never imported when cloud is off
+    SAFETY_CATEGORIES = ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH", "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
+
+    def _config(self, system: str, schema: type[BaseModel], with_schema: bool):
+        """The comedy / dating banter of the show must never be cut by the default safety filters: BLOCK_NONE on every category."""
         from google.genai import types
 
+        kw: dict = {"temperature": 0.2, "response_mime_type": "application/json",
+                    "safety_settings": [types.SafetySetting(category=c, threshold="BLOCK_NONE") for c in self.SAFETY_CATEGORIES]}
+        if with_schema:
+            kw["system_instruction"], kw["response_schema"] = system, schema
+        else:                                                    # the API rejected the schema object: the same contract goes in the prompt (our own validation + repair still apply)
+            kw["system_instruction"] = system + "\n\nReply with ONLY a JSON object matching this JSON schema:\n" + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+        if self.max_output_tokens:
+            kw["max_output_tokens"] = self.max_output_tokens
+        return types.GenerateContentConfig(**kw)
+
+    @staticmethod
+    def _check_block(resp, model: str) -> str:
+        """`E_API_REFUSAL` ONLY when Gemini says it blocked: prompt_feedback.block_reason or finish_reason SAFETY (with the exact reason / ratings)."""
+        def name(x):
+            return getattr(x, "name", None) or str(x)
+
+        pf = getattr(resp, "prompt_feedback", None)
+        block = getattr(pf, "block_reason", None)
+        cand = (getattr(resp, "candidates", None) or [None])[0]
+        fin = getattr(cand, "finish_reason", None)
+        ratings = [f"{name(getattr(r, 'category', ''))}={name(getattr(r, 'probability', ''))}" for r in (getattr(cand, "safety_ratings", None) or getattr(pf, "safety_ratings", None) or [])]
+        log("llm", "gemini reply", model=model, finish_reason=name(fin) if fin is not None else None, block_reason=name(block) if block else None)
+        if block or (fin is not None and name(fin) == "SAFETY"):
+            why = name(block) if block else "SAFETY"
+            raise EngineError("E_API_REFUSAL", he_message=f"Gemini חסם את התוכן ({why})",
+                              details={"block_reason": why, "safety_ratings": ratings, "model": model, "technical": f"block_reason={why} safety_ratings={ratings}"})
+        text = getattr(resp, "text", None)
+        if not text:
+            raise EngineError("E_API_UNEXPECTED", he_message="Gemini החזיר תשובה ריקה",
+                              details={"model": model, "technical": f"empty response finish_reason={name(fin) if fin is not None else None}"})
+        return text
+
+    def _call(self, system: str, user: str, schema: type[BaseModel]) -> str:
+        from google import genai                                 # lazy: never imported when cloud is off  # noqa: F401
+
+        model = self.model.removeprefix("models/")               # the SDK takes bare ids; the model list returns `models/<id>`
         client = self._client()
-        resp = client.models.generate_content(
-            model=self.model, contents=user,
-            config=types.GenerateContentConfig(system_instruction=system, response_mime_type="application/json",
-                                               response_schema=schema, temperature=0.2,
-                                               **({"max_output_tokens": self.max_output_tokens} if self.max_output_tokens else {})))
-        if not getattr(resp, "text", None):
-            raise TransportError(400, "empty or blocked response")
-        return resp.text
+        log("llm", "gemini request", model=model, call=self.calls, schema=schema.__name__)
+        try:
+            resp = client.models.generate_content(model=model, contents=user, config=self._config(system, schema, True))
+        except Exception as raw:                                 # noqa: BLE001
+            if classify(raw).status == 400 and re.search(r"schema|additionalProperties|properties|response_mime|unsupported", str(raw), re.I):
+                log("llm", "schema rejected by the API: retrying with the schema in the prompt", level="WARN", model=model, error=technical(raw))
+                resp = client.models.generate_content(model=model, contents=user, config=self._config(system, schema, False))
+            else:
+                raise
+        return self._check_block(resp, model)
 
 
 class AnthropicClient(LlmClient):
@@ -366,6 +420,7 @@ class FreeAutoClient:
                 self._sleep(wait)
             inner = self._client(model, last=self._i + 1 >= len(order))
             if model != self.model:
+                log("llm", "free-auto switching model", model=model, previous=self.model)
                 self.model = model
                 if self._on_model:
                     self._on_model(model)

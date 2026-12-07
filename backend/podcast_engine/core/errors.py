@@ -5,6 +5,8 @@ used by the CLI, so every code has one and a test enforces it.
 """
 from __future__ import annotations
 
+from .log import scrub
+
 # code -> (Hebrew message, retryable)
 CATALOG: dict[str, tuple[str, bool]] = {
     "E_NOT_READY_FOR_MORE_SHORTS": ("אפשר להפיק שורטס נוספים רק לפרק שכבר עבר עריכה אוטומטית עם AI והופק", False),
@@ -42,6 +44,8 @@ CATALOG: dict[str, tuple[str, bool]] = {
     "E_API_MODEL_UNAVAILABLE": ("המודל שנבחר אינו קיים או שאין למפתח גישה אליו", False),
     "E_API_REFUSAL": ("הספק סירב לעבד את התוכן", False),
     "E_API_NETWORK": ("אין חיבור לרשת", True),
+    "E_API_BAD_REQUEST": ("ספק ה-AI דחה את הבקשה (פורמט או הגדרות לא תקינים)", False),
+    "E_API_UNEXPECTED": ("הקריאה לספק ה-AI נכשלה בשגיאה לא צפויה", True),
     "E_API_SDK_MISSING": ("רכיב ה-SDK של ספק הבינה המלאכותית חסר בהתקנה. התקינו מחדש את התוכנה", False),
     "E_LLM_INVALID_OUTPUT": ("תשובת הבינה המלאכותית אינה תקינה", True),
     "E_REPORT_PARSE": ("לא ניתן לקרוא את דוח העריכה", False),
@@ -103,8 +107,10 @@ class EngineError(Exception):
         super().__init__(f"{code}: {self.he_message} {self.details or ''}".strip())
 
     def to_payload(self) -> dict:
+        tech = str(self.details.get("technical") or "") or f"{self.code} {self.details}".strip()
         p = {"code": self.code, "retryable": self.retryable, "he_message": self.he_message,
-             "details": self.details}
+             "details": self.details, "error_code": self.code, "message_he": self.he_message,
+             "technical_detail": scrub(tech)[:900]}
         if self.stage:
             p["stage"] = self.stage
         return p

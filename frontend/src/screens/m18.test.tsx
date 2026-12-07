@@ -297,3 +297,62 @@ describe("Settings loading states", () => {
     expect(screen.getByText("הספרייה ריקה.")).toBeInTheDocument();
   });
 });
+
+describe("Processing: top error banner, active model pill, live telemetry", () => {
+  async function run(over: Record<string, unknown> = {}) {
+    await boot([summary()]);
+    await act(async () => { await nav.open(DIR); });
+    await act(async () => { (await import("../stores/app")).actions.setChoices({ autoFree: false, model: "gemini-2.5-flash", ...over }); });
+    await act(async () => { await (await import("../stores/app")).actions.start(); });
+    await emit({ type: "job_accepted", job: "j", stages: [], memory_tier: "standard", warnings: [] });
+  }
+
+  it("a failed stage shows the Hebrew reason AND the raw technical text above the stage list, with copy and retry", async () => {
+    await run();
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    await emit({ type: "stage", job: "j", stage: "decide", status: "started" });
+    await emit({ type: "error", job: "j", stage: "decide", code: "E_API_NETWORK", retryable: true, he_message: "שלב קבלת החלטות עריכה נכשל: אין חיבור לרשת (SSLError)",
+                 details: {}, error_code: "E_API_NETWORK", message_he: "x", technical_detail: "SSLError: handshake failed" });
+    const card = screen.getByTestId("error-card");
+    expect(card.textContent).toContain("שלב קבלת החלטות עריכה נכשל");
+    expect(screen.getByTestId("technical-detail").textContent).toBe("SSLError: handshake failed");   // visible, not collapsed
+    expect(card.compareDocumentPosition(screen.getByTestId("stage-decide")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // above the stage grid
+    fireEvent.click(within(card).getByRole("button", { name: "העתק שגיאה" }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("SSLError: handshake failed"));
+    expect(within(card).getByRole("button", { name: "נסה שוב" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "חזרה להגדרות" })).toBeInTheDocument();
+  });
+
+  it("shows the active model and follows an auto-fallback switch live", async () => {
+    await run();
+    expect(screen.getByTestId("model-pill").textContent).toBe("מודל פעיל: gemini-2.5-flash");
+    await act(async () => { (await import("../stores/app")).actions.setChoices({ autoFree: true }); });
+    await emit({ type: "log", job: "j", level: "info", code: "I_AUTO_MODEL", args: { model: "gemini-2.5-flash-lite" } });
+    expect(screen.getByTestId("model-pill").textContent).toBe("AI חינמי אוטומטי · gemini-2.5-flash-lite");
+  });
+
+  it("the drawer is a live monitor: counters, real free RAM / RSS / threads / encoder from heartbeats, and the last 5 milestones", async () => {
+    await run();
+    await emit({ type: "stage", job: "j", stage: "transcribe", status: "started" });
+    await emit({ type: "progress", job: "j", stage: "transcribe", percent: 40, eta_sec: 90, detail_code: "asr_chunk", detail_args: { chunk: 4, chunks: 10 }, rss_mb: 120 });
+    await emit({ type: "heartbeat", rss_mb: 120, ram_free_gb: 7.5, cpu_threads: 12, encoder: "h264_mf" });
+    for (let i = 1; i <= 7; i++) await emit({ type: "live_thought", job: "j", stage: "transcribe", text_he: `מתמלל חתיכה ${i}` });
+    fireEvent.click(screen.getByRole("button", { name: /מה קורה מאחורה/ }));
+    const pipe = screen.getByTestId("tele-pipeline").textContent!;
+    expect(pipe).toContain("תמלול");
+    expect(pipe).toContain("4/10");
+    expect(pipe).toContain("40%");
+    expect(pipe).toContain("00:00");                                                   // the elapsed timer is running
+    const sys = screen.getByTestId("tele-system").textContent!;
+    expect(sys).toContain("7.5 GB");
+    expect(sys).toContain("120");
+    expect(sys).toContain("12");
+    expect(sys).toContain("h264_mf");
+    expect(sys).not.toMatch(/זיכרון פנוי—/);
+    const feed = within(screen.getByTestId("tele-feed")).getAllByRole("listitem");
+    expect(feed).toHaveLength(5);                                                      // only the last five
+    expect(feed.at(-1)!.textContent).toContain("מתמלל חתיכה 7");
+    expect(feed[0]!.textContent).toMatch(/\d\d:\d\d:\d\d/);
+  });
+});

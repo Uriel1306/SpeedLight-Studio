@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { ErrorBanner } from "../common/ErrorBanner";
 import { Badge, Bidi, Button, Loading, Panel, Skeleton, StarRating } from "../common/ui";
 import { OutputPlayer } from "../hub/OutputPlayer";
 import { actions, useApp } from "../../stores/app";
@@ -141,9 +142,10 @@ export function ShortsLibrary() {
 
       {libImport.running && <p role="status" data-testid="lib-progress" className="text-[12px] text-slate-400">{libImport.text}</p>}
       {libImport.done && libImport.done.failed.length > 0 && (
-        <ul role="alert" data-testid="lib-failed" className="space-y-1 text-[12px] text-red-300">
-          {libImport.done.failed.map((f, i) => <li key={i}><Bidi mono>{String((f as { source?: string }).source ?? "")}</Bidi> — {String((f as { he_message?: string }).he_message ?? "")}</li>)}
-        </ul>
+        <ErrorBanner testId="lib-failed" message={libImport.done.failed.map((f) => String((f as { he_message?: string }).he_message ?? "")).filter(Boolean).join(" · ") || "הייבוא נכשל"}
+                     code={String((libImport.done.failed[0] as { code?: string }).code ?? "")}
+                     technical={libImport.done.failed.map((f) => `${String((f as { source?: string }).source ?? "")}: ${String((f as { technical_detail?: string }).technical_detail ?? (f as { code?: string }).code ?? "")}`).join("\n")}
+                     onRetry={() => { void actions.send({ type: "list_short_examples" } as never); }} retryLabel="רענון הספרייה ונסיון חוזר" />
       )}
       {libImport.done && libImport.done.imported.length > 0 && <p role="status" className="text-[12px] text-green-300">נשמרו בספרייה: <Bidi>{libImport.done.imported.length}</Bidi></p>}
       {rules.length > 0 && (

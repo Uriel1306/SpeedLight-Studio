@@ -29,6 +29,7 @@ from pydantic import ValidationError
 
 from . import native_dialogs
 from .core import dev_secrets
+from .core.log import log, register_secret
 from .ipc.handlers import Engine
 from .models import ipc as m
 
@@ -149,6 +150,7 @@ class App:
             prov = args.get("provider")
             if prov in ("gemini", "anthropic") and isinstance(args.get("key"), str) and args["key"]:
                 self.engine.keys[prov] = args["key"]
+                register_secret(args["key"])
                 self._persist_keys()
             return None
         if cmd == "delete_api_key":
@@ -285,12 +287,16 @@ def make_handler(app: App):
                 else:
                     self._json(404, {"error": "not found"})
             except native_dialogs.DialogBusy:
+                log("native", "picker refused: another dialog is open", level="WARN", path=self.path)
                 self._json(409, {"error": "dialog_busy"})
-            except native_dialogs.DialogUnavailable:
+            except native_dialogs.DialogUnavailable as e:
+                log("native", "picker unavailable", level="ERROR", exc=e, path=self.path)
                 self._json(501, {"error": "dialog_unavailable"})
-            except (ValidationError, ValueError):
+            except (ValidationError, ValueError) as e:
+                log("http", "invalid command", level="WARN", exc=e, path=self.path)
                 self._json(400, {"error": "invalid command"})
-            except Exception:                                 # noqa: BLE001 - never leak internals or values to the browser
+            except Exception as e:                            # noqa: BLE001 - the browser gets no internals or values; the terminal gets everything (scrubbed)
+                log("http", "request crashed", level="ERROR", exc=e, path=self.path)
                 self._json(500, {"error": "internal"})
 
         def do_HEAD(self) -> None:

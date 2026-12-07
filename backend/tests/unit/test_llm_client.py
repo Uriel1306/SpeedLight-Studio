@@ -229,7 +229,7 @@ def test_verify_model_ok_reports_latency_and_uses_a_structured_call():
 
 
 @pytest.mark.parametrize("err,code", [(TransportError(401), "E_API_AUTH"), (TransportError(404), "E_API_MODEL_UNAVAILABLE"),
-                                      (TransportError(400), "E_API_REFUSAL"), (TransportError(429), "E_API_RATE_LIMIT")])
+                                      (TransportError(400), "E_API_BAD_REQUEST"), (TransportError(429), "E_API_RATE_LIMIT")])
 def test_verify_model_maps_provider_failures_to_hebrew(err, code):
     c = Fake([err, err])
     r = lc.verify_model(c)

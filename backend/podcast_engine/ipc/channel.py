@@ -116,8 +116,20 @@ class Channel:
 
         def beat() -> None:
             proc = psutil.Process()
+            encoder: str | None = None
+            probed = False
             while not stop.wait(interval):
-                self.send({"type": "heartbeat", "rss_mb": round(proc.memory_info().rss / 2**20, 1)})
+                if not probed:                                   # one cheap `ffmpeg -encoders` listing, never repeated, never fatal
+                    probed = True
+                    try:
+                        from ..core import encoders
+
+                        encoder = encoders.pick(verify=False)
+                    except Exception:  # noqa: BLE001
+                        encoder = None
+                self.send({"type": "heartbeat", "rss_mb": round(proc.memory_info().rss / 2**20, 1),
+                           "ram_free_gb": round(psutil.virtual_memory().available / 2**30, 2), "cpu_threads": psutil.cpu_count(logical=True),
+                           "encoder": encoder})
 
         threading.Thread(target=beat, name="heartbeat", daemon=True).start()
         return stop

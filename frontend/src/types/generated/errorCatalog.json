@@ -4,6 +4,10 @@
    "he": "מפתח ה-API נדחה על ידי הספק",
    "retryable": false
   },
+  "E_API_BAD_REQUEST": {
+   "he": "ספק ה-AI דחה את הבקשה (פורמט או הגדרות לא תקינים)",
+   "retryable": false
+  },
   "E_API_KEY_MISSING": {
    "he": "חסר מפתח API לספק הבינה המלאכותית שנבחר",
    "retryable": false
@@ -31,6 +35,10 @@
   "E_API_SDK_MISSING": {
    "he": "רכיב ה-SDK של ספק הבינה המלאכותית חסר בהתקנה. התקינו מחדש את התוכנה",
    "retryable": false
+  },
+  "E_API_UNEXPECTED": {
+   "he": "הקריאה לספק ה-AI נכשלה בשגיאה לא צפויה",
+   "retryable": true
   },
   "E_ASR_CRASH": {
    "he": "מנוע התמלול קרס. ניתן להמשיך מהקטע האחרון שהושלם",

@@ -21,6 +21,7 @@ import psutil
 from ..core import hardware, paths
 from ..core.atomic import write_bytes_atomic
 from ..core.errors import Cancelled, EngineError
+from ..core.log import log, register_secret, technical
 from ..core.procs import CancelToken
 from ..models import ipc as m
 from ..models.assets import validate_assets_text
@@ -70,10 +71,12 @@ class Engine:
                 raise EngineError("E_NOT_IMPLEMENTED", details={"command": cmd.type})  # type: ignore[attr-defined]
             fn(cmd)
         except EngineError as e:
+            if e.code != "E_CANCELLED":
+                log("ipc", f"command {cmd.type} failed: {e.code}", level="ERROR", exc=e, details=e.details.get("technical") or e.details)
             self.emit("error", re=cmd.id, **e.to_payload())
         except Exception as e:  # noqa: BLE001 - the dispatcher must survive any handler bug
-            print(self._scrub(traceback.format_exc()), file=sys.stderr)
-            err = EngineError("E_INTERNAL", details={"type": type(e).__name__, "message": self._scrub(str(e))[:300]})
+            log("ipc", f"command {cmd.type} crashed", level="ERROR", exc=e)
+            err = EngineError("E_INTERNAL", details={"type": type(e).__name__, "message": self._scrub(str(e))[:300], "technical": technical(e)})
             self.emit("error", re=cmd.id, **err.to_payload())
 
     def _scrub(self, text: str) -> str:
@@ -307,9 +310,11 @@ class Engine:
             try:
                 fn()
             except EngineError as e:
+                log("ipc", f"{name} failed: {e.code}", level="ERROR", exc=e)
                 self.emit("error", re=fn.cmd_id, **e.to_payload())      # type: ignore[attr-defined]
             except Exception as e:  # noqa: BLE001
-                err = EngineError("E_INTERNAL", details={"type": type(e).__name__})
+                log("ipc", f"{name} crashed", level="ERROR", exc=e)
+                err = EngineError("E_INTERNAL", details={"type": type(e).__name__, "technical": technical(e)})
                 self.emit("error", re=fn.cmd_id, **err.to_payload())    # type: ignore[attr-defined]
         threading.Thread(target=run, name=name, daemon=True).start()
 
@@ -499,7 +504,8 @@ class Engine:
                         cancelled = e
                         break
                     except EngineError as e:
-                        failed.append({"source": it.source, "code": e.code, "he_message": e.he_message})
+                        log("shorts-library", f"import failed: {e.code}", level="ERROR", exc=e, source=it.source)
+                        failed.append({"source": it.source, "code": e.code, "he_message": e.he_message, "technical_detail": e.to_payload()["technical_detail"]})
                 if done:                                    # what was saved before a cancel is real: keep the persona and the UI in sync
                     self._sync_library_persona()
                 self._emit_library(c)
@@ -613,9 +619,11 @@ class Engine:
         except Cancelled:
             self.emit("error", re=fn.cmd_id, code="E_CANCELLED", he_message=EngineError("E_CANCELLED").he_message)
         except EngineError as e:
+            log("ipc", f"background command failed: {e.code}", level="ERROR", exc=e)
             self.emit("error", re=fn.cmd_id, **e.to_payload())
         except Exception as e:  # noqa: BLE001
-            self.emit("error", re=fn.cmd_id, **EngineError("E_INTERNAL", details={"type": type(e).__name__}).to_payload())
+            log("ipc", "background command crashed", level="ERROR", exc=e)
+            self.emit("error", re=fn.cmd_id, **EngineError("E_INTERNAL", details={"type": type(e).__name__, "technical": technical(e)}).to_payload())
 
     def on_get_review(self, c: m.GetReview) -> None:
         from ..models.transcript import Transcript

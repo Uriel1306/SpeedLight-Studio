@@ -177,3 +177,11 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - Importer: per-row stars + reason were already restored (M15); M18 adds a test proving they persist to metadata.json and the persona and stay editable.
 - Tests: `backend/tests/unit/test_m18.py`, `frontend/src/screens/m18.test.tsx`; older top-bar / Review tests updated to the new UI.
 - Manual: restart `npm run dev` after pulling (Tailwind config changed); Tauri asset scope already covers the workspace (stills live inside it); visual pass in the desktop app pending.
+
+## M18.1 - error visibility, Gemini audit, live telemetry drawer
+- Backend `core/log.py`: timestamped stderr logs (`[llm]`, `[job]`, ...) with tracebacks; every key is scrubbed (`register_secret` + regexes). Error payloads carry `error_code`, `message_he` (names the stage), `technical_detail` (scrubbed raw exception / HTTP status).
+- `LlmClient._retry` no longer maps everything to "no network"/"refusal": 401/403 -> AUTH, 404 -> MODEL_UNAVAILABLE, 400/422 -> new `E_API_BAD_REQUEST`, other -> new `E_API_UNEXPECTED`; only real network exceptions -> NETWORK. `E_API_REFUSAL` only from `prompt_feedback.block_reason` / finish_reason SAFETY (details carry reason + ratings).
+- Gemini: bare model id, JSON mime + schema, `BLOCK_NONE` on 4 categories, one retry with the schema in the prompt if the API rejects it.
+- UI: `ErrorBanner` (top of Processing, Shorts-library importer; copy + retry + collapsible technical log), model pill on Processing (live on auto-fallback), `Telemetry` drawer (pipeline counters, system resources, last-5 event feed); heartbeat now carries free RAM / CPU threads / encoder.
+- Not emitted by the engine, so not shown (nothing fabricated): utterance ranges, audio duration, decide window/candidate/sponsor counts, LUFS, output file list. Home cards / Review still show the short code text rather than ErrorBanner.
+- Manual: restart `npm run dev` and the dev-server; desktop visual pass pending.

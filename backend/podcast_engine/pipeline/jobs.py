@@ -18,6 +18,7 @@ from typing import Any, Callable
 from ..core import hardware, paths, procs
 from ..core.atomic import ProjectLock
 from ..core.errors import Cancelled, EngineError
+from ..core.log import log, technical
 from ..core.hardware import TierPlan
 from ..core.procs import CancelToken
 from ..models.state import LastError, ProjectMeta, ProjectState, RunSettings, STAGES, StageState
@@ -276,7 +277,9 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
             st.warnings, st.progress = [], {"percent": 0.0}
             ctx.save()
             emit("stage", stage=stage_name, status="started")
+            log(stage_name, "stage started", job=ctx.job_id)
             st.artifacts = impl.run(ctx)
+            log(stage_name, "stage done", job=ctx.job_id)
             st.status, st.finished_at = "done", _now()
             st.progress = {"percent": 100.0}
             ctx.save()
@@ -303,15 +306,22 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
         return "cancelled"
     except EngineError as e:
         e.stage = e.stage or stage_name
+        if e.stage and not e.he_message.startswith("שלב "):               # say WHICH step failed, then why
+            e.he_message = f"שלב {_STAGE_HE.get(e.stage, e.stage)} נכשל: {e.he_message}"
+        log(e.stage or "job", f"stage failed: {e.code}", level="ERROR", exc=e, details=e.details.get("technical"))
         _mark(ctx, stage_name, e)
         emit("error", **e.to_payload())
         return "failed"
     except Exception as e:  # noqa: BLE001 - last line of defence: the dispatcher must survive
-        traceback.print_exc(file=sys.stderr)
-        err = EngineError("E_INTERNAL", details={"type": type(e).__name__, "message": str(e)[:300]}, stage=stage_name)
+        log(stage_name or "job", "unexpected exception", level="ERROR", exc=e)
+        err = EngineError("E_INTERNAL", he_message=f"שלב {_STAGE_HE.get(stage_name or '', stage_name or 'לא ידוע')} נכשל בשגיאה פנימית ({type(e).__name__})",
+                          details={"type": type(e).__name__, "message": str(e)[:300], "technical": technical(e)}, stage=stage_name)
         _mark(ctx, stage_name, err)
         emit("error", **err.to_payload())
         return "failed"
+
+
+_STAGE_HE = {"ingest": "קליטת הווידאו", "transcribe": "תמלול", "decide": "קבלת החלטות עריכה", "review": "בדיקה", "optimize": "אופטימיזציה", "export": "ייצוא"}
 
 
 def open_context(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelToken, keys: dict | None = None,

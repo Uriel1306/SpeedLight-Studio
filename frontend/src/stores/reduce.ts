@@ -1,4 +1,5 @@
 // Pure event reducers: engine events in, UI state out. No React, no I/O (unit-tested in reduce.test.ts).
+import { codeText, STAGE_HE } from "../i18n/he";
 import { STAGES, type EpisodeMetrics, type Event, type EventOf, type ProjectSummary, type StageName } from "../types/protocol";
 
 export type StageStatus = "pending" | "running" | "done" | "cached" | "failed";
@@ -20,14 +21,24 @@ export interface JobView {
   rssMb: number | null;
   warnings: { code: string; args: Record<string, unknown> }[];
   autoFixes: string[];
-  error: { code: string; he_message: string; stage: string | null; retryable: boolean; details: Record<string, unknown> } | null;
+  error: { code: string; he_message: string; stage: string | null; retryable: boolean; details: Record<string, unknown>; technical: string | null } | null;
   outputs: { kind: string; path: string }[];
   durationSec: number | null;
   review: { keeps: number } | null;
   driftSec: number | null;
   thought: string | null;       // the latest live_thought sentence (grey status line)
   autoModel: string | null;     // the model Free AI (auto) is using right now
+  startedAt: number | null;     // wall clock of job_accepted (the live elapsed timer)
+  sys: { cpuThreads: number | null; encoder: string | null };
+  feed: { at: number; text: string }[];       // the last FEED_MAX engine milestones, newest last (Processing live log)
 }
+
+export const FEED_MAX = 5;
+const pushFeed = (job: JobView, text: string, at = Date.now()): JobView => {
+  const t = text.replace(/\s+/g, " ").trim().slice(0, 140);
+  if (!t || job.feed[job.feed.length - 1]?.text === t) return job;
+  return { ...job, feed: [...job.feed, { at, text: t }].slice(-FEED_MAX) };
+};
 
 export type EngineHealth = "starting" | "ready" | "down";
 export interface AppData {
@@ -66,6 +77,7 @@ export function blankJob(): JobView {
   return {
     id: null, status: "idle", stages: Object.fromEntries(STAGES.map((s) => [s, blankStage()])) as Record<StageName, StageView>,
     memoryTier: null, freeRamGb: null, rssMb: null, warnings: [], autoFixes: [], error: null, outputs: [], durationSec: null, review: null, driftSec: null, thought: null, autoModel: null,
+    startedAt: null, sys: { cpuThreads: null, encoder: null }, feed: [],
   };
 }
 
@@ -117,7 +129,9 @@ export function reduce(s: AppData, e: Event): AppData {
     case "pong":
     case "ack":
     case "heartbeat":
-      return e.type === "heartbeat" ? { ...d, job: { ...d.job, rssMb: e.rss_mb }, rawEvents: s.rawEvents } : d;
+      return e.type === "heartbeat"
+        ? { ...d, job: { ...d.job, rssMb: e.rss_mb, freeRamGb: e.ram_free_gb ?? d.job.freeRamGb,
+                         sys: { cpuThreads: e.cpu_threads ?? d.job.sys.cpuThreads, encoder: e.encoder ?? d.job.sys.encoder } }, rawEvents: s.rawEvents } : d;
     case "project_scan":
       return { ...d, projects: upsertProject(d.projects, e.summary) };
     case "input_copy_progress":
@@ -163,7 +177,7 @@ export function reduce(s: AppData, e: Event): AppData {
       return { ...d, assets: e };
     case "job_accepted": {
       const job = blankJob();
-      return { ...d, job: { ...job, id: e.job, status: "running", memoryTier: e.memory_tier, freeRamGb: d.job.freeRamGb,
+      return { ...d, job: { ...job, id: e.job, status: "running", memoryTier: e.memory_tier, freeRamGb: d.job.freeRamGb, startedAt: Date.now(), sys: d.job.sys,
                               warnings: e.warnings.map((w) => ({ code: w.code as string, args: (w.args ?? {}) as Record<string, unknown> })) } };
     }
     case "stage": {
@@ -171,7 +185,9 @@ export function reduce(s: AppData, e: Event): AppData {
       const cur = d.job.stages[e.stage];
       const status: StageStatus = e.status === "started" ? "running" : e.status === "done" ? "done" : e.status === "skipped_cached" ? "cached" : "failed";
       const percent = status === "done" || status === "cached" ? 100 : status === "running" ? 0 : cur.percent;
-      return { ...d, job: { ...d.job, status: d.job.status === "idle" ? "running" : d.job.status, stages: { ...d.job.stages, [e.stage]: { ...cur, status, percent } } } };
+      const word = status === "running" ? "התחיל" : status === "done" ? "הסתיים" : status === "cached" ? "נטען מהקאש" : "נכשל";
+      const job = pushFeed(d.job, `שלב ${STAGE_HE[e.stage] ?? e.stage} ${word}`);
+      return { ...d, job: { ...job, status: job.status === "idle" ? "running" : job.status, stages: { ...job.stages, [e.stage]: { ...cur, status, percent } } } };
     }
     case "progress": {
       if (!isStage(e.stage)) return d;
@@ -188,7 +204,7 @@ export function reduce(s: AppData, e: Event): AppData {
       };
     }
     case "live_thought":
-      return { ...d, job: { ...d.job, thought: e.text_he } };
+      return { ...d, job: { ...pushFeed(d.job, e.text_he), thought: e.text_he } };
     case "warning":
     case "log": {
       const code = e.code;
@@ -197,6 +213,7 @@ export function reduce(s: AppData, e: Event): AppData {
       const job = { ...d.job };
       if (fix) job.autoFixes = [...job.autoFixes, code];
       if (e.type === "warning" && !fix) job.warnings = [...job.warnings, { code, args }];
+      if (e.type === "warning" || fix) job.feed = pushFeed(job, `${fix ? "תיקון אוטומטי" : "אזהרה"}: ${codeText(code)}`).feed;
       if (code === "I_AUTO_MODEL" && typeof args["model"] === "string") job.autoModel = args["model"] as string;
       if (code === "I_REPORT_DRIFT" && typeof args["drift_sec"] === "number") job.driftSec = args["drift_sec"] as number;
       if (code === "W_TIER_CHANGED" && typeof args["tier"] === "string") job.memoryTier = args["tier"] as string;
@@ -210,7 +227,8 @@ export function reduce(s: AppData, e: Event): AppData {
       return { ...d, job: { ...d.job, status: "cancelled" } };
     case "error": {
       if (e.job && d.job.id && e.job !== d.job.id) return d;                    // a late error of an earlier job
-      const err = { code: e.code, he_message: e.he_message, stage: e.stage ?? null, retryable: e.retryable, details: e.details as Record<string, unknown> };
+      const err = { code: e.code, he_message: e.he_message, stage: e.stage ?? null, retryable: e.retryable, details: e.details as Record<string, unknown>,
+                    technical: e.technical_detail ?? null };
       // A job-scoped error ends the job; a command error (no job) is only a toast.
       if (e.job) {
         const stages = { ...d.job.stages };
@@ -233,7 +251,7 @@ export function reduce(s: AppData, e: Event): AppData {
 
 export function engineDown(s: AppData, reason: string, logPath: string | null): AppData {
   const job = s.job.status === "running" || s.job.status === "starting" ? { ...s.job, status: "failed" as JobStatus,
-    error: { code: "E_ENGINE_DOWN", he_message: "המנוע נעצר באמצע העיבוד. אפשר להמשיך מהנקודה שבה נעצר.", stage: null, retryable: true, details: { reason } } } : s.job;
+    error: { code: "E_ENGINE_DOWN", he_message: "המנוע נעצר באמצע העיבוד. אפשר להמשיך מהנקודה שבה נעצר.", stage: null, retryable: true, details: { reason }, technical: `engine ${reason}` } } : s.job;
   const modelsLoading = Object.fromEntries(Object.keys(s.modelsLoading).map((k) => [k, false]));
   const modelTest = Object.fromEntries(Object.entries(s.modelTest).map(([k, v]) => [k, v === "pending" ? null : v]));
   return { ...s, engine: { ...s.engine, health: "down", reason, logPath }, job, modelsLoading, modelTest, modelDownload: null, inputCopy: null, moreShorts: s.moreShorts && s.moreShorts.running ? { ...s.moreShorts, running: false, text: "" } : s.moreShorts };

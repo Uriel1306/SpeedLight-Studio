@@ -103,7 +103,7 @@ async function sendJob(cmd: Record<string, unknown>): Promise<void> {
   try {
     await engine.send(cmd as never);
   } catch (err) {
-    useApp.setState((s) => ({ job: { ...s.job, status: "failed", error: { code: "E_ENGINE_DOWN", he_message: "המנוע אינו זמין. הפעילו אותו מחדש ונסו שוב.", stage: null, retryable: true, details: {} } }, lastError: lastErrorOf(err) }) as Partial<Store>);
+    useApp.setState((s) => ({ job: { ...s.job, status: "failed", error: { code: "E_ENGINE_DOWN", he_message: "המנוע אינו זמין. הפעילו אותו מחדש ונסו שוב.", stage: null, retryable: true, details: {}, technical: "engine unreachable (send failed)" } }, lastError: lastErrorOf(err) }) as Partial<Store>);
   }
 }
 

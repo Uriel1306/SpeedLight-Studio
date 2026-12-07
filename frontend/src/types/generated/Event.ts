@@ -523,17 +523,23 @@ export type Ts40 = string | null;
 export type Type40 = "job_cancelled";
 export type V40 = number;
 export type Code2 = string;
+export type ErrorCode1 = string | null;
 export type HeMessage = string;
 export type Id44 = string | null;
 export type Job41 = string | null;
+export type MessageHe1 = string | null;
 export type Re41 = string | null;
 export type Retryable = boolean;
 export type Stage5 = string | null;
+export type TechnicalDetail = string | null;
 export type Ts41 = string | null;
 export type Type41 = "error";
 export type V41 = number;
+export type CpuThreads = number | null;
+export type Encoder = string | null;
 export type Id45 = string | null;
 export type Job42 = string | null;
+export type RamFreeGb1 = number | null;
 export type Re42 = string | null;
 export type RssMb1 = number;
 export type Ts42 = string | null;
@@ -1132,12 +1138,15 @@ export interface JobCancelled {
 export interface ErrorEv {
   code: Code2;
   details: Details;
+  error_code: ErrorCode1;
   he_message: HeMessage;
   id: Id44;
   job: Job41;
+  message_he: MessageHe1;
   re: Re41;
   retryable: Retryable;
   stage: Stage5;
+  technical_detail: TechnicalDetail;
   ts: Ts41;
   type: Type41;
   v: V41;
@@ -1146,8 +1155,11 @@ export interface Details {
   [k: string]: unknown;
 }
 export interface Heartbeat {
+  cpu_threads: CpuThreads;
+  encoder: Encoder;
   id: Id45;
   job: Job42;
+  ram_free_gb: RamFreeGb1;
   re: Re42;
   rss_mb: RssMb1;
   ts: Ts42;

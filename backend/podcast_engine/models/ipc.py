@@ -634,11 +634,17 @@ class ErrorEv(Ev):
     retryable: bool = False
     he_message: str
     details: dict = {}
+    error_code: str | None = None          # same as `code` (explicit name for the UI's error banner)
+    message_he: str | None = None          # same as `he_message`
+    technical_detail: str | None = None    # the raw exception / HTTP status, secrets scrubbed (collapsible "technical details")
 
 
 class Heartbeat(Ev):
     type: Literal["heartbeat"] = "heartbeat"
     rss_mb: float
+    ram_free_gb: float | None = None      # live free RAM of the machine (the Processing telemetry; `hardware` is only sent once)
+    cpu_threads: int | None = None
+    encoder: str | None = None            # the H.264 encoder FFmpeg will really use (for example h264_mf), None until probed
 
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,

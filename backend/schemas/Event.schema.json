@@ -511,6 +511,18 @@
           "title": "Details",
           "type": "object"
         },
+        "error_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Code"
+        },
         "he_message": {
           "title": "He Message",
           "type": "string"
@@ -538,6 +550,18 @@
           ],
           "default": null,
           "title": "Job"
+        },
+        "message_he": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message He"
         },
         "re": {
           "anyOf": [
@@ -567,6 +591,18 @@
           ],
           "default": null,
           "title": "Stage"
+        },
+        "technical_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Technical Detail"
         },
         "ts": {
           "anyOf": [
@@ -740,6 +776,30 @@
     "Heartbeat": {
       "additionalProperties": false,
       "properties": {
+        "cpu_threads": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cpu Threads"
+        },
+        "encoder": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Encoder"
+        },
         "id": {
           "anyOf": [
             {
@@ -763,6 +823,18 @@
           ],
           "default": null,
           "title": "Job"
+        },
+        "ram_free_gb": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ram Free Gb"
         },
         "re": {
           "anyOf": [

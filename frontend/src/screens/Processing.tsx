@@ -1,21 +1,25 @@
 import { useState } from "react";
 
 import { StudioSpinner } from "../components/hub/ProjectCard";
+import { ErrorBanner } from "../components/common/ErrorBanner";
+import { Telemetry } from "../components/common/Telemetry";
 import { Badge, Bidi, Button, Card, Progress } from "../components/common/ui";
+import { aiModeLabel } from "../stores/setup";
 import { codeText, formatBytes, formatDuration, OUTPUT_HE, STAGE_HE } from "../i18n/he";
 import { actions, nav, useApp } from "../stores/app";
-import { autoFixText, driftText, privacyBadge, stageBadge } from "../stores/xray";
+import { privacyBadge, stageBadge } from "../stores/xray";
 import { STAGES } from "../types/protocol";
 
 export function Processing() {
-  const { job, choices, hardware, currentDir, projects, engine, modelDownload } = useApp();
+  const { job, choices, currentDir, projects, engine, modelDownload } = useApp();
   const [open, setOpen] = useState(false);
   const privacy = privacyBadge(choices);
   const name = projects.find((p) => p.dir === currentDir)?.display_name ?? "";
   const running = job.status === "running" || job.status === "starting";
   const active = STAGES.find((s) => job.stages[s].status === "running");
   const eta = active ? job.stages[active].etaSec : null;
-  const drift = driftText(job.driftSec);
+  const ai = aiModeLabel(choices);
+  const model = job.autoModel;
   const finished = STAGES.filter((s) => job.stages[s].status === "done" || job.stages[s].status === "cached").length;
   const overall = Math.min(100, ((finished + (active ? job.stages[active].percent / 100 : 0)) / STAGES.length) * 100);
   return (
@@ -23,6 +27,11 @@ export function Processing() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[22px] font-semibold">מעבד: <Bidi>{name}</Bidi></h1>
         <div className="flex items-center gap-2">
+          {ai.kind !== "offline" && (
+            <Badge tone="info" testId="model-pill" title="מודל ה-AI שרץ עכשיו">
+              {ai.kind === "free" ? <>AI חינמי אוטומטי{model && <> · <Bidi mono>{model}</Bidi></>}</> : <>מודל פעיל: <Bidi mono>{model ?? ai.text}</Bidi></>}
+            </Badge>
+          )}
           <Badge tone={privacy.tone} testId="privacy-badge" title="מה יוצא מהמחשב הזה">🔒 {privacy.text}</Badge>
           <Button variant="ghost" onClick={() => nav.go("hub")}>{running ? "חזור לפרויקטים (המשך ברקע)" : "חזור לפרויקטים"}</Button>
         </div>
@@ -44,6 +53,14 @@ export function Processing() {
           )}
           <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>
         </section>
+      )}
+
+      {job.status === "failed" && job.error && (
+        <ErrorBanner message={job.error.he_message} code={job.error.code} technical={job.error.technical ?? JSON.stringify(job.error.details)}
+                     onRetry={job.error.retryable ? () => void actions.resume() : undefined}>
+          {job.error.code === "E_MODEL_MISSING" && <Button onClick={() => void actions.downloadModel()}>הורדת מודל התמלול</Button>}
+          <Button variant="ghost" onClick={() => nav.go("setup")}>חזרה להגדרות</Button>
+        </ErrorBanner>
       )}
 
       {engine.health === "down" && (
@@ -78,23 +95,7 @@ export function Processing() {
         <button className="text-sm text-brand-400 hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
           מה קורה מאחורה {open ? "▴" : "▾"}
         </button>
-        {open && (
-          <dl data-testid="xray-drawer" className="mt-3 grid grid-cols-[auto,1fr] gap-x-6 gap-y-1 text-sm">
-            <dt className="text-slate-400">רמת זיכרון</dt><dd><Bidi>{job.memoryTier ?? hardware?.memory_tier ?? "—"}</Bidi></dd>
-            <dt className="text-slate-400">זיכרון פנוי</dt><dd><Bidi mono>{hardware ? `${hardware.ram_free_gb.toFixed(1)} GB` : "—"}</Bidi></dd>
-            <dt className="text-slate-400">זיכרון המנוע</dt><dd><Bidi mono>{job.rssMb !== null ? formatBytes(job.rssMb * 1024 * 1024) : "—"}</Bidi></dd>
-            {job.autoModel && <><dt className="text-slate-400">מודל AI חינמי פעיל</dt><dd><Bidi mono>{job.autoModel}</Bidi></dd></>}
-            <dt className="text-slate-400">תיקונים אוטומטיים</dt>
-            <dd>
-              {job.autoFixes.length === 0 && !drift ? "אין" : (
-                <ul className="list-disc ps-5">
-                  {[...new Set(job.autoFixes)].map((c) => <li key={c}>{autoFixText(c)}</li>)}
-                  {drift && <li>{drift}</li>}
-                </ul>
-              )}
-            </dd>
-          </dl>
-        )}
+        {open && <Telemetry />}
       </Card>
 
       {job.warnings.length > 0 && (
@@ -103,17 +104,6 @@ export function Processing() {
         </Card>
       )}
 
-      {job.status === "failed" && job.error && (
-        <Card className="space-y-2 border-red-700" data-testid="error-card">
-          <p className="font-semibold text-red-300">{job.error.he_message}</p>
-          <p className="text-xs text-slate-400"><Bidi mono>{job.error.code}</Bidi>{job.error.stage ? ` · ${STAGE_HE[job.error.stage] ?? job.error.stage}` : ""}</p>
-          <div className="flex gap-2">
-            {job.error.code === "E_MODEL_MISSING" && <Button onClick={() => void actions.downloadModel()}>הורדת מודל התמלול</Button>}
-            {job.error.retryable && <Button onClick={() => void actions.resume()}>נסו שוב / המשך</Button>}
-            <Button variant="ghost" onClick={() => nav.go("setup")}>חזרה להגדרות</Button>
-          </div>
-        </Card>
-      )}
       {modelDownload && (
         <Card className="space-y-2" data-testid="model-download">
           <p className="text-sm">{modelDownload.finished ? "המודל הורד ואומת. אפשר להמשיך." : <>מוריד מודל תמלול… <Bidi mono>{modelDownload.file}</Bidi></>}</p>
