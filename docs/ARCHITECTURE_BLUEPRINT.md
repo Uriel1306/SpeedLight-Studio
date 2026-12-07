@@ -752,7 +752,7 @@ class ReportCommand(BaseModel):
 
 #### 3.2.5 NDJSON IPC protocol (v1)
 
-Transport: sidecar `stdin` (Rust → Python) and a private protocol fd that becomes `stdout` (Python → Rust). One JSON object per line, UTF-8, `ensure_ascii`, max 1 MB per line. `stderr` = human logs, captured to file by Rust.
+Transport: sidecar `stdin` (Rust → Python) and a private protocol fd that becomes `stdout` (Python → Rust). One JSON object per line, UTF-8, `ensure_ascii`, max 16 MB per line. `stderr` = human logs, captured to file by Rust.
 
 Envelope: `{"v":1, "type":"…", "id":"<uuid>", "job":"<job id|null>", "ts":"<iso8601>", …payload}`
 
@@ -1216,7 +1216,7 @@ Principle: **engine CLI first**, validated on the real "למי אכפת פרק 8
 - `srt`: every line starts and ends with U+200F; no cue crosses a cut; Hebrew + digits + "?" stays in visual order (rendered via libass snapshot in integration).
 - `paths`: `../`, absolute, UNC, symlink escape, `CON.mp4`, trailing dot, 300-char path.
 - `atomic`: simulated crash between write and replace → old state loads; corrupt state → `.bak`.
-- `ipc`: schema round-trip; non-ASCII payload; 1 MB line limit; unknown type → `E_PROTOCOL`.
+- `ipc`: schema round-trip; non-ASCII payload; 16 MB line limit; unknown type → `E_PROTOCOL`.
 - `offset_map` (v2.2): for each fps in the matrix, random deletions + 0–5 asset inserts whose native rates are 23.976/25/30/59.94 fps and 44.1/48 kHz. Asserts: contiguity; Σ frames == master; every kept word's `out_start` == `floor((t − seg.src_in)·fps) + seg.out_in`; asset segments == conformed frame counts; deleted words absent; monotone output.
 - `srt_full`: no cue spans a cut or an asset; CPS ≤ max (or cue extended within the gap); ≤ 2 lines × 42 chars; min gap ≥ 2 frames; indexes sequential; last cue end ≤ master duration; every line wrapped in U+200F; mixed Hebrew/English/digits/"?" line golden-rendered via libass and compared to a reference PNG.
 - `transcript_txt`: speaker change → new paragraph; 2 s pause → new paragraph; 120-word cap splits at a sentence end; timestamps equal the first word's floored master time; asset lines in the right place; no deleted words.

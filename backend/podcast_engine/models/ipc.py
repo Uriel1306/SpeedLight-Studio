@@ -14,7 +14,7 @@ from .state import Mode, ProjectMeta, ProjectSummary, RunSettings, Selection, Su
 from .transcript import Transcript  # noqa: F401  (re-export for schema bundling)
 
 PROTOCOL = 1
-MAX_LINE_BYTES = 1_000_000
+MAX_LINE_BYTES = 16_000_000      # a 2-hour episode review_data (Hebrew cues as ascii escapes) is 2-4 MB; 1 MB silently killed the Review screen
 
 
 class Msg(Model):

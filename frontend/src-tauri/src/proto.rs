@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 /// Hard cap that mirrors the engine's `MAX_LINE_BYTES`.
-pub const MAX_LINE_BYTES: usize = 1_000_000;
+pub const MAX_LINE_BYTES: usize = 16_000_000;
 pub const PROTOCOL: u32 = 1;
 
 /// Commands that only Rust may send (they carry secrets or control the process lifecycle).

@@ -2,7 +2,7 @@
 
 The protocol stream is a PRIVATE duplicate of the original stdout; fd 1 is then re-pointed at stderr so that any
 stray `print`, C-library or child-process write can never corrupt a protocol line. Lines are `ensure_ascii`
-(so the Rust side and any pipe encoding are safe) and capped at 1 MB.
+(so the Rust side and any pipe encoding are safe) and capped at 16 MB.
 """
 from __future__ import annotations
 

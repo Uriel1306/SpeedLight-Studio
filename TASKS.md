@@ -75,3 +75,7 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] 41. `workspace/shorts_library.py`: `profiles/shorts_library/<short_NNN>/{video.mp4,metadata.json,transcript.json}` + `index.json`; URL/path validation, yt-dlp download (argv list, `--`), local ASR on the existing worker, optional one-call AI distillation, persona `few_shot` sync (`library_id`, comments kept, decide cache key changes).
 - [x] 42. IPC `list_short_examples` / `import_short_examples` / `update_short_example` / `delete_short_example` (+ events `short_examples`, `short_import_progress`, `short_import_done`); dev-server `/media` allows the library; Rust `allow_shorts_library` + `pick_videos` (code-complete, pending `cargo test`).
 - [x] 43. Settings UI "ספריית שורטס (משותפת לכל הפרויקטים)" + tests; Critic; full verification; commit.
+
+## M13 - Zero-trust audit #3 + Hebrew user guide
+- [x] 44. Audit fixes (16 MB IPC line, library inheritance + cache stamp, redirect validation, corrupt persona) + `test_audit3.py`; Critic re-run.
+- [x] 45. `docs/USER_GUIDE_HE.md`.

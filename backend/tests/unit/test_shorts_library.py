@@ -22,6 +22,7 @@ _real_assert = lib.assert_public_host
 @pytest.fixture(autouse=True)
 def _public_dns(monkeypatch):
     monkeypatch.setattr(lib, "assert_public_host", lambda url, resolver=None: None)
+    monkeypatch.setattr(lib, "resolve_redirects", lambda url, *a, **k: url)             # never touch the network in unit tests
 
 
 @pytest.fixture()

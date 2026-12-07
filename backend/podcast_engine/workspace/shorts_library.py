@@ -106,6 +106,40 @@ def assert_public_host(url: str, resolver=None) -> None:
             raise EngineError("E_INVALID_ARGUMENT", details={"field": "source", "reason": "non_public_address"})
 
 
+def resolve_redirects(url: str, opener=None, max_hops: int = 5, cancel: CancelToken | None = None) -> str:
+    """Follow redirects ourselves (short links like vt.tiktok.com), validating EVERY hop (scheme, numeric hosts, non-public addresses)
+    before yt-dlp is given the final URL. A network error just returns the URL reached so far; yt-dlp will report it."""
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urljoin
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    op = opener or urllib.request.build_opener(_NoRedirect)
+    cur = url
+    for _ in range(max_hops):
+        if cancel:
+            cancel.check("shorts_library")
+        assert_public_host(cur)
+        try:
+            req = urllib.request.Request(cur, headers={"Range": "bytes=0-0", "User-Agent": "Mozilla/5.0"})
+            with op.open(req, timeout=10) as r:
+                loc = r.headers.get("Location") if 300 <= r.status < 400 else None
+        except urllib.error.HTTPError as e:
+            loc = e.headers.get("Location") if 300 <= e.code < 400 else None
+            e.close()
+        except (urllib.error.URLError, OSError, ValueError):
+            return cur
+        if not loc:
+            return cur
+        nxt = urljoin(cur, loc)
+        classify_source(nxt)                                   # raises E_INVALID_ARGUMENT for a hop to ftp:, 127.1, localhost, creds...
+        cur = nxt
+    raise EngineError("E_INVALID_ARGUMENT", details={"field": "source", "reason": "too_many_redirects"})
+
+
 def platform_of(url: str) -> str:
     host = (urlparse(url).hostname or "").lower()
     for key, name in (("tiktok", "tiktok"), ("instagram", "instagram"), ("youtube", "youtube"), ("youtu.be", "youtube"),
@@ -117,6 +151,16 @@ def platform_of(url: str) -> str:
 
 # --------------------------------------------------------------------------- download
 def ytdlp_cmd() -> list[str]:
+    import os
+
+    env = os.environ.get("PODCASTSTUDIO_YTDLP")
+    if env and Path(env).is_file():
+        return [env]
+    if getattr(sys, "frozen", False):                      # installed app: next to the engine / ffmpeg folder
+        exe_dir = Path(sys.executable).resolve().parent
+        for d in (exe_dir, exe_dir.parent / "yt-dlp", exe_dir.parent / "ffmpeg"):
+            if (d / "yt-dlp.exe").is_file():
+                return [str(d / "yt-dlp.exe")]
     exe = shutil.which("yt-dlp")
     if exe:
         return [exe]
@@ -271,15 +315,19 @@ def sync_persona(persona_path: Path, default_text: Callable[[], str]) -> bool:
     """Rewrite the library-managed few_shot entries in the app persona (comments kept). False if the result would be invalid."""
     from ..models.persona import validate_persona_text
 
-    text = persona_path.read_text(encoding="utf-8-sig") if persona_path.is_file() else default_text()
-    new = sync_library_few_shot(text, few_shot_entries(read_items()))
-    persona, errors = validate_persona_text(new)
-    if persona is None or errors:
-        return False
-    if new != text or not persona_path.is_file():
-        persona_path.parent.mkdir(parents=True, exist_ok=True)
-        write_bytes_atomic(persona_path, new.encode("utf-8"))
-    return True
+    with _lock:                                                  # read-modify-write: never overwrite a concurrent save from the editor form
+        try:
+            text = persona_path.read_text(encoding="utf-8-sig") if persona_path.is_file() else default_text()
+            new = sync_library_few_shot(text, few_shot_entries(read_items()))
+        except Exception:  # noqa: BLE001 - a hand-corrupted persona (bad YAML, wrong types) must not break the import that just succeeded
+            return False
+        persona, errors = validate_persona_text(new)
+        if persona is None or errors:
+            return False
+        if new != text or not persona_path.is_file():
+            persona_path.parent.mkdir(parents=True, exist_ok=True)
+            write_bytes_atomic(persona_path, new.encode("utf-8"))
+        return True
 
 
 def import_one(item: dict, *, cancel: CancelToken | None = None, ai: Callable[[str, bool, str], Insight | None] | None = None,
@@ -291,15 +339,16 @@ def import_one(item: dict, *, cancel: CancelToken | None = None, ai: Callable[[s
     root.mkdir(parents=True, exist_ok=True)
     for stale in root.glob(".import-*"):                                    # left behind by a hard kill
         shutil.rmtree(stale, ignore_errors=True)
+    fetch = value
     if kind == "url":
-        assert_public_host(value)
+        fetch = resolve_redirects(value, cancel=cancel)
     elif Path(value).stat().st_size > MAX_LOCAL_BYTES:
         raise EngineError("E_UNSUPPORTED_MEDIA", "הקובץ גדול מדי לדוגמת שורט", details={"path": value})
     tmp = Path(tempfile.mkdtemp(prefix=".import-", dir=root))
     try:
         info: dict = {}
         if kind == "url":
-            info = downloader(value, tmp, cancel)
+            info = downloader(fetch, tmp, cancel)
         else:
             shutil.copyfile(value, tmp / "video.mp4")
         words, dur = transcriber(tmp / "video.mp4", tmp, cancel)

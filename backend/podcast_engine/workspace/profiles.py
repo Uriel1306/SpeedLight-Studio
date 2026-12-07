@@ -5,6 +5,7 @@ Lookup order: RunSettings path -> `<project>/.studio/<file>` -> app profiles dir
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,12 +44,38 @@ class LoadedAssets:
     available: dict[str, bool]
 
 
+def library_few_shot() -> list:
+    """The global Shorts library as persona `few_shot` entries (capped like the app-persona sync). Never raises: no library = no entries."""
+    from ..models.persona import LIBRARY_MAX_BAD, LIBRARY_MAX_GOOD, FewShot
+    from . import shorts_library as lib
+
+    try:
+        ents = lib.few_shot_entries(lib.read_items())
+    except Exception:  # noqa: BLE001 - a broken library folder must never break a run
+        return []
+    out = []
+    for e in [*[x for x in ents if x.get("is_good")][-LIBRARY_MAX_GOOD:], *[x for x in ents if not x.get("is_good")][-LIBRARY_MAX_BAD:]]:
+        try:
+            out.append(FewShot.model_validate(e))
+        except ValueError:
+            continue
+    return out
+
+
+def library_stamp() -> str:
+    """Changes whenever a library item that reaches the prompt changes (part of decide's cache key in auto mode)."""
+    return hashlib.sha256(json.dumps([e.model_dump(mode="json") for e in library_few_shot()], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
 def load_persona(project_dir: Path, explicit: str | None = None) -> LoadedPersona:
     p = find(project_dir, PERSONA_FILE, explicit)
     raw = p.read_bytes()
     persona, errors = validate_persona_text(raw.decode("utf-8-sig"))
     if persona is None or errors:
         raise EngineError("E_PERSONA_INVALID", details={"errors": errors, "path": str(p)})
+    # Every project inherits the global library, even one with its own persona file: library entries are re-read here
+    # (replacing any copy synced into the file), hand-written entries stay.
+    persona.few_shot = [*[e for e in persona.few_shot if not e.library_id], *library_few_shot()]
     return LoadedPersona(persona, p, hashlib.sha256(raw).hexdigest())
 
 

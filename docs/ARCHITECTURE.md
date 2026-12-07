@@ -453,7 +453,7 @@ Monotonicity, total length, and that no word maps inside a cut are invariants en
 
 ### 6.6 NDJSON IPC (protocol v1)
 
-Every message is one line with the envelope `{"v":1, "type":"…", "id":"<uuid>", "job":"<id>|null", "ts":"<iso>", …payload}`. Lines are ASCII-only (`ensure_ascii`), at most 1 MB each.
+Every message is one line with the envelope `{"v":1, "type":"…", "id":"<uuid>", "job":"<id>|null", "ts":"<iso>", …payload}`. Lines are ASCII-only (`ensure_ascii`), at most 16 MB each (a 2-hour review_data is 2-4 MB).
 
 | Rust/UI → Engine | Payload | Reply |
 |---|---|---|

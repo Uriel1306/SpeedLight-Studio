@@ -102,6 +102,17 @@ Also fixed: the load-flaky `test_vfr_goes_through_rough_cut_to_a_frame_exact_mas
 **Security:** sources are validated before anything starts (http/https only, no credentials, no localhost/private IPs, no control chars, <=2048 chars; local files must be .mp4/.m4v/.mov); yt-dlp runs as an argv list with `--no-config --no-playlist --max-filesize` and the URL after `--`; ids are `short_NNN` only; `/media` and the Tauri asset scope (`allow_shorts_library`, canonicalised to `<app data>/profiles/shorts_library`) cover only that folder. Critic fixes applied: alternative IP spellings, trailing-dot hosts, DNS names resolving to non-global addresses (`assert_public_host`), UNC paths, local size cap, cancel keeps/syncs saved items, `E_BUSY` for a job during an import, stale `.import-*` sweep, dev-bridge no-ops. Known limits: HTTP redirects to private hosts are not re-checked (yt-dlp follows them); a project that has its own `.studio/editorial_persona.yaml` (or an explicit persona path) does NOT inherit the library entries - only the app-level persona is synced.
 **Not covered / manual:** real yt-dlp download, real ASR on a library clip, and the Rust commands (`cargo test`) are unverified here.
 
+## Zero-trust audit #3 (M13) - findings fixed
+1. **Review screen dead for long episodes:** `review_data` of a 2 h episode (Hebrew cues as ascii escapes) is 2-4 MB but the IPC line cap was 1 MB, so the engine replaced it with `E_PROTOCOL`. Cap is now 16 MB in Python and Rust (docs updated); regression test builds a >1 MB line.
+2. **Library not inherited by projects with their own persona file:** `profiles.load_persona` now merges the live global library into `few_shot` for ANY persona file (hand-written entries kept, library copies never duplicated, files never rewritten); `library_stamp()` is part of decide's cache key in auto mode.
+3. **Cache precision (verified + tested):** taste fields / library / `auto_free` re-run `decide` only; `asr.beam_size` and hotwords re-run `transcribe`; nothing else touches `transcribe`.
+4. **Redirects:** short links are followed by the engine hop by hop (scheme, numeric hosts, non-public addresses validated, cancel-aware, max 5) before yt-dlp sees the final URL. Residual: DNS rebinding between our check and yt-dlp's own resolution/redirects.
+5. **Corrupt/incomplete persona:** always `E_PERSONA_INVALID` (Hebrew); a library sync on a corrupt app persona returns False instead of raising after the Short was saved; sync is serialised with the library lock.
+6. **Frozen build:** `yt-dlp.exe` is searched next to the engine / `PODCASTSTUDIO_YTDLP` / PATH.
+**Verified safe, no change:** 0 Shorts (rationale says "none selected", stale files removed), all Shorts dropped (render skipped), all keeps dropped (`E_TIMELINE_EMPTY`), two dev-server tabs (SSE fan-out, second job -> `E_BUSY`, stale review overrides ignored via decide key), mid-render close (outputs written via temp + replace, process tree killed), 2 h 4K audio path (envelope 2.9 MB, ASR 10-min chunks, block-wise PCM; no whole-file arrays).
+**Still manual / unmeasured:** a real 2 h 4K VFR conform on an 8 GB CPU-only laptop (time, not memory: software H.264 at 4K is slow), real yt-dlp, `cargo test`.
+User guide: `docs/USER_GUIDE_HE.md`.
+
 ## Run the live localhost preview
 ```powershell
 cd backend; .venv\Scripts\python -m podcast_engine dev-server --port 8765 --workspace C:\Podcasts
