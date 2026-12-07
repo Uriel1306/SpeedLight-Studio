@@ -50,6 +50,7 @@ export type H = number;
 export type W = number;
 export type X = number;
 export type Y = number;
+export type EpisodeTitleIdeasCount = number;
 export type ExportNlePerShort = boolean;
 export type FillPolicy = "strict" | "fill_flagged";
 export type HookRules = string[];
@@ -59,6 +60,7 @@ export type MinCount1 = number;
 export type MinDurationSec = number;
 export type OverlapDedupThreshold = number;
 export type QualityFloor = number;
+export type ShortTitleIdeasCount = number;
 export type Channel = "left" | "right" | "mono" | "auto";
 export type Id = string;
 export type Label = string | null;
@@ -172,6 +174,7 @@ export interface Shorts {
   apply_cleanup?: ApplyCleanup;
   aspect?: Aspect;
   crop_9x16?: Crop9X16;
+  episode_title_ideas_count?: EpisodeTitleIdeasCount;
   export_nle_per_short?: ExportNlePerShort;
   fill_policy?: FillPolicy;
   hook_rules?: HookRules;
@@ -181,6 +184,7 @@ export interface Shorts {
   min_duration_sec?: MinDurationSec;
   overlap_dedup_threshold?: OverlapDedupThreshold;
   quality_floor?: QualityFloor;
+  short_title_ideas_count?: ShortTitleIdeasCount;
 }
 export interface Crop9X16 {
   [k: string]: CropBox;

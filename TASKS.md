@@ -110,3 +110,11 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] 64. Review = 2-column workspace: player stage (CC toggle from each video's .srt), details + edits under it, playlist sidebar (full episode pinned, Shorts with thumbnails, duration pills, score badges).
 - [x] 65. Backend thumbnails (ffmpeg `-ss` before `-i`, `-vframes 1 -q:v 4`): `.studio/thumb.jpg` at ingest, `.studio/thumbs/short_<id>.jpg` at decide / more-Shorts render; `thumbnail_path` in ProjectSummary + ReviewShort; `.jpg` on `/media`. Importer per-row stars + reason restored and persisted.
 - [x] 66. gen_schemas, backend + frontend tests, Critic (Sonnet 5.5), one sequential verification, HANDOFF, commit.
+
+## M19 - Channel Style Intelligence & playlist scraper
+- [x] 67. `intelligence/channel.py`: persistent sources (`profiles/channel_intelligence/sources.json`, 2 defaults, URL normalisation + platform), `sync_state.json` (`seen_video_ids`, `last_count`, `last_synced_at`), catalogs.
+- [x] 68. `intelligence/channel_scrape.py`: flat-listing delta sync, checkpoint per item, polite TikTok jitter, YouTube metadata only, TikTok he/iw subtitles -> audio-only + local Whisper (`beam 1`) fallback, per-video errors skipped.
+- [x] 69. `intelligence/channel_style.py`: Gemini synthesis -> `youtube_style_guide.md`, `tiktok_shorts_insights.md`, `editor_thinking_playbook.md`; compact injection into the decide prompts; decide cache key follows the files.
+- [x] 70. Title ideas + YouTube description (`episode_title_ideas_count` / `short_title_ideas_count` steppers), `Decisions.episode_title_ideas|youtube_description`, `Short.title_ideas`, `output/YouTube_Titles_And_Description.txt`, Review panel (copy / set as title).
+- [x] 71. IPC `get_intelligence_status` / `save_playlist_sources` / `sync_playlists` (progress, cancel) / `read_intelligence_file`; Settings section with read-only viewer + scanned items tab.
+- [x] 72. gen_schemas, unit tests, tsc / vitest / build, HANDOFF, commit.

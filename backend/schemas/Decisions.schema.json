@@ -358,6 +358,14 @@
         "samples": 0
       }
     },
+    "episode_title_ideas": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Episode Title Ideas",
+      "type": "array"
+    },
     "inserts": {
       "default": [],
       "items": {
@@ -441,6 +449,11 @@
       },
       "title": "Unresolved Lines",
       "type": "array"
+    },
+    "youtube_description": {
+      "default": "",
+      "title": "Youtube Description",
+      "type": "string"
     }
   },
   "required": [

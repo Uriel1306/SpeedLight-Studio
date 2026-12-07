@@ -107,6 +107,13 @@ async function sendJob(cmd: Record<string, unknown>): Promise<void> {
   }
 }
 
+export const intelligence = {
+  status: () => engine.send({ type: "get_intelligence_status" } as never),
+  save: (urls: string[]) => engine.send({ type: "save_playlist_sources", urls } as never),
+  sync: (insightsOnly = false) => engine.send({ type: "sync_playlists", insights_only: insightsOnly } as never),
+  read: (name: string) => engine.send({ type: "read_intelligence_file", name } as never),
+};
+
 export const actions = {
   send: (c: CommandInput) => engine.send(c as never),
 
@@ -401,6 +408,7 @@ function restoreSession(): void {
   restoreTried = true;
   void engine.send({ type: "get_persona", scope: "app" } as never).catch(() => undefined);
   void engine.send({ type: "list_short_examples" } as never).catch(() => undefined);
+  void intelligence.status().catch(() => undefined);
   const ses = loadSession(storage());
   pendingRestore = { projectDir: ses.projectDir };
   setTimeout(() => {

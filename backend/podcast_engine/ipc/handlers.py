@@ -423,6 +423,86 @@ class Engine:
         if not lib.sync_persona(self._profile_path("app", PERSONA_FILE), default):
             self.emit("warning", code="W_PERSONA_SYNC_FAILED", args={}, severity="high")
 
+    # ---------------------------------------------------------------- channel style intelligence (playlists -> guides)
+    def _emit_intelligence(self, c) -> None:
+        from ..intelligence import channel as ch
+
+        st = ch.read_state()
+        stamps = [v.get("last_synced_at") for v in st.values() if isinstance(v, dict) and v.get("last_synced_at")]
+        busy = self._import is not None and self._import[1].is_alive()
+        self.emit("intelligence_status", re=getattr(c, "id", None), sources=ch.sources_view(), files=ch.file_status(), youtube_items=len(ch.read_catalog("youtube")),
+                  tiktok_items=len(ch.read_catalog("tiktok")), synced_at=max(stamps) if stamps else None, busy=busy)
+
+    def on_get_intelligence_status(self, c: m.GetIntelligenceStatus) -> None:
+        self._emit_intelligence(c)
+
+    def on_save_playlist_sources(self, c: m.SavePlaylistSources) -> None:
+        from ..intelligence import channel as ch
+
+        ch.save_sources(c.urls)
+        self._emit_intelligence(c)
+
+    def on_read_intelligence_file(self, c: m.ReadIntelligenceFile) -> None:
+        from ..intelligence import channel as ch
+
+        self.emit("intelligence_file", re=c.id, **ch.read_file(c.name))
+
+    def _intel_client(self):
+        """The Gemini client for the synthesis (None + a warning when no key is set: the catalogs still sync)."""
+        from ..intelligence.llm_client import make_client
+
+        persona, _ = validate_persona_text(self._read_profile("app", PERSONA_FILE)[0])
+        model = persona.llm.gemini.model if persona else "gemini-3.8-flash"
+        if not self.keys.get("gemini"):
+            self.emit("warning", code="W_AI_SKIPPED_NO_KEY", args={"provider": "gemini"}, severity="low")
+            return None
+        return make_client("gemini", model, allow_cloud=True, keys=dict(self.keys), cache_dir=None)
+
+    def on_sync_playlists(self, c: m.SyncPlaylists) -> None:
+        from ..intelligence import channel as ch
+        from ..intelligence import channel_scrape, channel_style
+
+        with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or (self._import is not None and self._import[1].is_alive()) or self._cleaning:
+                raise EngineError("E_BUSY")
+            if self._download is not None and self._download[1].is_alive():
+                raise EngineError("E_BUSY", details={"reason": "model_download"})
+            token = CancelToken()
+
+            def progress(text: str, i: int = 0, n: int = 0) -> None:
+                self.emit("intelligence_progress", re=c.id, text_he=text, index=i, total=n)
+
+            def work() -> None:
+                res = {"up_to_date": False, "new": 0, "failed": 0, "he_message": ""}
+                written: list[str] = []
+                warns: list[str] = []
+                try:
+                    if not c.insights_only:
+                        res = channel_scrape.sync(cancel=token, on_progress=progress)
+                    if c.insights_only or res["new"] > 0:
+                        client = self._intel_client()
+                        if client is None:
+                            warns.append("W_AI_SKIPPED_NO_KEY")
+                        else:
+                            try:
+                                written = channel_style.synthesize(client, lambda t: progress(t))
+                            except EngineError as e:                   # the scraped data is safe; only the guides are stale
+                                log("intelligence", f"synthesis failed: {e.code}", level="ERROR", exc=e)
+                                warns.append("W_INSIGHTS_FAILED")
+                                self.emit("warning", code="W_INSIGHTS_FAILED", args={"reason": e.code, "technical": e.to_payload()["technical_detail"]}, severity="low")
+                    channel_style.ensure_playbook()
+                    self._emit_intelligence(c)
+                    msg = res["he_message"] or ("התובנות עודכנו" if written else "אין עדיין סרטונים שנסרקו")
+                    self.emit("intelligence_done", re=c.id, he_message=msg, up_to_date=bool(res.get("up_to_date")), new=int(res["new"]), failed=int(res["failed"]),
+                              written=written, warnings=warns)
+                finally:
+                    self._emit_intelligence(c)
+            work.cmd_id = c.id                              # type: ignore[attr-defined]
+            t = threading.Thread(target=lambda: self._run_guarded(work), name="intelligence-sync", daemon=True)
+            self._import = (token, t)
+            t.start()
+        self.ack(c)
+
     def on_list_short_examples(self, c: m.ListShortExamples) -> None:
         self._emit_library(c)
 

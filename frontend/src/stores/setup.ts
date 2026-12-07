@@ -5,7 +5,7 @@ export type Mode = "rough_cut" | "auto";
 export interface SetupChoices {
   mode: Mode;
   allowCloud: boolean;
-  shorts: { min_count: number; max_count: number; min_duration_sec: number; max_duration_sec: number };
+  shorts: { min_count: number; max_count: number; min_duration_sec: number; max_duration_sec: number; episode_title_ideas_count?: number; short_title_ideas_count?: number };
   shortsOn: boolean;
   provider: "gemini" | "anthropic";
   model: string | null;
@@ -14,7 +14,7 @@ export interface SetupChoices {
 }
 
 export const DEFAULT_CHOICES: SetupChoices = {
-  mode: "auto", allowCloud: true, shorts: { min_count: 3, max_count: 8, min_duration_sec: 30, max_duration_sec: 60 }, shortsOn: true,
+  mode: "auto", allowCloud: true, shorts: { min_count: 3, max_count: 8, min_duration_sec: 30, max_duration_sec: 60, episode_title_ideas_count: 5, short_title_ideas_count: 2 }, shortsOn: true,
   provider: "gemini", model: null, pauseForReview: true, autoFree: false,
 };
 

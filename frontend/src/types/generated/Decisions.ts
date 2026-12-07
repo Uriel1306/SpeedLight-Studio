@@ -8,6 +8,7 @@ export type Chapters = {
 }[];
 export type DriftSec = number;
 export type Samples = number;
+export type EpisodeTitleIdeas = string[];
 export type AfterKeep = string | null;
 export type Asset = string;
 export type Line = number | null;
@@ -56,12 +57,14 @@ export type WEnd1 = number;
 export type WStart1 = number;
 export type SponsorBlocks = SponsorBlock[];
 export type UnresolvedLines = number[];
+export type YoutubeDescription = string;
 
 export interface Decisions {
   audio_patches: AudioPatches;
   chapters: Chapters;
   cut_reasons: CutReasons;
   drift: Drift;
+  episode_title_ideas: EpisodeTitleIdeas;
   inserts: Inserts;
   keeps: Keeps;
   markers: Markers;
@@ -73,6 +76,7 @@ export interface Decisions {
   snaps: Snaps;
   sponsor_blocks: SponsorBlocks;
   unresolved_lines: UnresolvedLines;
+  youtube_description: YoutubeDescription;
 }
 export interface CutReasons {
   [k: string]: number;

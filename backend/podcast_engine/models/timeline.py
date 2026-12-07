@@ -81,6 +81,8 @@ class Decisions(Model):
     snaps: list[SnapRecord] = []
     drift: Drift = Drift()
     unresolved_lines: list[int] = []
+    episode_title_ideas: list[str] = []          # N provocative Hebrew title ideas for the full episode (Channel Style Intelligence)
+    youtube_description: str = ""                # ready-to-paste description in the channel's own template
 
 
 # ------------------------------------------------------------------------------ offset map

@@ -60,6 +60,7 @@ export interface AppData {
   persona: EventOf<"persona"> | null;
   library: { items: Record<string, any>[]; dir: string } | null;      // eslint-disable-line @typescript-eslint/no-explicit-any
   libImport: { running: boolean; text: string; done: EventOf<"short_import_done"> | null };
+  intel: { status: EventOf<"intelligence_status"> | null; running: boolean; text: string; done: EventOf<"intelligence_done"> | null; file: EventOf<"intelligence_file"> | null };
   moreShorts: { re: string; dir: string; running: boolean; percent: number; text: string; shorts: Record<string, any>[] | null; rendered: boolean } | null;      // eslint-disable-line @typescript-eslint/no-explicit-any
   inputCopy: { re: string; name: string; copied: number; total: number } | null;      // the raw video being copied into <project>/input/
   assets: EventOf<"assets_map"> | null;
@@ -85,7 +86,7 @@ export function initialData(): AppData {
   return {
     engine: { health: "starting", reason: null, logPath: null, version: null, mode: null }, hardware: null,
     workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
-    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, inputCopy: null, moreShorts: null, assets: null,
+    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, intel: { status: null, running: false, text: "", done: null, file: null }, inputCopy: null, moreShorts: null, assets: null,
     lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0, projectsLoaded: false,
   };
 }
@@ -160,6 +161,14 @@ export function reduce(s: AppData, e: Event): AppData {
       return { ...d, library: { items: e.items, dir: e.library_dir } };
     case "short_import_progress":
       return { ...d, libImport: { running: true, text: e.text_he, done: null } };
+    case "intelligence_status":
+      return { ...d, intel: { ...d.intel, status: e, running: e.busy ? d.intel.running : false } };
+    case "intelligence_progress":
+      return { ...d, intel: { ...d.intel, running: true, text: e.text_he, done: null } };
+    case "intelligence_done":
+      return { ...d, intel: { ...d.intel, running: false, text: "", done: e } };
+    case "intelligence_file":
+      return { ...d, intel: { ...d.intel, file: e } };
     case "short_import_done":
       return { ...d, libImport: { running: false, text: "", done: e } };
     case "persona_validation":
@@ -242,7 +251,8 @@ export function reduce(s: AppData, e: Event): AppData {
       const libImport = d.libImport.running ? { ...d.libImport, running: false, text: "" } : d.libImport;      // a cancelled/failed import never leaves the button disabled
       const inputCopy = d.inputCopy && e.re === d.inputCopy.re ? null : d.inputCopy;
       const moreShorts = d.moreShorts && d.moreShorts.running && e.re === d.moreShorts.re ? { ...d.moreShorts, running: false, text: "" } : d.moreShorts;        // a refused/cancelled copy never leaves the progress bar stuck
-      return { ...d, job, modelsLoading, modelTest, libImport, inputCopy, moreShorts, lastError: { code: e.code, he_message: e.he_message, re: e.re } };
+      const intel = d.intel.running ? { ...d.intel, running: false, text: "" } : d.intel;
+      return { ...d, job, modelsLoading, modelTest, libImport, intel, inputCopy, moreShorts, lastError: { code: e.code, he_message: e.he_message, re: e.re } };
     }
     default:
       return d;

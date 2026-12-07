@@ -1264,6 +1264,393 @@
       "title": "InputsSelected",
       "type": "object"
     },
+    "IntelligenceDone": {
+      "additionalProperties": false,
+      "properties": {
+        "failed": {
+          "default": 0,
+          "title": "Failed",
+          "type": "integer"
+        },
+        "he_message": {
+          "title": "He Message",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "new": {
+          "default": 0,
+          "title": "New",
+          "type": "integer"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "intelligence_done",
+          "default": "intelligence_done",
+          "title": "Type",
+          "type": "string"
+        },
+        "up_to_date": {
+          "default": false,
+          "title": "Up To Date",
+          "type": "boolean"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "written": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Written",
+          "type": "array"
+        }
+      },
+      "required": [
+        "he_message"
+      ],
+      "title": "IntelligenceDone",
+      "type": "object"
+    },
+    "IntelligenceFileEv": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "items": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "intelligence_file",
+          "default": "intelligence_file",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "IntelligenceFileEv",
+      "type": "object"
+    },
+    "IntelligenceProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "index": {
+          "default": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "text_he": {
+          "title": "Text He",
+          "type": "string"
+        },
+        "total": {
+          "default": 0,
+          "title": "Total",
+          "type": "integer"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "intelligence_progress",
+          "default": "intelligence_progress",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "text_he"
+      ],
+      "title": "IntelligenceProgress",
+      "type": "object"
+    },
+    "IntelligenceStatusEv": {
+      "additionalProperties": false,
+      "properties": {
+        "busy": {
+          "default": false,
+          "title": "Busy",
+          "type": "boolean"
+        },
+        "files": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "sources": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "synced_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Synced At"
+        },
+        "tiktok_items": {
+          "title": "Tiktok Items",
+          "type": "integer"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "intelligence_status",
+          "default": "intelligence_status",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "youtube_items": {
+          "title": "Youtube Items",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sources",
+        "files",
+        "youtube_items",
+        "tiktok_items"
+      ],
+      "title": "IntelligenceStatusEv",
+      "type": "object"
+    },
     "JobAccepted": {
       "additionalProperties": false,
       "properties": {
@@ -3416,6 +3803,14 @@
           "title": "Edit Sheet",
           "type": "string"
         },
+        "episode_title_ideas": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Episode Title Ideas",
+          "type": "array"
+        },
         "id": {
           "anyOf": [
             {
@@ -3522,6 +3917,11 @@
           },
           "title": "Warnings",
           "type": "array"
+        },
+        "youtube_description": {
+          "default": "",
+          "title": "Youtube Description",
+          "type": "string"
         }
       },
       "required": [
@@ -3678,6 +4078,14 @@
         "title_he": {
           "title": "Title He",
           "type": "string"
+        },
+        "title_ideas": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Title Ideas",
+          "type": "array"
         },
         "virality": {
           "title": "Virality",
@@ -4563,6 +4971,10 @@
       "input_copied": "#/$defs/InputCopied",
       "input_copy_progress": "#/$defs/InputCopyProgress",
       "inputs_selected": "#/$defs/InputsSelected",
+      "intelligence_done": "#/$defs/IntelligenceDone",
+      "intelligence_file": "#/$defs/IntelligenceFileEv",
+      "intelligence_progress": "#/$defs/IntelligenceProgress",
+      "intelligence_status": "#/$defs/IntelligenceStatusEv",
       "job_accepted": "#/$defs/JobAccepted",
       "job_cancelled": "#/$defs/JobCancelled",
       "job_done": "#/$defs/JobDone",
@@ -4686,6 +5098,18 @@
     },
     {
       "$ref": "#/$defs/ShortImportDone"
+    },
+    {
+      "$ref": "#/$defs/IntelligenceStatusEv"
+    },
+    {
+      "$ref": "#/$defs/IntelligenceProgress"
+    },
+    {
+      "$ref": "#/$defs/IntelligenceDone"
+    },
+    {
+      "$ref": "#/$defs/IntelligenceFileEv"
     },
     {
       "$ref": "#/$defs/AssetsMapEv"

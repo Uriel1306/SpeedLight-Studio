@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { Bidi, Button, Loading, NumberRange, Panel, Skeleton } from "../common/ui";
+import { Bidi, Button, Loading, NumberField, NumberRange, Panel, Skeleton } from "../common/ui";
 import { actions, useApp } from "../../stores/app";
 
 type P = Record<string, any>;   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -25,18 +25,18 @@ export function EditorProfileForm() {
   const saved = String(parsed?.["editor_prompt"] ?? "");
   const [prompt, setPrompt] = useState("");
   const [promptSent, setPromptSent] = useState(false);
-  const [t, setT] = useState({ dur: [30, 60] as [number, number], count: [3, 8] as [number, number], dedup: 70, beam: 5, hot: "" });
+  const [t, setT] = useState({ dur: [30, 60] as [number, number], count: [3, 8] as [number, number], eps: 5, sps: 2, dedup: 70, beam: 5, hot: "" });
   const [techSent, setTechSent] = useState(false);
 
   useEffect(() => { void actions.send({ type: "get_persona", scope: "app" } as never); }, []);
   // Each group reloads only when ITS saved value changed: saving the metrics must not wipe unsaved prompt edits (and vice versa).
   useEffect(() => { if (parsed) setPrompt(saved); }, [parsed !== null, saved]);   // eslint-disable-line react-hooks/exhaustive-deps
   const sh = (parsed?.["shorts"] ?? {}) as P, asr = (parsed?.["asr"] ?? {}) as P;
-  const techKey = JSON.stringify([sh["min_duration_sec"], sh["max_duration_sec"], sh["min_count"], sh["max_count"], sh["overlap_dedup_threshold"], asr["beam_size"], asr["hotwords"]]);
+  const techKey = JSON.stringify([sh["min_duration_sec"], sh["max_duration_sec"], sh["min_count"], sh["max_count"], sh["episode_title_ideas_count"], sh["short_title_ideas_count"], sh["overlap_dedup_threshold"], asr["beam_size"], asr["hotwords"]]);
   useEffect(() => {
     if (!parsed) return;
     setT({
-      dur: [sh["min_duration_sec"] ?? 30, sh["max_duration_sec"] ?? 60], count: [sh["min_count"] ?? 3, sh["max_count"] ?? 8],
+      dur: [sh["min_duration_sec"] ?? 30, sh["max_duration_sec"] ?? 60], count: [sh["min_count"] ?? 3, sh["max_count"] ?? 8], eps: sh["episode_title_ideas_count"] ?? 5, sps: sh["short_title_ideas_count"] ?? 2,
       dedup: Math.round((sh["overlap_dedup_threshold"] ?? 0.7) * 100), beam: asr["beam_size"] ?? 5, hot: ((asr["hotwords"] ?? []) as string[]).join(", "),
     });
   }, [techKey]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -49,7 +49,7 @@ export function EditorProfileForm() {
     if (window.confirm("לשחזר את הפרומפט המקורי של «למי אכפת»? השינויים שלכם בפרומפט יוחלפו.")) { patch({ editor_prompt: null }); setPromptSent(true); }
   };
   const saveTech = () => {
-    patch({ "shorts.min_duration_sec": t.dur[0], "shorts.max_duration_sec": t.dur[1], "shorts.min_count": t.count[0], "shorts.max_count": t.count[1],
+    patch({ "shorts.min_duration_sec": t.dur[0], "shorts.max_duration_sec": t.dur[1], "shorts.min_count": t.count[0], "shorts.max_count": t.count[1], "shorts.episode_title_ideas_count": t.eps, "shorts.short_title_ideas_count": t.sps,
             "shorts.overlap_dedup_threshold": t.dedup / 100, "asr.beam_size": t.beam, "asr.hotwords": toList(t.hot) });
     setTechSent(true);
   };
@@ -90,6 +90,8 @@ export function EditorProfileForm() {
           <NumberRange label="אורך שורט" unit=" שניות" min={15} max={180} step={5} low={t.dur[0]} high={t.dur[1]}
                        onChange={(lo, hi) => hi - lo >= 10 && setTech("dur")([lo, hi])} />
           <NumberRange label="כמות שורטס לפרק" min={1} max={20} low={t.count[0]} high={t.count[1]} onChange={(lo, hi) => setTech("count")([lo, hi])} />
+          <NumberField label="כמות רעיונות לכותרות פודקאסט" min={0} max={20} value={t.eps} onChange={setTech("eps")} />
+          <NumberField label="כמות רעיונות לכותרות לכל שורט" min={0} max={10} value={t.sps} onChange={setTech("sps")} />
           <div className="space-y-1 text-[12px]">
             <div className="flex justify-between"><span className="text-slate-300">סף מיזוג שורטס חופפים</span><Bidi mono>{t.dedup}%</Bidi></div>
             <input aria-label="סף מיזוג שורטס חופפים" type="range" min={50} max={90} step={5} value={t.dedup} className="w-full accent-brand-500"

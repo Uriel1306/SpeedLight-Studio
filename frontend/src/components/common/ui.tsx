@@ -72,6 +72,16 @@ export function NumberBox({ label, value, min, max, step = 1, onCommit }: { labe
   );
 }
 
+/** One labelled numeric stepper (e.g. the title-ideas counts). */
+export function NumberField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+  return (
+    <div className="space-y-1">
+      <div className="text-[12px] text-slate-300">{label}</div>
+      <NumberBox label={label} value={value} min={min} max={max} onCommit={onChange} />
+    </div>
+  );
+}
+
 /** A min/max pair as two numeric steppers (replaces the old dual slider). `onChange` may refuse a pair (the caller keeps its own value then). */
 export function NumberRange({ min, max, step = 1, low, high, onChange, label, unit = "" }: {
   min: number; max: number; step?: number; low: number; high: number; unit?: string; label: string;

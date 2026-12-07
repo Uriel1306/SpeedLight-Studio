@@ -8,6 +8,7 @@ from ..core.atomic import write_bytes_atomic
 from ..core.errors import EngineError
 from ..export import captions_writer as cw
 from ..export import edit_sheet
+from ..intelligence import channel_style
 from ..export import edl_markers, fcpxml_writer, nle_common, otio_writer, xmeml_writer
 from ..export.master_render import render_master
 from ..models.timeline import Decisions, OffsetMap
@@ -54,9 +55,14 @@ def run_export(ctx: jobs.JobContext) -> dict[str, str]:
         "txt": out_dir / "Full_Podcast_Transcript.txt",
         "timecodes": out_dir / "timecodes_report.txt",
         "edit_sheet": out_dir / "Edit_Sheet_HE.txt",
+        "titles": out_dir / "YouTube_Titles_And_Description.txt",
     }
     write_bytes_atomic(files["srt"], cw.write_srt(cues, sub.rtl_mode == "rlm", sub.bom))
     write_bytes_atomic(files["txt"], cw.write_txt(tr, omap, sub.bom))
+    if dec.episode_title_ideas or dec.youtube_description or any(s.get("title_ideas") for s in dec.shorts):
+        write_bytes_atomic(files["titles"], channel_style.render_titles_txt(dec).encode("utf-8"))
+    else:
+        files.pop("titles")
     write_bytes_atomic(files["edit_sheet"], edit_sheet.render(ctx.meta.display_name, dec.keeps, tr).encode("utf-8"))
     write_bytes_atomic(files["timecodes"], cw.write_timecodes(omap, {k.id: k.confidence for k in dec.keeps}))
     files.update(write_nle(ctx, omap, out_dir))

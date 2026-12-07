@@ -580,6 +580,60 @@
       "title": "GetEpisodeMetrics",
       "type": "object"
     },
+    "GetIntelligenceStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "get_intelligence_status",
+          "default": "get_intelligence_status",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "GetIntelligenceStatus",
+      "type": "object"
+    },
     "GetPersona": {
       "additionalProperties": false,
       "properties": {
@@ -1434,6 +1488,67 @@
       "title": "PreviewText",
       "type": "object"
     },
+    "ReadIntelligenceFile": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "read_intelligence_file",
+          "default": "read_intelligence_file",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ReadIntelligenceFile",
+      "type": "object"
+    },
     "RenderMoreShorts": {
       "additionalProperties": false,
       "description": "Render the pending extra Shorts (`ids` = only those; the other pending ones are discarded).",
@@ -1765,6 +1880,70 @@
         "yaml_text"
       ],
       "title": "SavePersona",
+      "type": "object"
+    },
+    "SavePlaylistSources": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "save_playlist_sources",
+          "default": "save_playlist_sources",
+          "title": "Type",
+          "type": "string"
+        },
+        "urls": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Urls",
+          "type": "array"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "urls"
+      ],
+      "title": "SavePlaylistSources",
       "type": "object"
     },
     "ScanProject": {
@@ -2344,6 +2523,65 @@
       "title": "SubmitReview",
       "type": "object"
     },
+    "SyncPlaylists": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "insights_only": {
+          "default": false,
+          "title": "Insights Only",
+          "type": "boolean"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "sync_playlists",
+          "default": "sync_playlists",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "SyncPlaylists",
+      "type": "object"
+    },
     "TestModel": {
       "additionalProperties": false,
       "properties": {
@@ -2831,6 +3069,7 @@
       "generate_more_shorts": "#/$defs/GenerateMoreShorts",
       "get_assets_map": "#/$defs/GetAssetsMap",
       "get_episode_metrics": "#/$defs/GetEpisodeMetrics",
+      "get_intelligence_status": "#/$defs/GetIntelligenceStatus",
       "get_persona": "#/$defs/GetPersona",
       "get_review": "#/$defs/GetReview",
       "import_input_video": "#/$defs/ImportInputVideo",
@@ -2843,15 +3082,18 @@
       "ping": "#/$defs/Ping",
       "preview_request": "#/$defs/PreviewRequest",
       "preview_text": "#/$defs/PreviewText",
+      "read_intelligence_file": "#/$defs/ReadIntelligenceFile",
       "render_more_shorts": "#/$defs/RenderMoreShorts",
       "save_assets_map": "#/$defs/SaveAssetsMap",
       "save_persona": "#/$defs/SavePersona",
+      "save_playlist_sources": "#/$defs/SavePlaylistSources",
       "scan_project": "#/$defs/ScanProject",
       "select_inputs": "#/$defs/SelectInputs",
       "set_api_keys": "#/$defs/SetApiKeys",
       "shutdown": "#/$defs/Shutdown",
       "start_job": "#/$defs/StartJob",
       "submit_review": "#/$defs/SubmitReview",
+      "sync_playlists": "#/$defs/SyncPlaylists",
       "test_model": "#/$defs/TestModel",
       "update_project_meta": "#/$defs/UpdateProjectMeta",
       "update_short_example": "#/$defs/UpdateShortExample",
@@ -2930,6 +3172,18 @@
     },
     {
       "$ref": "#/$defs/PatchPersona"
+    },
+    {
+      "$ref": "#/$defs/GetIntelligenceStatus"
+    },
+    {
+      "$ref": "#/$defs/SavePlaylistSources"
+    },
+    {
+      "$ref": "#/$defs/SyncPlaylists"
+    },
+    {
+      "$ref": "#/$defs/ReadIntelligenceFile"
     },
     {
       "$ref": "#/$defs/ListShortExamples"

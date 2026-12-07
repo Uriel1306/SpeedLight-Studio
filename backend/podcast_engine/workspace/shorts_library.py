@@ -199,7 +199,7 @@ def download_url(url: str, dest_dir: Path, cancel: CancelToken | None = None, ru
 
 
 # --------------------------------------------------------------------------- transcription (local, same worker as an episode)
-def transcribe_clip(video: Path, work: Path, cancel: CancelToken | None = None) -> tuple[list[dict], float]:
+def transcribe_clip(video: Path, work: Path, cancel: CancelToken | None = None, beam: int = 5) -> tuple[list[dict], float]:
     """-> (words, duration_sec). One ffmpeg pass to 16 kHz mono, then the existing ASR worker on <=2-minute chunks."""
     info = ffprobe_json(video)
     if not any(s.get("codec_type") == "audio" for s in info.get("streams", [])):
@@ -226,7 +226,7 @@ def transcribe_clip(video: Path, work: Path, cancel: CancelToken | None = None) 
 
     cmd = [sys.executable, *(["asr-worker"] if getattr(sys, "frozen", False) else ["-m", "podcast_engine.pipeline.asr_worker"]),
            "--model", str(model), "--wav", str(wav), "--plan", str(asr / "plan.json"), "--out", str(asr), "--threads", str(plan.cpu_threads),
-           "--compute-type", prof.compute_type, "--device", prof.device, "--beam", "5"]
+           "--compute-type", prof.compute_type, "--device", prof.device, "--beam", str(beam)]
     res = run(cmd, cancel=cancel, cwd=Path(__file__).resolve().parents[2], check=False, stage="shorts_library")
     words: list[dict] = []
     for c in chunks:

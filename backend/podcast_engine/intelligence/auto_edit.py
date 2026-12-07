@@ -101,6 +101,10 @@ def persona_block(p: Persona) -> str:
         if ex.transcript_excerpt:
             head += f"\n  קטע: {ex.transcript_excerpt}"
         L.append(f"{head}\n  {'למה עבד' if ex.is_good else 'למה נכשל'}: {ex.why_it_worked if ex.is_good else ex.why_it_failed}")
+    from .channel_style import channel_context
+
+    if ctx := channel_context():
+        L.append(ctx)
     return "\n".join(L)
 
 
@@ -440,7 +444,7 @@ def effective(persona: Persona, settings) -> Persona:
     upd: dict = {}
     if settings.shorts is not None:
         try:
-            merged = type(persona.shorts).model_validate({**persona.shorts.model_dump(), **settings.shorts.model_dump()})
+            merged = type(persona.shorts).model_validate({**persona.shorts.model_dump(), **settings.shorts.model_dump(exclude_none=True)})
             if merged.min_count > merged.max_count or merged.min_duration_sec > merged.max_duration_sec:
                 raise ValueError("min exceeds max")
             upd["shorts"] = merged

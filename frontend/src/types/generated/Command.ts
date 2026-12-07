@@ -24,6 +24,10 @@ export type Command =
   | ValidatePersona
   | SavePersona
   | PatchPersona
+  | GetIntelligenceStatus
+  | SavePlaylistSources
+  | SyncPlaylists
+  | ReadIntelligenceFile
   | ListShortExamples
   | ImportShortExamples
   | UpdateShortExample
@@ -207,10 +211,33 @@ export type V22 = number;
 export type Id23 = string | null;
 export type Job23 = string | null;
 export type Ts23 = string | null;
-export type Type23 = "list_short_examples";
+export type Type23 = "get_intelligence_status";
 export type V23 = number;
-export type AnalyzeWithAi = boolean;
 export type Id24 = string | null;
+export type Job24 = string | null;
+export type Ts24 = string | null;
+export type Type24 = "save_playlist_sources";
+export type Urls = string[];
+export type V24 = number;
+export type Id25 = string | null;
+export type InsightsOnly = boolean;
+export type Job25 = string | null;
+export type Ts25 = string | null;
+export type Type25 = "sync_playlists";
+export type V25 = number;
+export type Id26 = string | null;
+export type Job26 = string | null;
+export type Name = string;
+export type Ts26 = string | null;
+export type Type26 = "read_intelligence_file";
+export type V26 = number;
+export type Id27 = string | null;
+export type Job27 = string | null;
+export type Ts27 = string | null;
+export type Type27 = "list_short_examples";
+export type V27 = number;
+export type AnalyzeWithAi = boolean;
+export type Id28 = string | null;
 export type DisplayName2 = string | null;
 export type IsGood = boolean | null;
 export type Note = string | null;
@@ -218,39 +245,39 @@ export type Rating = number;
 export type Reason = string | null;
 export type Source1 = string;
 export type Items = ShortSource[];
-export type Job24 = string | null;
-export type Ts24 = string | null;
-export type Type24 = "import_short_examples";
-export type V24 = number;
-export type Id25 = string | null;
-export type Job25 = string | null;
-export type ShortId = string;
-export type Ts25 = string | null;
-export type Type25 = "update_short_example";
-export type V25 = number;
-export type Id26 = string | null;
-export type Job26 = string | null;
-export type ShortId1 = string;
-export type Ts26 = string | null;
-export type Type26 = "delete_short_example";
-export type V26 = number;
-export type Id27 = string | null;
-export type Job27 = string | null;
-export type Scope3 = string;
-export type Ts27 = string | null;
-export type Type27 = "get_assets_map";
-export type V27 = number;
-export type Id28 = string | null;
 export type Job28 = string | null;
-export type Scope4 = string;
 export type Ts28 = string | null;
-export type Type28 = "save_assets_map";
+export type Type28 = "import_short_examples";
 export type V28 = number;
+export type Id29 = string | null;
+export type Job29 = string | null;
+export type ShortId = string;
+export type Ts29 = string | null;
+export type Type29 = "update_short_example";
+export type V29 = number;
+export type Id30 = string | null;
+export type Job30 = string | null;
+export type ShortId1 = string;
+export type Ts30 = string | null;
+export type Type30 = "delete_short_example";
+export type V30 = number;
+export type Id31 = string | null;
+export type Job31 = string | null;
+export type Scope3 = string;
+export type Ts31 = string | null;
+export type Type31 = "get_assets_map";
+export type V31 = number;
+export type Id32 = string | null;
+export type Job32 = string | null;
+export type Scope4 = string;
+export type Ts32 = string | null;
+export type Type32 = "save_assets_map";
+export type V32 = number;
 export type YamlText2 = string;
 export type Force = boolean;
 export type FromStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
-export type Id29 = string | null;
-export type Job29 = string | null;
+export type Id33 = string | null;
+export type Job33 = string | null;
 export type Mode = "auto" | "rough_cut";
 export type ProjectDir11 = string;
 export type AllowCloud1 = boolean;
@@ -268,38 +295,38 @@ export type MaxCount = number;
 export type MaxDurationSec = number;
 export type MinCount = number;
 export type MinDurationSec = number;
-export type Ts29 = string | null;
-export type Type29 = "start_job";
-export type UntilStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
-export type V29 = number;
-export type Id30 = string | null;
-export type Job30 = string | null;
-export type Ts30 = string | null;
-export type Type30 = "submit_review";
-export type V30 = number;
-export type Id31 = string | null;
-export type Job31 = string | null;
-export type Ts31 = string | null;
-export type Type31 = "cancel";
-export type V31 = number;
-export type Id32 = string | null;
-export type Job32 = string | null;
-export type ProjectDir12 = string;
-export type SrcIn = number;
-export type SrcOut = number;
-export type Ts32 = string | null;
-export type Type32 = "preview_request";
-export type V32 = number;
-export type Id33 = string | null;
-export type Job33 = string | null;
 export type Ts33 = string | null;
-export type Type33 = "ping";
+export type Type33 = "start_job";
+export type UntilStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
 export type V33 = number;
 export type Id34 = string | null;
 export type Job34 = string | null;
 export type Ts34 = string | null;
-export type Type34 = "shutdown";
+export type Type34 = "submit_review";
 export type V34 = number;
+export type Id35 = string | null;
+export type Job35 = string | null;
+export type Ts35 = string | null;
+export type Type35 = "cancel";
+export type V35 = number;
+export type Id36 = string | null;
+export type Job36 = string | null;
+export type ProjectDir12 = string;
+export type SrcIn = number;
+export type SrcOut = number;
+export type Ts36 = string | null;
+export type Type36 = "preview_request";
+export type V36 = number;
+export type Id37 = string | null;
+export type Job37 = string | null;
+export type Ts37 = string | null;
+export type Type37 = "ping";
+export type V37 = number;
+export type Id38 = string | null;
+export type Job38 = string | null;
+export type Ts38 = string | null;
+export type Type38 = "shutdown";
+export type V38 = number;
 
 export interface Init {
   anthropic_api_key?: AnthropicApiKey;
@@ -537,21 +564,52 @@ export interface PatchPersona {
 export interface Fields {
   [k: string]: unknown;
 }
-export interface ListShortExamples {
+export interface GetIntelligenceStatus {
   id?: Id23;
   job?: Job23;
   ts?: Ts23;
   type: Type23;
   v?: V23;
 }
-export interface ImportShortExamples {
-  analyze_with_ai?: AnalyzeWithAi;
+export interface SavePlaylistSources {
   id?: Id24;
-  items: Items;
   job?: Job24;
   ts?: Ts24;
   type: Type24;
+  urls: Urls;
   v?: V24;
+}
+export interface SyncPlaylists {
+  id?: Id25;
+  insights_only?: InsightsOnly;
+  job?: Job25;
+  ts?: Ts25;
+  type: Type25;
+  v?: V25;
+}
+export interface ReadIntelligenceFile {
+  id?: Id26;
+  job?: Job26;
+  name: Name;
+  ts?: Ts26;
+  type: Type26;
+  v?: V26;
+}
+export interface ListShortExamples {
+  id?: Id27;
+  job?: Job27;
+  ts?: Ts27;
+  type: Type27;
+  v?: V27;
+}
+export interface ImportShortExamples {
+  analyze_with_ai?: AnalyzeWithAi;
+  id?: Id28;
+  items: Items;
+  job?: Job28;
+  ts?: Ts28;
+  type: Type28;
+  v?: V28;
 }
 export interface ShortSource {
   display_name?: DisplayName2;
@@ -563,53 +621,53 @@ export interface ShortSource {
 }
 export interface UpdateShortExample {
   fields: Fields1;
-  id?: Id25;
-  job?: Job25;
+  id?: Id29;
+  job?: Job29;
   short_id: ShortId;
-  ts?: Ts25;
-  type: Type25;
-  v?: V25;
+  ts?: Ts29;
+  type: Type29;
+  v?: V29;
 }
 export interface Fields1 {
   [k: string]: unknown;
 }
 export interface DeleteShortExample {
-  id?: Id26;
-  job?: Job26;
+  id?: Id30;
+  job?: Job30;
   short_id: ShortId1;
-  ts?: Ts26;
-  type: Type26;
-  v?: V26;
+  ts?: Ts30;
+  type: Type30;
+  v?: V30;
 }
 export interface GetAssetsMap {
-  id?: Id27;
-  job?: Job27;
+  id?: Id31;
+  job?: Job31;
   scope?: Scope3;
-  ts?: Ts27;
-  type: Type27;
-  v?: V27;
+  ts?: Ts31;
+  type: Type31;
+  v?: V31;
 }
 export interface SaveAssetsMap {
-  id?: Id28;
-  job?: Job28;
+  id?: Id32;
+  job?: Job32;
   scope?: Scope4;
-  ts?: Ts28;
-  type: Type28;
-  v?: V28;
+  ts?: Ts32;
+  type: Type32;
+  v?: V32;
   yaml_text: YamlText2;
 }
 export interface StartJob {
   force?: Force;
   from_stage?: FromStage;
-  id?: Id29;
-  job?: Job29;
+  id?: Id33;
+  job?: Job33;
   mode?: Mode;
   project_dir: ProjectDir11;
   settings?: RunSettings | null;
-  ts?: Ts29;
-  type: Type29;
+  ts?: Ts33;
+  type: Type33;
   until_stage?: UntilStage;
-  v?: V29;
+  v?: V33;
 }
 export interface RunSettings {
   allow_cloud?: AllowCloud1;
@@ -635,44 +693,44 @@ export interface ShortsRange {
   min_duration_sec?: MinDurationSec;
 }
 export interface SubmitReview {
-  id?: Id30;
-  job?: Job30;
+  id?: Id34;
+  job?: Job34;
   review?: Review;
-  ts?: Ts30;
-  type: Type30;
-  v?: V30;
+  ts?: Ts34;
+  type: Type34;
+  v?: V34;
 }
 export interface Review {
   [k: string]: unknown;
 }
 export interface Cancel {
-  id?: Id31;
-  job?: Job31;
-  ts?: Ts31;
-  type: Type31;
-  v?: V31;
+  id?: Id35;
+  job?: Job35;
+  ts?: Ts35;
+  type: Type35;
+  v?: V35;
 }
 export interface PreviewRequest {
-  id?: Id32;
-  job?: Job32;
+  id?: Id36;
+  job?: Job36;
   project_dir: ProjectDir12;
   src_in: SrcIn;
   src_out: SrcOut;
-  ts?: Ts32;
-  type: Type32;
-  v?: V32;
+  ts?: Ts36;
+  type: Type36;
+  v?: V36;
 }
 export interface Ping {
-  id?: Id33;
-  job?: Job33;
-  ts?: Ts33;
-  type: Type33;
-  v?: V33;
+  id?: Id37;
+  job?: Job37;
+  ts?: Ts37;
+  type: Type37;
+  v?: V37;
 }
 export interface Shutdown {
-  id?: Id34;
-  job?: Job34;
-  ts?: Ts34;
-  type: Type34;
-  v?: V34;
+  id?: Id38;
+  job?: Job38;
+  ts?: Ts38;
+  type: Type38;
+  v?: V38;
 }

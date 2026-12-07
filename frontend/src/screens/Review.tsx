@@ -4,6 +4,7 @@ import { inProject, Thumb } from "../components/common/Thumb";
 import { Badge, Bidi, Button, Card, Loading, Skeleton } from "../components/common/ui";
 import { MoreShortsPanel } from "../components/hub/MoreShortsPanel";
 import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
+import { EpisodeTitles, IdeaList } from "../components/review/TitleIdeas";
 import { EditSheet } from "../components/review/EditSheet";
 import { NleTimeline } from "../components/review/NleTimeline";
 import { VideoPlayer } from "../components/player/VideoPlayer";
@@ -205,6 +206,12 @@ export function Review() {
               <input aria-label={`כותרת ${short.id}`} maxLength={80} value={titles[short.id] ?? short.title_he} placeholder="ללא כותרת" dir="auto"
                      onChange={(e) => setTitles((t) => ({ ...t, [short.id]: e.target.value }))}
                      className="w-full border-transparent bg-transparent px-2 py-1.5 text-[18px] font-semibold text-slate-100 hover:border-ink-700 focus:border-brand-400" />
+              {(short.title_ideas ?? []).length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[12px] text-slate-400">רעיונות לכותרת (לחיצה מגדירה ככותרת השורט ומעתיקה)</div>
+                  <IdeaList ideas={short.title_ideas ?? []} hint="הגדרה ככותרת השורט" testId={`ideas-${short.id}`} onPick={(t) => setTitles((x) => ({ ...x, [short.id]: t }))} />
+                </div>
+              )}
               <p data-testid={`rationale-${short.id}`} className="text-[13px] leading-relaxed text-slate-300">{short.rationale_line}</p>
               <div className="flex flex-wrap items-center gap-3 border-t border-white/[0.05] pt-3 text-[13px]">
                 <label className="flex items-center gap-1.5"><input type="checkbox" aria-label={`לכלול ${short.id}`} checked={!dropShorts.has(short.id)} onChange={() => toggle(dropShorts, short.id, setDropShorts)} />לכלול בייצוא</label>
@@ -273,6 +280,7 @@ export function Review() {
                   })}
                 </ul>
               </Card>
+              <EpisodeTitles ideas={review.episode_title_ideas ?? []} description={review.youtube_description ?? ""} />
               {review.edit_sheet && <EditSheet text={review.edit_sheet} />}
               {(review.chapters.length > 0 || review.markers.length > 0) && (
                 <Card className="grid gap-4 md:grid-cols-2">

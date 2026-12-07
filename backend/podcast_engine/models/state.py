@@ -55,6 +55,8 @@ class ShortsRange(Model):
     max_count: int = Field(8, ge=0, le=50)
     min_duration_sec: int = Field(30, ge=5, le=180)
     max_duration_sec: int = Field(60, ge=5, le=180)
+    episode_title_ideas_count: int | None = Field(None, ge=0, le=20)     # None = the persona's value
+    short_title_ideas_count: int | None = Field(None, ge=0, le=10)
 
     @model_validator(mode="after")
     def _ordered(self) -> "ShortsRange":

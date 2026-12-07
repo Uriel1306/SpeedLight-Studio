@@ -603,7 +603,7 @@ describe("Editor customisation: one prompt + four technical controls (no YAML)",
     fireEvent.click(within(strip).getByRole("button", { name: "שמירת המדדים" }));
     await flush();
     expect(sentFields()).toEqual({ "shorts.min_duration_sec": 30, "shorts.max_duration_sec": 90, "shorts.min_count": 3, "shorts.max_count": 5,
-      "shorts.overlap_dedup_threshold": 0.55, "asr.beam_size": 1, "asr.hotwords": ["גוגיאל", "למי אכפת", "עינת"] });
+      "shorts.episode_title_ideas_count": 5, "shorts.short_title_ideas_count": 2, "shorts.overlap_dedup_threshold": 0.55, "asr.beam_size": 1, "asr.hotwords": ["גוגיאל", "למי אכפת", "עינת"] });
   });
 
   it("saving the technical metrics keeps unsaved prompt edits (and the other way round)", async () => {

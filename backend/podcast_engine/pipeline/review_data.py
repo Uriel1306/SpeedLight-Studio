@@ -211,7 +211,8 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
               "alternatives": [{"edge": side, **x} for side in ("start", "end") for x in alts.get((k.id, side), [])]} for k in dec.keeps]
     shorts = [{"id": s["id"], "title_he": s.get("title_he", ""), "virality": s.get("virality", 0),
                "start_sec": round(t0(s["w_start"]), 3), "end_sec": round(t1(s["w_end"]), 3),
-               "fit": s.get("fit", s.get("rationale", {}).get("fit", "in_range")), "rationale_line": rationale.one_line(s)}
+               "fit": s.get("fit", s.get("rationale", {}).get("fit", "in_range")), "rationale_line": rationale.one_line(s),
+               "title_ideas": list(s.get("title_ideas", []))}
               for s in dec.shorts]
     return {
         "keeps": keeps, "shorts": shorts,
@@ -220,6 +221,7 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
         "markers": [{"category": m.category, "at_sec": round(t0(m.at_word if m.at_word is not None else 0), 3), "note": m.note}
                     for m in dec.markers],
         "sponsor_blocks": [{"start_sec": round(t0(b.w_start), 3), "end_sec": round(t1(b.w_end), 3)} for b in dec.sponsor_blocks],
+        "episode_title_ideas": list(dec.episode_title_ideas), "youtube_description": dec.youtube_description,
         "unresolved_lines": len(dec.unresolved_lines), "drift_sec": dec.drift.drift_sec,
         "source_duration_sec": round(t1(n - 1), 3) if n else 0.0,
         "cues": [{"start": round(s.start, 3), "end": round(s.end, 3), "text": s.text[:MAX_CUE_CHARS]} for s in tr.sentences],

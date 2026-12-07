@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { Badge, Bidi, Button, Card, Loading, NumberRange, Progress, Skeleton } from "../components/common/ui";
+import { Badge, Bidi, Button, Card, Loading, NumberField, NumberRange, Progress, Skeleton } from "../components/common/ui";
 import { ExamplePicker } from "../components/settings/ExamplePicker";
 import { ModelPicker } from "../components/settings/ModelPicker";
 import { codeText, formatBytes } from "../i18n/he";
@@ -108,6 +108,10 @@ export function NewProject() {
                                onChange={(lo, hi) => actions.setChoices({ shorts: { ...choices.shorts, min_count: lo, max_count: hi } })} />
                   <NumberRange label="אורך שורט" unit=" שניות" min={15} max={180} step={5} low={choices.shorts.min_duration_sec} high={choices.shorts.max_duration_sec}
                                onChange={(lo, hi) => hi - lo >= 10 && actions.setChoices({ shorts: { ...choices.shorts, min_duration_sec: lo, max_duration_sec: hi } })} />
+                  <NumberField label="כמות רעיונות לכותרות פודקאסט" min={0} max={20} value={choices.shorts.episode_title_ideas_count ?? 5}
+                               onChange={(v) => actions.setChoices({ shorts: { ...choices.shorts, episode_title_ideas_count: v } })} />
+                  <NumberField label="כמות רעיונות לכותרות לכל שורט" min={0} max={10} value={choices.shorts.short_title_ideas_count ?? 2}
+                               onChange={(v) => actions.setChoices({ shorts: { ...choices.shorts, short_title_ideas_count: v } })} />
                 </div>
                 <ExamplePicker selected={selected} onSelect={setSelected} defaultOpen />
               </>

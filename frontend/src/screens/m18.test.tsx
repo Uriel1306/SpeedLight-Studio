@@ -438,3 +438,95 @@ describe("Edit sheet + appearance", () => {
     expect(document.documentElement.dataset["theme"]).toBe("dark");
   });
 });
+
+describe("Channel Style Intelligence: Settings + Review", () => {
+  const status = (over: Record<string, unknown> = {}) => ({
+    type: "intelligence_status", busy: false, youtube_items: 12, tiktok_items: 8, synced_at: "2026-12-01T10:00:00+00:00",
+    files: [], sources: [
+      { url: "https://www.tiktok.com/@einatholland/playlist/x-1", platform: "tiktok", last_count: 8, last_synced_at: null, seen: 8 },
+      { url: "https://www.youtube.com/playlist?list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I", platform: "youtube", last_count: 12, last_synced_at: null, seen: 12 }], ...over });
+
+  async function settings() {
+    await boot();
+    await act(async () => { nav.go("settings"); });
+    await emit(status());
+  }
+
+  it("lists the saved playlists with the last sync summary, adds and removes sources", async () => {
+    await settings();
+    const sec = screen.getByTestId("intelligence");
+    expect(within(sec).getAllByRole("button", { name: "הסר פלייליסט" })).toHaveLength(2);
+    expect(screen.getByTestId("intel-summary").textContent).toContain("12");
+    fireEvent.change(within(sec).getByLabelText("כתובת פלייליסט"), { target: { value: "https://www.youtube.com/playlist?list=PLabcdefghij" } });
+    fireEvent.click(within(sec).getByRole("button", { name: "הוסף פלייליסט" }));
+    await flush();
+    expect(bridge.commands("save_playlist_sources").at(-1)).toMatchObject({ urls: expect.arrayContaining(["https://www.youtube.com/playlist?list=PLabcdefghij"]) });
+    fireEvent.click(within(sec).getAllByRole("button", { name: "הסר פלייליסט" })[0]!);
+    await flush();
+    expect(bridge.commands("save_playlist_sources").at(-1)).toMatchObject({ urls: [expect.stringContaining("youtube.com")] });
+  });
+
+  it("sync shows live progress, can be cancelled, and reports 'all up to date'", async () => {
+    await settings();
+    fireEvent.click(screen.getByRole("button", { name: "בדוק וסנכרן סרטונים חדשים" }));
+    await flush();
+    expect(bridge.commands("sync_playlists").at(-1)).toMatchObject({ insights_only: false });
+    await emit({ type: "intelligence_progress", text_he: "מעבד 14/86...", index: 14, total: 86 });
+    expect(screen.getByTestId("intel-progress").textContent).toContain("מעבד 14/86");
+    expect(screen.getByRole("button", { name: "בדוק וסנכרן סרטונים חדשים" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+    await flush();
+    expect(bridge.commands("cancel")).toHaveLength(1);
+    await emit({ type: "intelligence_done", he_message: "הכול מעודכן — אין סרטונים חדשים", up_to_date: true, new: 0, failed: 0, written: [], warnings: [] });
+    expect(screen.getByTestId("intel-progress").textContent).toBe("הכול מעודכן — אין סרטונים חדשים");
+    fireEvent.click(screen.getByRole("button", { name: "רענן תובנות" }));
+    await flush();
+    expect(bridge.commands("sync_playlists").at(-1)).toMatchObject({ insights_only: true });
+  });
+
+  it("the viewer is read-only: guides as text, scanned items with platform badge, link and preview", async () => {
+    await settings();
+    fireEvent.click(screen.getByRole("tab", { name: "מדריך סגנון יוטיוב" }));
+    await flush();
+    expect(bridge.commands("read_intelligence_file").at(-1)).toMatchObject({ name: "youtube_style_guide" });
+    await emit({ type: "intelligence_file", name: "youtube_style_guide", text: "# תמצית\n- כותרות קצרות", items: [] });
+    const v = screen.getByTestId("intel-viewer");
+    expect(v.textContent).toContain("כותרות קצרות");
+    expect(v.tagName).toBe("PRE");
+    expect(screen.queryByRole("textbox", { name: /מדריך/ })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "סרטונים שנסרקו" }));
+    await emit({ type: "intelligence_file", name: "catalog", text: "", items: [{ id: "1", platform: "tiktok", title: "כותרת טיק", url: "https://tiktok.com/v/1", preview: "תמלול לדוגמה", source: "whisper" }] });
+    const row = within(screen.getByTestId("intel-catalog")).getByRole("link", { name: "כותרת טיק" });
+    expect(row.getAttribute("href")).toBe("https://tiktok.com/v/1");
+    expect(screen.getByTestId("intel-catalog").textContent).toContain("תמלול לדוגמה");
+  });
+
+  it("the title-ideas counts are numeric steppers next to the Shorts count (default 5 and 2)", async () => {
+    await boot([]);
+    fireEvent.click(screen.getByRole("button", { name: "+ פתיחת פרויקט חדש" }));
+    const ep = screen.getByLabelText("כמות רעיונות לכותרות פודקאסט") as HTMLInputElement;
+    const sh = screen.getByLabelText("כמות רעיונות לכותרות לכל שורט") as HTMLInputElement;
+    expect([ep.type, sh.type]).toEqual(["number", "number"]);
+  });
+
+  it("Review shows the episode title ideas (click copies), the YouTube description and per-Short ideas that set the title", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    await boot([summary({ stage: "awaiting_review" })]);
+    await act(async () => { await nav.open(DIR); });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+                 episode_title_ideas: ["כותרת א", "כותרת ב"], youtube_description: "תקציר מוכן\nקרדיטים",
+                 keeps: [{ id: "K01", start_sec: 0, end_sec: 60, confidence: "green", tags: [], w_start: 0, w_end: 600, start_opts: [], end_opts: [], alternatives: [] }],
+                 shorts: [{ id: "Short_01", title_he: "ישן", virality: 90, start_sec: 10, end_sec: 50, fit: "in_range", rationale_line: "x", thumbnail_path: null, title_ideas: ["רעיון טיקטוק"] }] });
+    await flush();
+    await act(async () => { fireEvent.click(within(screen.getByTestId("episode-ideas")).getByText("כותרת ב")); });
+    expect(writeText).toHaveBeenCalledWith("כותרת ב");
+    expect(screen.getByTestId("youtube-description").textContent).toContain("תקציר מוכן");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "העתק תקציר" })); });
+    expect(writeText).toHaveBeenLastCalledWith("תקציר מוכן\nקרדיטים");
+    fireEvent.click(screen.getByTestId("playlist-Short_01"));
+    await flush();
+    fireEvent.click(within(screen.getByTestId("ideas-Short_01")).getByText("רעיון טיקטוק"));
+    expect((screen.getByLabelText("כותרת Short_01") as HTMLInputElement).value).toBe("רעיון טיקטוק");
+  });
+});

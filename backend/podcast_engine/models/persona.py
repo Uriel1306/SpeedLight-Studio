@@ -69,6 +69,8 @@ class CropBox(Model):
 
 class Shorts(Model):
     min_count: int = Field(3, ge=0, le=50)            # 0 = skip Shorts
+    episode_title_ideas_count: int = Field(5, ge=0, le=20)   # title ideas for the full episode (0 = none)
+    short_title_ideas_count: int = Field(2, ge=0, le=10)     # title ideas per Short (0 = none)
     max_count: int = Field(8, ge=0, le=50)
     min_duration_sec: int = Field(30, ge=5)
     max_duration_sec: int = Field(60, le=180)
