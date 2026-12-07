@@ -1,0 +1,19 @@
+# Development / test tools: pytest, hypothesis, opentimelineio (validates .otio), pyyaml & av (test imports).
+-r requirements.txt
+av==16.0.1
+colorama==0.4.6 ; sys_platform == 'win32'
+    # via pytest
+hypothesis==6.170.29
+iniconfig==2.3.1
+    # via pytest
+opentimelineio==0.18.1
+packaging==26.4
+    # via pytest
+pluggy==1.7.0
+    # via pytest
+pygments==2.21.0
+    # via pytest
+pytest==9.2.0
+pyyaml==6.0.4
+sortedcontainers==2.4.0
+    # via hypothesis

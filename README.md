@@ -43,7 +43,6 @@ Hebrew-first, local-first. מדריך משתמש קצר בעברית: [docs/USER
 - **Node.js 20+**
 - **Rust + Microsoft C++ Build Tools**, נדרש רק לבניית מעטפת Tauri (ראו למטה)
 - **אופציונלי:** מפתח Gemini (יש שכבה חינמית) או Anthropic לשורטס אוטומטיים
-- **אופציונלי:** `yt-dlp` להורדת שורטס מקישורים (ראו למטה)
 
 ### התקנה
 
@@ -52,6 +51,8 @@ Hebrew-first, local-first. מדריך משתמש קצר בעברית: [docs/USER
 cd backend
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
+# לפיתוח ובדיקות (pytest וכלי בדיקה נוספים):
+# .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 
 # 2. תלויות ממשק המשתמש
 cd ..\frontend
@@ -76,12 +77,8 @@ npm run dev
 
 פתחו את `http://localhost:1420` (זו הכתובת שה-Vite מגדיר). הבאנר בראש המסך מאשר שהגשר מחובר. בלי הגשר הממשק עובד על נתוני דמה.
 
-### ספריית שורטס מקישורים (אופציונלי)
-```powershell
-cd backend
-.venv\Scripts\python.exe -m pip install yt-dlp
-.venv\Scripts\python.exe -m yt_dlp --version
-```
+### ספריית שורטס מקישורים
+`yt-dlp` מותקן כחלק מ-`requirements.txt` (בגרסה מוצמדת). לבדיקה: `.venv\Scripts\python.exe -m yt_dlp --version`.
 אם `yt-dlp` חסום מהרשת שלכם, המערכת תציג הודעה בעברית ואפשר להעלות MP4 ידנית.
 
 ### בדיקות

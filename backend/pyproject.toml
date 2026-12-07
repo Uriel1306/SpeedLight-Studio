@@ -18,10 +18,18 @@ dependencies = [
   "truststore",                # TLS interception (M0 F2)
   "google-genai>=1.0",         # Gemini (default provider); imported lazily, only when cloud is allowed
   "anthropic>=0.40",           # Claude (optional provider); imported lazily
+  "yt-dlp>=2026.12.6",
+  "huggingface-hub>=2.6.0",
 ]
 
 [dependency-groups]
-dev = ["pytest", "hypothesis", "opentimelineio>=0.17"]   # OTIO only validates the hand-written .otio in tests
+dev = [
+    "pytest",
+    "hypothesis",
+    "opentimelineio>=0.17",
+    "pyyaml>=6.0.4",
+    "av>=16.0.1",
+]   # OTIO only validates the hand-written .otio in tests
 
 [tool.uv]
 package = false
