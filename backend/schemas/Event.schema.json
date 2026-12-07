@@ -1945,6 +1945,175 @@
       "title": "ModelsEv",
       "type": "object"
     },
+    "MoreShortsProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "percent": {
+          "title": "Percent",
+          "type": "number"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "text_he": {
+          "title": "Text He",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "more_shorts_progress",
+          "default": "more_shorts_progress",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "percent",
+        "text_he"
+      ],
+      "title": "MoreShortsProgress",
+      "type": "object"
+    },
+    "MoreShortsReady": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "rendered": {
+          "title": "Rendered",
+          "type": "boolean"
+        },
+        "shorts": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Shorts",
+          "type": "array"
+        },
+        "summary": {
+          "$ref": "#/$defs/ProjectSummary"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "more_shorts_ready",
+          "default": "more_shorts_ready",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir",
+        "shorts",
+        "rendered",
+        "summary"
+      ],
+      "title": "MoreShortsReady",
+      "type": "object"
+    },
     "OutputFileInfo": {
       "additionalProperties": false,
       "properties": {
@@ -4301,6 +4470,8 @@
       "model_download": "#/$defs/ModelDownloadEv",
       "model_test": "#/$defs/ModelTestEv",
       "models": "#/$defs/ModelsEv",
+      "more_shorts_progress": "#/$defs/MoreShortsProgress",
+      "more_shorts_ready": "#/$defs/MoreShortsReady",
       "persona": "#/$defs/PersonaEv",
       "persona_saved": "#/$defs/PersonaSaved",
       "persona_validation": "#/$defs/PersonaValidation",
@@ -4399,6 +4570,12 @@
     },
     {
       "$ref": "#/$defs/InputCopied"
+    },
+    {
+      "$ref": "#/$defs/MoreShortsProgress"
+    },
+    {
+      "$ref": "#/$defs/MoreShortsReady"
     },
     {
       "$ref": "#/$defs/ShortExamplesEv"

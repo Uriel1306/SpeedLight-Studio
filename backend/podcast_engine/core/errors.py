@@ -7,6 +7,7 @@ from __future__ import annotations
 
 # code -> (Hebrew message, retryable)
 CATALOG: dict[str, tuple[str, bool]] = {
+    "E_NOT_READY_FOR_MORE_SHORTS": ("אפשר להפיק שורטס נוספים רק לפרק שכבר עבר עריכה אוטומטית עם AI והופק", False),
     "E_LOCAL_ONLY": ("הפרויקט במצב מקומי בלבד (NDA): לא נשלח מידע לשירותי ענן", False),
     "E_ASR_INIT": ("אתחול התמלול נכשל: סוג החישוב הנדרש לא נתמך במחשב זה", False),
     "E_ASR_CRASH": ("מנוע התמלול קרס. ניתן להמשיך מהקטע האחרון שהושלם", True),

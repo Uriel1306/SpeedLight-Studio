@@ -323,6 +323,143 @@
       "title": "DownloadModel",
       "type": "object"
     },
+    "GenerateMoreShorts": {
+      "additionalProperties": false,
+      "description": "Extra Shorts for a finished episode: reuses the cached transcript + decisions (no ingest / ASR / master render).",
+      "properties": {
+        "count": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        },
+        "guidance": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Guidance"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "max_sec": {
+          "anyOf": [
+            {
+              "maximum": 180,
+              "minimum": 5,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Sec"
+        },
+        "min_sec": {
+          "anyOf": [
+            {
+              "maximum": 180,
+              "minimum": 5,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Sec"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "render": {
+          "default": false,
+          "title": "Render",
+          "type": "boolean"
+        },
+        "selected_short_example_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selected Short Example Ids"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "generate_more_shorts",
+          "default": "generate_more_shorts",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir"
+      ],
+      "title": "GenerateMoreShorts",
+      "type": "object"
+    },
     "GetAssetsMap": {
       "additionalProperties": false,
       "properties": {
@@ -1295,6 +1432,83 @@
         "path"
       ],
       "title": "PreviewText",
+      "type": "object"
+    },
+    "RenderMoreShorts": {
+      "additionalProperties": false,
+      "description": "Render the pending extra Shorts (`ids` = only those; the other pending ones are discarded).",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ids"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "render_more_shorts",
+          "default": "render_more_shorts",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir"
+      ],
+      "title": "RenderMoreShorts",
       "type": "object"
     },
     "RunSettings": {
@@ -2614,6 +2828,7 @@
       "create_project": "#/$defs/CreateProject",
       "delete_short_example": "#/$defs/DeleteShortExample",
       "download_model": "#/$defs/DownloadModel",
+      "generate_more_shorts": "#/$defs/GenerateMoreShorts",
       "get_assets_map": "#/$defs/GetAssetsMap",
       "get_episode_metrics": "#/$defs/GetEpisodeMetrics",
       "get_persona": "#/$defs/GetPersona",
@@ -2628,6 +2843,7 @@
       "ping": "#/$defs/Ping",
       "preview_request": "#/$defs/PreviewRequest",
       "preview_text": "#/$defs/PreviewText",
+      "render_more_shorts": "#/$defs/RenderMoreShorts",
       "save_assets_map": "#/$defs/SaveAssetsMap",
       "save_persona": "#/$defs/SavePersona",
       "scan_project": "#/$defs/ScanProject",
@@ -2666,6 +2882,12 @@
     },
     {
       "$ref": "#/$defs/ImportInputVideo"
+    },
+    {
+      "$ref": "#/$defs/GenerateMoreShorts"
+    },
+    {
+      "$ref": "#/$defs/RenderMoreShorts"
     },
     {
       "$ref": "#/$defs/UpdateProjectMeta"

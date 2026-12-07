@@ -314,6 +314,16 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
         return "failed"
 
 
+def open_context(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelToken, keys: dict | None = None,
+                 llm_factory: Callable | None = None) -> JobContext:
+    """A context over a finished project's saved state (no preflight, no stages): for the post-run tools such as extra Shorts."""
+    project_dir = Path(project_dir)
+    meta = projects.load_meta(project_dir)
+    state = projects.load_state(project_dir)
+    state.settings = state.settings.model_copy(update={"allow_cloud": meta.allow_cloud})
+    return JobContext(project_dir, job_id, state, meta, hardware.current_plan(), cancel, emit, keys=dict(keys or {}), llm_factory=llm_factory)
+
+
 def _mark(ctx: JobContext | None, stage: str | None, err: EngineError | None) -> None:
     """Persist how a stage ended. Cancel keeps partial progress and just returns the stage to `pending`."""
     if ctx is None:

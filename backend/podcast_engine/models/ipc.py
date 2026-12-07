@@ -75,6 +75,25 @@ class ImportInputVideo(Msg):
     source: str
 
 
+class GenerateMoreShorts(Msg):
+    """Extra Shorts for a finished episode: reuses the cached transcript + decisions (no ingest / ASR / master render)."""
+    type: Literal["generate_more_shorts"] = "generate_more_shorts"
+    project_dir: str
+    count: int | None = Field(None, ge=1, le=20)
+    min_sec: int | None = Field(None, ge=5, le=180)
+    max_sec: int | None = Field(None, ge=5, le=180)
+    guidance: str | None = Field(None, max_length=600)
+    selected_short_example_ids: list[str] | None = None
+    render: bool = False                     # False: only find them (pending, shown for approval); True: find and render at once
+
+
+class RenderMoreShorts(Msg):
+    """Render the pending extra Shorts (`ids` = only those; the other pending ones are discarded)."""
+    type: Literal["render_more_shorts"] = "render_more_shorts"
+    project_dir: str
+    ids: list[str] | None = None
+
+
 class UpdateProjectMeta(Msg):
     type: Literal["update_project_meta"] = "update_project_meta"
     project_dir: str
@@ -237,7 +256,7 @@ class Shutdown(Msg):
 
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
-                          ImportInputVideo, UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
+                          ImportInputVideo, GenerateMoreShorts, RenderMoreShorts, UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
                           SavePersona, PatchPersona, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
@@ -333,6 +352,20 @@ class InputCopied(Ev):
     project_dir: str
     path: str                                          # project-relative path inside input/
     already_inside: bool
+    summary: ProjectSummary
+
+
+class MoreShortsProgress(Ev):
+    type: Literal["more_shorts_progress"] = "more_shorts_progress"
+    percent: float
+    text_he: str
+
+
+class MoreShortsReady(Ev):
+    type: Literal["more_shorts_ready"] = "more_shorts_ready"
+    project_dir: str
+    shorts: list[dict]                                 # the new Shorts: id, title_he, w_start/w_end, virality, duration_sec, rationale, pending
+    rendered: bool
     summary: ProjectSummary
 
 
@@ -609,7 +642,7 @@ class Heartbeat(Ev):
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
                         ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
-                        PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, ShortExamplesEv, ShortImportProgress, ShortImportDone, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
+                        PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, MoreShortsProgress, MoreShortsReady, ShortExamplesEv, ShortImportProgress, ShortImportDone, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
                         Progress, LiveThought, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]
 EVENT_ADAPTER: TypeAdapter = TypeAdapter(Event)

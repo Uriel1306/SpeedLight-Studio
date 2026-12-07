@@ -132,6 +132,10 @@
    "he": "הפעולה טרם מומשה",
    "retryable": false
   },
+  "E_NOT_READY_FOR_MORE_SHORTS": {
+   "he": "אפשר להפיק שורטס נוספים רק לפרק שכבר עבר עריכה אוטומטית עם AI והופק",
+   "retryable": false
+  },
   "E_NO_AUDIO": {
    "he": "בסרטון אין רצועת שמע. הוסיפו קובץ שמע חיצוני או בחרו סרטון אחר",
    "retryable": false

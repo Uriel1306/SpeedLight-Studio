@@ -190,6 +190,63 @@ class Engine:
             t.start()
         self.ack(c)
 
+    def _more_shorts(self, c: Any, pdir: Path, body: Callable[[Any], tuple[list[dict], bool]]) -> None:
+        """Runs in the job slot (excludes start_job / clean-cache / imports; `cancel` stops it) but emits its own events only."""
+        with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or self._cleaning or (self._import is not None and self._import[1].is_alive()):
+                raise EngineError("E_BUSY")
+            if self._download is not None and self._download[1].is_alive():
+                raise EngineError("E_BUSY", details={"reason": "model_download"})
+            lock = jobs.lock_for(pdir)
+            lock.acquire()
+            token = CancelToken()
+            job_id = c.id or f"more-{os.getpid()}-{int(threading.get_ident())}"
+
+            def work() -> None:
+                try:
+                    ctx = jobs.open_context(pdir, job_id=job_id, emit=lambda t, **kw: self.emit(t, re=c.id, **kw), cancel=token, keys=dict(self.keys))
+                    shorts, rendered = body(ctx)
+                    self.emit("more_shorts_ready", re=c.id, project_dir=str(pdir), shorts=shorts, rendered=rendered,
+                              summary=projects.summarize(pdir).model_dump(mode="json"))
+                finally:
+                    lock.release()
+            work.cmd_id = c.id                              # type: ignore[attr-defined]
+            try:
+                self._job = (job_id, token, jobs.run_in_thread(lambda: self._run_guarded(work)))
+            except BaseException:
+                lock.release()                              # the worker never started: it cannot release the lock itself
+                raise
+        self.ack(c)
+
+    def on_generate_more_shorts(self, c: m.GenerateMoreShorts) -> None:
+        from ..pipeline import more_shorts as ms
+
+        pdir = self._project(c.project_dir)
+        if c.min_sec is not None and c.max_sec is not None and c.min_sec > c.max_sec:
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "shorts_duration"})
+        pick = "selected_short_example_ids" in c.model_fields_set
+
+        def body(ctx: Any) -> tuple[list[dict], bool]:
+            if pick:                                         # only once the job slot and the project lock are ours
+                projects.update_meta(pdir, None, None, c.selected_short_example_ids)
+            new = ms.run_hunt(ctx, count=c.count, min_sec=c.min_sec, max_sec=c.max_sec, guidance=c.guidance or "")
+            if c.render and new:
+                ms.run_render(ctx, [s["id"] for s in new])
+                new = [{k: v for k, v in s.items() if k != "pending"} for s in new]
+            return new, bool(c.render and new)
+        self._more_shorts(c, pdir, body)
+
+    def on_render_more_shorts(self, c: m.RenderMoreShorts) -> None:
+        from ..pipeline import more_shorts as ms
+
+        pdir = self._project(c.project_dir)
+
+        def body(ctx: Any) -> tuple[list[dict], bool]:
+            done = set(ms.run_render(ctx, c.ids))
+            _, dec, _ = ms.load_ready(ctx)
+            return [s for s in dec.shorts if s["id"] in done], True
+        self._more_shorts(c, pdir, body)
+
     def on_update_project_meta(self, c: m.UpdateProjectMeta) -> None:
         sel = {"selected_short_example_ids": c.selected_short_example_ids} if "selected_short_example_ids" in c.model_fields_set else {}
         meta = projects.update_meta(self._project(c.project_dir), c.display_name, c.allow_cloud, **sel)

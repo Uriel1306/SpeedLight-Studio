@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Badge, Bidi, Button, Card } from "../components/common/ui";
+import { MoreShortsPanel } from "../components/hub/MoreShortsPanel";
 import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
 import { codeText, formatClock, MARKER_HE, OUTPUT_HE, TAG_HE } from "../i18n/he";
 import * as engine from "../engine";
@@ -16,6 +17,7 @@ export function Review() {
   const { currentDir, projects, metrics, review, preview, submitting, pausedForReview } = useApp();
   const p = projects.find((x) => x.dir === currentDir) ?? null;
   const m = currentDir ? metrics[currentDir] ?? null : null;
+  const [moreOpen, setMoreOpen] = useState(false);
   const [dropKeeps, setDropKeeps] = useState<Set<string>>(new Set());
   const [dropShorts, setDropShorts] = useState<Set<string>>(new Set());
   const [onlyFlagged, setOnlyFlagged] = useState(false);
@@ -72,8 +74,12 @@ export function Review() {
     <div className="mx-auto max-w-6xl space-y-5 p-6">
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">בדיקה: <Bidi>{p?.display_name ?? ""}</Bidi></h1>
-        <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
+        <div className="flex gap-2">
+          {p && p.stage === "done" && p.outputs.some((o) => o.kind === "master") && <Button variant="ghost" onClick={() => setMoreOpen(true)}>הפק שורטס נוספים</Button>}
+          <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
+        </div>
       </header>
+      {moreOpen && p && <MoreShortsPanel p={p} onClose={() => setMoreOpen(false)} />}
 
       {review?.warnings?.includes("W_AUDIO_SYNC_LOW") && <p role="alert" data-testid="sync-warning" className="rounded-[4px] border border-yellow-700 bg-yellow-950 p-3 text-sm text-yellow-200">⚠ {codeText("W_AUDIO_SYNC_LOW")}</p>}
 

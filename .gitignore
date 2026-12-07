@@ -238,3 +238,5 @@ frontend/src-tauri/binaries/podcast_engine/*
 frontend/src-tauri/binaries/ffmpeg/*
 !frontend/src-tauri/binaries/podcast_engine/.gitkeep
 !frontend/src-tauri/binaries/ffmpeg/.gitkeep
+# dev-server API keys (normally in %LOCALAPPDATA%, never in the repo)
+dev_secrets.json

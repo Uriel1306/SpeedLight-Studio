@@ -651,7 +651,7 @@ describe("Shorts library (global)", () => {
 
   it("lists the saved Shorts with stars and edits name/reason/stars, deletes after confirmation, and previews through the player", async () => {
     await open();
-    expect(sent("list_short_examples")).toHaveLength(1);
+    expect(sent("list_short_examples").length).toBeGreaterThanOrEqual(1);
     expect(bridge.invoked.find((i) => i.cmd === "allow_shorts_library")?.args).toMatchObject({ path: "C:/app/profiles/shorts_library" });
     const card = screen.getByTestId("lib-short_001");
     expect(card.textContent).toContain("★★★★☆");
@@ -891,5 +891,88 @@ describe("Per-project Shorts selector (Setup)", () => {
     fireEvent.click(screen.getByRole("button", { name: "בחר הכל" }));
     await flush();
     expect(metaCalls().pop()).toBeNull();
+  });
+});
+
+
+describe("More Shorts for a finished episode (M17)", () => {
+  const master = { kind: "master", name: "Full_Podcast_Clean.mp4", path: "output/Full_Podcast_Clean.mp4", size: 1, mtime: 1 };
+  const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+
+  it("offers the action only on a project that has its output, and the panel starts the targeted run with the project's settings", async () => {
+    await mountWithProject({ stage: "done", outputs: [master], display_name: "פרק גמור" });
+    act(() => useApp.setState({ keys: { gemini: true, anthropic: false } }));
+    fireEvent.click(screen.getByRole("button", { name: "הפק שורטס נוספים" }));
+    const panel = screen.getByTestId("more-shorts");
+    expect((within(panel).getByLabelText("אורך שורט: מינימום") as HTMLInputElement).value).toBe("30");
+    expect((within(panel).getByLabelText("כמה שורטס נוספים") as HTMLInputElement).value).toBe("5");
+    fireEvent.change(within(panel).getByLabelText("כמה שורטס נוספים"), { target: { value: "4" } });
+    fireEvent.change(within(panel).getByLabelText("הכוונה לעורכת"), { target: { value: "רגעים מצחיקים" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "התחל הפקת שורטס נוספים" }));
+    await flush();
+    const cmd = bridge.commands("generate_more_shorts")[0] as Record<string, unknown>;
+    expect(cmd).toMatchObject({ project_dir: "C:/ws/פרק 81", count: 4, min_sec: 30, max_sec: 60, guidance: "רגעים מצחיקים", render: false });
+    await emit({ type: "more_shorts_progress", re: cmd["id"], percent: 40, text_he: "סורק את הפרק לשורטס נוספים…" });
+    expect(screen.getByTestId("more-shorts-progress").textContent).toContain("סורק");
+    const shorts = [{ id: "Short_03", title_he: "חדש א", virality: 88, rationale: { why_he: "בגלל זה" } }, { id: "Short_04", title_he: "חדש ב", virality: 70, rationale: {} }];
+    await emit({ type: "more_shorts_ready", re: cmd["id"], project_dir: "C:/ws/פרק 81", shorts, rendered: false, summary: summary({ stage: "done", outputs: [master] }) });
+    fireEvent.click(screen.getByLabelText("הפק Short_04"));                                        // un-tick one
+    fireEvent.click(screen.getByRole("button", { name: "הפקת הווידאו של הנבחרים" }));
+    await flush();
+    expect(bridge.commands("render_more_shorts")).toEqual([expect.objectContaining({ project_dir: "C:/ws/פרק 81", ids: ["Short_03"] })]);
+  });
+
+  it("no action on a project without output, none while no key, and an engine refusal ends the progress", async () => {
+    await mountWithProject({ stage: "ready", outputs: [] });
+    expect(screen.queryByRole("button", { name: "הפק שורטס נוספים" })).toBeNull();
+    await emit({ type: "projects", root: "C:/ws", items: [summary({ stage: "done", outputs: [master] })] });
+    fireEvent.click(screen.getByRole("button", { name: "הפק שורטס נוספים" }));
+    expect(within(screen.getByTestId("more-shorts")).getByRole("button", { name: "התחל הפקת שורטס נוספים" })).toBeDisabled();       // no key yet
+    act(() => useApp.setState({ keys: { gemini: true, anthropic: false } }));
+    fireEvent.click(within(screen.getByTestId("more-shorts")).getByRole("button", { name: "התחל הפקת שורטס נוספים" }));
+    await flush();
+    const id = (bridge.commands("generate_more_shorts")[0] as Record<string, unknown>)["id"];
+    await emit({ type: "error", re: id, code: "E_NOT_READY_FOR_MORE_SHORTS", he_message: "לא מוכן", retryable: false });
+    expect(useApp.getState().moreShorts?.running).toBe(false);
+    expect(useApp.getState().lastError?.code).toBe("E_NOT_READY_FOR_MORE_SHORTS");
+  });
+
+  describe("restart persistence", () => {
+    it("reconnects the last workspace and reopens the last project and screen, and preloads the persona and the library", async () => {
+      localStorage.setItem("ps.session", JSON.stringify({ workspace: "C:/ws", projectDir: "C:/ws/פרק 81", screen: "settings" }));
+      render(<App />);
+      await flush();
+      await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+      expect(bridge.commands("get_persona").length).toBeGreaterThan(0);
+      expect(bridge.commands("list_short_examples").length).toBeGreaterThan(0);
+      await wait(450);
+      expect(bridge.commands("workspace_connect")).toEqual([expect.objectContaining({ path: "C:/ws" })]);
+      await emit({ type: "workspace_info", path: "C:/ws", workspace_id: "w", marker_present: true, created_marker: false });
+      await emit({ type: "projects", root: "C:/ws", items: [summary()] });
+      await flush();
+      expect(useApp.getState().currentDir).toBe("C:/ws/פרק 81");
+      expect(useApp.getState().screen).toBe("settings");
+    });
+
+    it("does not reconnect when the engine already has a workspace (the dev server replays it), and a different workspace forgets the old project", async () => {
+      localStorage.setItem("ps.session", JSON.stringify({ workspace: "C:/ws", projectDir: "C:/ws/פרק 81", screen: "setup" }));
+      render(<App />);
+      await flush();
+      await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+      await emit({ type: "workspace_info", path: "C:/other", workspace_id: "w2", marker_present: true, created_marker: false });
+      await wait(450);
+      expect(bridge.commands("workspace_connect")).toEqual([]);
+      expect(JSON.parse(localStorage.getItem("ps.session")!)).toMatchObject({ workspace: "C:/other", projectDir: null });
+    });
+
+    it("remembers the project and the Settings screen when the editor navigates", async () => {
+      await mountWithProject();
+      await act(async () => { await nav.open("C:/ws/פרק 81"); });
+      expect(JSON.parse(localStorage.getItem("ps.session")!)).toMatchObject({ projectDir: "C:/ws/פרק 81", screen: "setup" });
+      act(() => nav.go("settings"));
+      expect(JSON.parse(localStorage.getItem("ps.session")!).screen).toBe("settings");
+      act(() => nav.go("hub"));
+      expect(JSON.parse(localStorage.getItem("ps.session")!)).toMatchObject({ projectDir: null, screen: "hub" });
+    });
   });
 });

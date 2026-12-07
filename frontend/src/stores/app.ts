@@ -3,7 +3,8 @@ import { create } from "zustand";
 import * as engine from "../engine";
 import type { CommandInput, RunSettings } from "../types/protocol";
 import { blankJob, engineDown, initialData, reduce, type AppData } from "./reduce";
-import { DEFAULT_CHOICES, loadChoices, saveChoices, toRunSettings, type SetupChoices, type StorageLike } from "./setup";
+import { loadSession, saveSession } from "./session";
+import { DEFAULT_CHOICES, loadChoices, saveChoices, savePrefs, toRunSettings, type SetupChoices, type StorageLike } from "./setup";
 
 export type Screen = "hub" | "setup" | "processing" | "review" | "settings";
 
@@ -41,6 +42,8 @@ export function storage(): StorageLike {
 export const nav = {
   go(screen: Screen): void {
     set({ screen, viewer: null, ...(screen === "hub" ? { lastCleaned: null } : {}) });
+    if (screen === "hub") saveSession(storage(), { screen, projectDir: null });          // the editor left the project: restart on the project list
+    else if (screen !== "processing") saveSession(storage(), { screen });
   },
   async open(dir: string): Promise<void> {
     const p = get().projects.find((x) => x.dir === dir);
@@ -61,6 +64,7 @@ export const nav = {
     } else {
       set({ screen: "setup", choices: loaded, inheritedFrom, setupLoadedFor: dir });
     }
+    saveSession(storage(), { projectDir: dir, screen: get().screen === "processing" ? "setup" : (get().screen as "setup" | "review") });
   },
 };
 
@@ -116,6 +120,36 @@ export const actions = {
     set({ choices: next });
     const dir = get().currentDir;
     if (dir) saveChoices(storage(), dir, get().projects.find((p) => p.dir === dir)?.display_name ?? dir, next);
+    else savePrefs(storage(), next);                                                     // the model picker in Settings works without a project too
+  },
+  /** Extra Shorts for a finished episode (no ingest / ASR / master render). `render` false = find them first, the editor approves, then `renderMoreShorts`. */
+  async generateMoreShorts(p: { dir: string; count: number; minSec: number; maxSec: number; guidance: string; render: boolean }): Promise<void> {
+    if (get().moreShorts?.running) return;
+    const id = engine.nextId("ms");
+    set({ moreShorts: { re: id, dir: p.dir, running: true, percent: 0, text: "מתחיל…", shorts: null, rendered: false } });
+    try {
+      await engine.send({ type: "generate_more_shorts", id, project_dir: p.dir, count: p.count, min_sec: p.minSec, max_sec: p.maxSec,
+                          ...(p.guidance.trim() ? { guidance: p.guidance.trim() } : {}), render: p.render } as never);
+    } catch (e) {
+      set({ moreShorts: null });
+      if (!(e instanceof engine.TransportError)) set({ lastError: lastErrorOf(e) });
+    }
+  },
+  async renderMoreShorts(dir: string, ids: string[]): Promise<void> {
+    const cur = get().moreShorts;
+    if (!cur || cur.running) return;
+    const id = engine.nextId("ms");
+    set({ moreShorts: { ...cur, re: id, running: true, percent: 0, text: "מתחיל…" } });
+    try {
+      await engine.send({ type: "render_more_shorts", id, project_dir: dir, ids } as never);
+    } catch (e) {
+      set({ moreShorts: { ...cur, running: false } });
+      if (!(e instanceof engine.TransportError)) set({ lastError: lastErrorOf(e) });
+    }
+  },
+  closeMoreShorts(): void {
+    if (get().moreShorts?.running) void actions.cancel();      // closing the panel stops the run (it would block the next one with E_BUSY)
+    set({ moreShorts: null });
   },
   /** The editor's explicit consent to send transcript text to the AI provider for this project (older projects had the offline switch on). */
   async allowCloud(): Promise<void> {
@@ -312,6 +346,23 @@ export async function probe(): Promise<void> {
 let started = false;
 let stop: (() => void) | null = null;
 /** Wire the engine bridge into the store once. Returns an unsubscribe function. */
+let pendingRestore: { projectDir: string | null } | null = null;
+let restoreTried = false;
+
+/** After every (re)start: load the persona + Shorts library so Settings and Setup are filled at once, reconnect the last workspace
+ *  (unless the engine already has one: the dev server replays it) and reopen the last project. Once per page load. */
+function restoreSession(): void {
+  if (restoreTried) return;
+  restoreTried = true;
+  void engine.send({ type: "get_persona", scope: "app" } as never).catch(() => undefined);
+  void engine.send({ type: "list_short_examples" } as never).catch(() => undefined);
+  const ses = loadSession(storage());
+  pendingRestore = { projectDir: ses.projectDir };
+  setTimeout(() => {
+    if (!get().workspace.path && ses.workspace) void actions.connect(ses.workspace).catch(() => undefined);
+  }, 400);
+}
+
 export async function bootstrap(): Promise<() => void> {
   if (started) return () => undefined;
   started = true;
@@ -337,6 +388,7 @@ export async function bootstrap(): Promise<() => void> {
       return next;
     });
     if (e.type === "workspace_info") {
+      saveSession(storage(), loadSession(storage()).workspace === e.path ? { workspace: e.path } : { workspace: e.path, projectDir: null, screen: null });
       void engine.invokeNative("set_workspace", { path: e.path }).catch(() => undefined);         // only a path the engine accepted
       void engine.send({ type: "list_projects" } as never);
     }
@@ -358,7 +410,18 @@ export async function bootstrap(): Promise<() => void> {
         void engine.send({ type: "get_review", project_dir: dir } as never);
       }
     }
-    if (e.type === "hello") void actions.refreshKeys();
+    if (e.type === "projects" && pendingRestore && e.root === loadSession(storage()).workspace) {     // only the list of the workspace we are restoring
+      const dir = pendingRestore.projectDir;
+      pendingRestore = null;
+      if (dir && get().screen === "hub" && !get().currentDir && e.items.some((p: { dir: string }) => p.dir === dir)) {
+        const want = loadSession(storage()).screen;
+        void nav.open(dir).then(() => { if (want === "settings") nav.go("settings"); });
+      }
+    }
+    if (e.type === "hello") {
+      void actions.refreshKeys();
+      restoreSession();
+    }
   });
   const offS = await engine.onStatus((st) => {
     if (st.state === "starting") return;
@@ -390,6 +453,8 @@ export async function bootstrap(): Promise<() => void> {
 
 export function resetForTests(): void {
   started = false;
+  restoreTried = false;
+  pendingRestore = null;
   waiters.clear();
   useApp.setState({ ...initialData(), ...uiDefaults() }, true);
 }

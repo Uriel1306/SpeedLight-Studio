@@ -1,3 +1,4 @@
+import { loadSession, saveSession } from "./session";
 import { describe, expect, it } from "vitest";
 
 import type { EpisodeMetrics } from "../types/protocol";
@@ -88,5 +89,24 @@ describe("KISS-5 readiness light", () => {
   it("unsettled video and locked project block", () => {
     expect(readiness({ ...base, summary: { locked_by: null, inputs: [{ kind: "video", settled: false }] } as never }).ok).toBe(false);
     expect(readiness({ ...base, summary: { locked_by: { pid: 1 }, inputs: [] } as never }).ok).toBe(false);
+  });
+});
+
+describe("M17 remembered preferences", () => {
+  it("the last model, free-mode and Shorts settings start the next project even after a restart with no project open", () => {
+    const s = mem();
+    saveChoices(s, "A", "פרק", { ...DEFAULT_CHOICES, provider: "anthropic", model: "claude-opus-5-5", autoFree: true, shorts: { min_count: 2, max_count: 5, min_duration_sec: 25, max_duration_sec: 70 } });
+    s.setItem("ps.setup.A", "gone");                                   // the per-project record is damaged / missing, the global prefs still apply
+    s.setItem("ps.setup.last", "gone");
+    expect(loadChoices(s, "NEW").choices).toMatchObject({ provider: "anthropic", model: "claude-opus-5-5", autoFree: true, shorts: { max_count: 5, max_duration_sec: 70 }, mode: "auto", allowCloud: true });
+  });
+  it("the session record is validated and merged", () => {
+    const s = mem();
+    expect(loadSession(s)).toEqual({ workspace: null, projectDir: null, screen: null });
+    saveSession(s, { workspace: "C:/ws" });
+    saveSession(s, { projectDir: "C:/ws/x", screen: "review" });
+    expect(loadSession(s)).toEqual({ workspace: "C:/ws", projectDir: "C:/ws/x", screen: "review" });
+    s.setItem("ps.session", JSON.stringify({ workspace: 5, projectDir: "", screen: "processing" }));
+    expect(loadSession(s)).toEqual({ workspace: null, projectDir: null, screen: null });
   });
 });

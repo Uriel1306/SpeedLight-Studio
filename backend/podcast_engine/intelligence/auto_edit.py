@@ -325,7 +325,7 @@ def mmss(t: float) -> str:
     return f"{int(t) // 60}:{int(t) % 60:02d}"
 
 
-def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=None, check=None, thought=None) -> tuple[AutoEditPlan, ShortsPlan | None, list[dict], list[str]]:
+def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=None, check=None, thought=None, extra_ask: str = "") -> tuple[AutoEditPlan, ShortsPlan | None, list[dict], list[str]]:
     """-> (merged cut plan, selected Shorts, LLM-rejected candidates, warnings)."""
     S = tr.sentences
     idx = {s.id: j for j, s in enumerate(S)}
@@ -334,6 +334,7 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     want_shorts = persona.shorts.max_count > 0
     ask = f"\nבקש עד {max(3, persona.shorts.max_count) if single else 3} מועמדי קליפים." if want_shorts else "\nאל תחזיר קליפים (shorts ריק)."
     ask += "\nהחזר גם chapters." if single else "\nאל תחזיר chapters."
+    ask += extra_ask
     plans: list[WindowPlan] = []
     for w in wins:
         if check:

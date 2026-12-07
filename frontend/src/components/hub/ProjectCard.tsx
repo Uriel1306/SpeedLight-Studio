@@ -5,6 +5,7 @@ import { formatBytes, OUTPUT_HE } from "../../i18n/he";
 import { actions, nav } from "../../stores/app";
 import type { ProjectSummary } from "../../types/protocol";
 import { Badge, Bidi, Button, Card, Progress } from "../common/ui";
+import { MoreShortsPanel } from "./MoreShortsPanel";
 import type { PlayTarget } from "./OutputPlayer";
 
 const STAGE_TEXT: Record<string, { text: string; tone: "neutral" | "ok" | "warn" | "bad" | "info" }> = {
@@ -19,9 +20,11 @@ const RUNNING = new Set(["ingest", "transcribe", "decide", "optimize", "export"]
 
 export function ProjectCard({ p, onPlay }: { p: ProjectSummary; onPlay?: (t: PlayTarget) => void }) {
   const [confirm, setConfirm] = useState(false);
+  const [more, setMore] = useState(false);
   const st = STAGE_TEXT[p.stage] ?? { text: p.stage, tone: "neutral" as const };
   const rationale = p.outputs.find((o) => o.kind === "shorts_rationale");
   const report = p.outputs.find((o) => o.kind === "report");
+  const canMore = p.outputs.some((o) => o.kind === "master") && !p.locked_by && !RUNNING.has(p.stage);
   const cleanable = p.cache_bytes > 0 && !p.locked_by && !RUNNING.has(p.stage);
   return (
     <Card className="flex flex-col gap-3" >
@@ -36,6 +39,7 @@ export function ProjectCard({ p, onPlay }: { p: ProjectSummary; onPlay?: (t: Pla
       </div>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => void nav.open(p.dir)}>{p.stage === "done" ? "פתיחה לבדיקה" : "פתיחה"}</Button>
+ {canMore && <Button variant="ghost" onClick={() => setMore(true)}>הפק שורטס נוספים</Button>}
         {rationale && <Button variant="ghost" onClick={() => void actions.view(`${p.dir}/${rationale.path}`.replace(/\\/g, "/"))}>נימוקי הקליפים</Button>}
         {onPlay && p.outputs.filter((o) => o.kind === "master" || o.kind === "short").slice(0, 6).map((o) => {
           const srt = o.kind === "master" ? p.outputs.find((x) => x.kind === "srt_full") : undefined;
@@ -44,6 +48,7 @@ export function ProjectCard({ p, onPlay }: { p: ProjectSummary; onPlay?: (t: Pla
         })}
         {report && <Button variant="ghost" onClick={() => void actions.view(`${p.dir}/${report.path}`.replace(/\\/g, "/"))}>דוח זמנים</Button>}
       </div>
+      {more && <MoreShortsPanel p={p} onClose={() => setMore(false)} />}
       <footer data-testid="storage-footer" className="mt-auto flex flex-wrap items-center gap-2 border-t border-ink-700 pt-2 text-xs text-slate-400">
         <Bidi mono>{formatBytes(p.total_bytes)}</Bidi>
         <span>•</span>

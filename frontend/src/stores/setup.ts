@@ -26,7 +26,39 @@ export interface StorageLike {
 const LAST = "ps.setup.last";
 const key = (dir: string) => `ps.setup.${dir}`;
 
+const PREFS = "ps.prefs";
+
+/** Global last-used AI + Shorts choices: what a brand-new project starts with after a restart, with or without a project open. */
+export function savePrefs(store: StorageLike, c: SetupChoices): void {
+  try {
+    store.setItem(PREFS, JSON.stringify({ provider: c.provider, model: c.model, autoFree: c.autoFree, shorts: c.shorts, shortsOn: c.shortsOn }));
+  } catch {
+    /* ignore */
+  }
+}
+
+function loadPrefs(store: StorageLike): SetupChoices {
+  try {
+    const v = JSON.parse(store.getItem(PREFS) ?? "null") as Partial<SetupChoices> | null;
+    if (!v || typeof v !== "object") return DEFAULT_CHOICES;
+    return normalise({ ...DEFAULT_CHOICES, ...v, shorts: { ...DEFAULT_CHOICES.shorts, ...(v.shorts ?? {}) } });
+  } catch {
+    return DEFAULT_CHOICES;
+  }
+}
+
+function normalise(merged: SetupChoices): SetupChoices {
+  if (merged.provider !== "gemini" && merged.provider !== "anthropic") merged.provider = DEFAULT_CHOICES.provider;
+  merged.mode = "auto";                                  // one flow (AI auto-edit + Shorts) with a human review before the export: older saved choices are normalised
+  merged.pauseForReview = true;
+  merged.allowCloud = true;
+  if (typeof merged.model !== "string") merged.model = null;
+  merged.autoFree = merged.autoFree === true;
+  return merged;
+}
+
 export function saveChoices(store: StorageLike, dir: string, name: string, c: SetupChoices, now = Date.now()): void {
+  savePrefs(store, c);
   try {
     store.setItem(key(dir), JSON.stringify(c));
     store.setItem(LAST, JSON.stringify({ dir, name, at: now }));
@@ -47,14 +79,7 @@ export function loadChoices(store: StorageLike, dir: string): Loaded {
     try {
       const v = JSON.parse(raw) as Partial<SetupChoices>;
       if (!v || typeof v !== "object") return null;
-      const merged = { ...DEFAULT_CHOICES, ...v, shorts: { ...DEFAULT_CHOICES.shorts, ...(v.shorts ?? {}) } };
-      if (merged.provider !== "gemini" && merged.provider !== "anthropic") merged.provider = DEFAULT_CHOICES.provider;
-      merged.mode = "auto";                                  // one flow (AI auto-edit + Shorts) with a human review before the export: older saved choices are normalised
-      merged.pauseForReview = true;
-      merged.allowCloud = true;
-      if (typeof merged.model !== "string") merged.model = null;
-      merged.autoFree = merged.autoFree === true;
-      return merged;
+      return normalise({ ...DEFAULT_CHOICES, ...v, shorts: { ...DEFAULT_CHOICES.shorts, ...(v.shorts ?? {}) } });
     } catch {
       return null;
     }
@@ -70,7 +95,7 @@ export function loadChoices(store: StorageLike, dir: string): Loaded {
   } catch {
     /* corrupt pointer: defaults */
   }
-  return { choices: DEFAULT_CHOICES, inheritedFrom: null };
+  return { choices: loadPrefs(store), inheritedFrom: null };
 }
 
 /** The `settings` object of `start_job`. The privacy switch itself lives in project.json, so it is NOT sent here. */

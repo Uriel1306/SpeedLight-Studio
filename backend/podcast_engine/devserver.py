@@ -6,7 +6,7 @@ command/event stream the Rust relay gives the desktop app:
   GET  /health            {"ok": true}
   GET  /events            Server-Sent Events: one engine event (JSON) per `data:` line, `hello` first
   POST /send              one JSON command (the NDJSON line the UI would send), `run_pipeline` is accepted as `start_job`
-  POST /invoke            {"cmd","args"}: the native commands (keys stay in this process's memory, never on disk or in logs)
+  POST /invoke            {"cmd","args"}: the native commands (API keys are kept in this process and, for restarts, sealed in the user's app-data config (DPAPI on Windows), never in the repo or in logs)
   POST /native/pick-folder  opens the real Windows folder dialog on this machine -> {"ok": true, "path": str | null}
   POST /native/pick-files   opens the real Windows file dialog (videos)            -> {"ok": true, "paths": [str]}
   GET|HEAD /media?path=   a local media file with HTTP Range (206) support; only files under a CONNECTED workspace
@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, urlparse
 from pydantic import ValidationError
 
 from . import native_dialogs
+from .core import dev_secrets
 from .ipc.handlers import Engine
 from .models import ipc as m
 
@@ -95,10 +96,13 @@ class Hub:
         self.subs: list[queue.Queue] = []
         self.lock = threading.Lock()
         self.hello: dict | None = None
+        self.workspace: dict | None = None             # replayed too: a refreshed browser tab learns the workspace the server already has
 
     def send(self, ev: dict) -> None:
         if ev.get("type") == "hello":
             self.hello = ev
+        elif ev.get("type") == "workspace_info":
+            self.workspace = ev
         with self.lock:
             for q in list(self.subs):
                 try:
@@ -113,6 +117,8 @@ class Hub:
             self.subs.append(q)
         if self.hello:
             q.put_nowait(self.hello)
+        if self.workspace:
+            q.put_nowait(self.workspace)
         return q
 
     def unsubscribe(self, q: queue.Queue) -> None:
@@ -126,19 +132,28 @@ class App:
         self.port = port
         self.hub = Hub()
         self.engine = Engine(self.hub.send)
+        self.engine.keys.update({k: v for k, v in dev_secrets.load().items()})      # remembered across dev-server restarts (DPAPI-sealed on Windows, outside the repo)
         self.dispatch = threading.Lock()
         self.engine.hello()
+
+    def _persist_keys(self) -> None:
+        try:
+            dev_secrets.save(self.engine.keys)
+        except OSError:                                    # an unwritable config folder: the key still works for this session
+            pass
 
     # ---- the native commands the UI invokes
     def invoke(self, cmd: str, args: dict) -> object:
         if cmd == "set_api_key":
             prov = args.get("provider")
             if prov in ("gemini", "anthropic") and isinstance(args.get("key"), str) and args["key"]:
-                self.engine.keys[prov] = args["key"]          # memory only
+                self.engine.keys[prov] = args["key"]
+                self._persist_keys()
             return None
         if cmd == "delete_api_key":
             if args.get("provider") in self.engine.keys:
                 self.engine.keys[args["provider"]] = None
+                self._persist_keys()
             return None
         if cmd == "api_key_status":
             return {k: bool(v) for k, v in self.engine.keys.items()}

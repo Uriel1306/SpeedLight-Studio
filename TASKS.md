@@ -97,3 +97,7 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] 55. Setup = one flow: no mode / offline / pause-for-review controls; defaults `auto` + cloud + review before export; old saved choices normalised.
 - [x] 56. Shorts count and length as `type=number` steppers (Setup + Editor Settings), min<=max and 10 s gap enforced.
 - [x] 57. `import_input_video`: pick a raw video from anywhere, auto-copy into `<project>/input/` with progress, free-disk check, atomic `.partial` rename, cancel-safe.
+
+## M17 - more Shorts + persistence
+- [x] 58. `generate_more_shorts` / `render_more_shorts`: extra Shorts from the cached transcript + decisions, >= 50 % overlap exclusion, Short_NN continues, Sponsor Shield, rationale appended, no master re-render; panel "הפק שורטס נוספים".
+- [x] 59. Restart persistence: session (workspace/project/screen) + prefs (model/free-auto/Shorts), persona + library preload, dev-server workspace replay, dev API-key file (DPAPI) outside the repo.

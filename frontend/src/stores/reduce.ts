@@ -49,6 +49,7 @@ export interface AppData {
   persona: EventOf<"persona"> | null;
   library: { items: Record<string, any>[]; dir: string } | null;      // eslint-disable-line @typescript-eslint/no-explicit-any
   libImport: { running: boolean; text: string; done: EventOf<"short_import_done"> | null };
+  moreShorts: { re: string; dir: string; running: boolean; percent: number; text: string; shorts: Record<string, any>[] | null; rendered: boolean } | null;      // eslint-disable-line @typescript-eslint/no-explicit-any
   inputCopy: { re: string; name: string; copied: number; total: number } | null;      // the raw video being copied into <project>/input/
   assets: EventOf<"assets_map"> | null;
   lastError: { code: string; he_message: string; re: string | null } | null;
@@ -71,7 +72,7 @@ export function initialData(): AppData {
   return {
     engine: { health: "starting", reason: null, logPath: null, version: null, mode: null }, hardware: null,
     workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
-    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, inputCopy: null, assets: null,
+    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, inputCopy: null, moreShorts: null, assets: null,
     lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0,
   };
 }
@@ -122,6 +123,12 @@ export function reduce(s: AppData, e: Event): AppData {
       return { ...d, inputCopy: { re: e.re ?? d.inputCopy?.re ?? "", name: e.name, copied: e.copied_bytes, total: e.total_bytes } };
     case "input_copied":
       return { ...d, inputCopy: null, projects: upsertProject(d.projects, e.summary) };
+    case "more_shorts_progress":
+      return d.moreShorts && e.re === d.moreShorts.re ? { ...d, moreShorts: { ...d.moreShorts, running: true, percent: e.percent, text: e.text_he } } : d;
+    case "more_shorts_ready":
+      if (!d.moreShorts || e.re !== d.moreShorts.re) return { ...d, projects: upsertProject(d.projects, e.summary) };     // a closed panel / an older request
+      return { ...d, projects: upsertProject(d.projects, e.summary),
+               moreShorts: { re: d.moreShorts?.re ?? "", dir: e.project_dir, running: false, percent: 100, text: "", shorts: e.shorts, rendered: e.rendered } };
     case "cache_cleaned":
       return { ...d, projects: upsertProject(d.projects, e.summary), lastCleaned: { dir: e.summary.dir, freed: e.freed_bytes } };
     case "episode_metrics":
@@ -214,8 +221,9 @@ export function reduce(s: AppData, e: Event): AppData {
       const modelTest = Object.fromEntries(Object.entries(d.modelTest).map(([k, v]) => [k, v === "pending" ? null : v]));
       const job = d.job.status === "starting" && e.re && e.re === d.startReqId ? { ...d.job, status: "failed" as JobStatus, error: err } : d.job;
       const libImport = d.libImport.running ? { ...d.libImport, running: false, text: "" } : d.libImport;      // a cancelled/failed import never leaves the button disabled
-      const inputCopy = d.inputCopy && e.re === d.inputCopy.re ? null : d.inputCopy;        // a refused/cancelled copy never leaves the progress bar stuck
-      return { ...d, job, modelsLoading, modelTest, libImport, inputCopy, lastError: { code: e.code, he_message: e.he_message, re: e.re } };
+      const inputCopy = d.inputCopy && e.re === d.inputCopy.re ? null : d.inputCopy;
+      const moreShorts = d.moreShorts && d.moreShorts.running && e.re === d.moreShorts.re ? { ...d.moreShorts, running: false, text: "" } : d.moreShorts;        // a refused/cancelled copy never leaves the progress bar stuck
+      return { ...d, job, modelsLoading, modelTest, libImport, inputCopy, moreShorts, lastError: { code: e.code, he_message: e.he_message, re: e.re } };
     }
     default:
       return d;
@@ -227,5 +235,5 @@ export function engineDown(s: AppData, reason: string, logPath: string | null): 
     error: { code: "E_ENGINE_DOWN", he_message: "המנוע נעצר באמצע העיבוד. אפשר להמשיך מהנקודה שבה נעצר.", stage: null, retryable: true, details: { reason } } } : s.job;
   const modelsLoading = Object.fromEntries(Object.keys(s.modelsLoading).map((k) => [k, false]));
   const modelTest = Object.fromEntries(Object.entries(s.modelTest).map(([k, v]) => [k, v === "pending" ? null : v]));
-  return { ...s, engine: { ...s.engine, health: "down", reason, logPath }, job, modelsLoading, modelTest, modelDownload: null, inputCopy: null };
+  return { ...s, engine: { ...s.engine, health: "down", reason, logPath }, job, modelsLoading, modelTest, modelDownload: null, inputCopy: null, moreShorts: s.moreShorts && s.moreShorts.running ? { ...s.moreShorts, running: false, text: "" } : s.moreShorts };
 }
