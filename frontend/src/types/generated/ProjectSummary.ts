@@ -24,6 +24,7 @@ export type Path1 = string;
 export type Size1 = number;
 export type Outputs = OutputFileInfo[];
 export type ProjectId = string | null;
+export type SelectedShortExampleIds = string[] | null;
 export type Stage =
   | "awaiting_input"
   | "ready"
@@ -52,6 +53,7 @@ export interface ProjectSummary {
   missing_assets: MissingAssets;
   outputs: Outputs;
   project_id: ProjectId;
+  selected_short_example_ids: SelectedShortExampleIds;
   stage: Stage;
   stage_percent: StagePercent;
   total_bytes: TotalBytes;

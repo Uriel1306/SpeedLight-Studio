@@ -83,6 +83,7 @@ export type DisplayName1 = string | null;
 export type Id6 = string | null;
 export type Job6 = string | null;
 export type ProjectDir = string;
+export type SelectedShortExampleIds = string[] | null;
 export type Ts6 = string | null;
 export type Type6 = "update_project_meta";
 export type V6 = number;
@@ -182,8 +183,10 @@ export type V20 = number;
 export type AnalyzeWithAi = boolean;
 export type Id21 = string | null;
 export type DisplayName2 = string | null;
-export type IsGood = boolean;
+export type IsGood = boolean | null;
 export type Note = string | null;
+export type Rating = number;
+export type Reason = string | null;
 export type Source = string;
 export type Items = ShortSource[];
 export type Job21 = string | null;
@@ -335,6 +338,7 @@ export interface UpdateProjectMeta {
   id?: Id6;
   job?: Job6;
   project_dir: ProjectDir;
+  selected_short_example_ids?: SelectedShortExampleIds;
   ts?: Ts6;
   type: Type6;
   v?: V6;
@@ -483,6 +487,8 @@ export interface ShortSource {
   display_name?: DisplayName2;
   is_good?: IsGood;
   note?: Note;
+  rating?: Rating;
+  reason?: Reason;
   source: Source;
 }
 export interface UpdateShortExample {

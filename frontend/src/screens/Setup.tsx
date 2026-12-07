@@ -2,6 +2,7 @@ import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
 import { useState } from "react";
 
 import { Badge, Bidi, Button, Card, RangeSlider } from "../components/common/ui";
+import { ExamplePicker } from "../components/settings/ExamplePicker";
 import { ModelPicker } from "../components/settings/ModelPicker";
 import { MODE_HE } from "../i18n/he";
 import { actions, nav, useApp } from "../stores/app";
@@ -69,6 +70,7 @@ export function Setup() {
                            onChange={(lo, hi) => actions.setChoices({ shorts: { ...choices.shorts, min_count: lo, max_count: hi } })} />
               <RangeSlider label="משך קליפ" unit=" שנ׳" min={15} max={180} step={5} low={choices.shorts.min_duration_sec} high={choices.shorts.max_duration_sec}
                            onChange={(lo, hi) => actions.setChoices({ shorts: { ...choices.shorts, min_duration_sec: lo, max_duration_sec: hi } })} />
+              {p && <ExamplePicker projectDir={p.dir} selected={p.selected_short_example_ids} />}
             </>
           )}
           {choices.allowCloud && (

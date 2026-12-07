@@ -5,6 +5,7 @@ export type CreatedAt = string;
 export type DisplayName = string;
 export type ProjectId = string;
 export type SchemaVersion = number;
+export type SelectedShortExampleIds = string[] | null;
 export type WorkspaceId = string | null;
 
 /**
@@ -16,5 +17,6 @@ export interface ProjectMeta {
   display_name: DisplayName;
   project_id: ProjectId;
   schema_version: SchemaVersion;
+  selected_short_example_ids: SelectedShortExampleIds;
   workspace_id: WorkspaceId;
 }

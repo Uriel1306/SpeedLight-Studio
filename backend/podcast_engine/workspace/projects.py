@@ -5,6 +5,7 @@ import hashlib
 import os
 import shutil
 import stat
+from typing import Any
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -87,12 +88,18 @@ def create_project(root: Path, display_name: str, workspace_id: str | None = Non
     return pdir, meta
 
 
-def update_meta(project_dir: Path, display_name: str | None, allow_cloud: bool | None) -> ProjectMeta:
+_UNSET: Any = object()
+
+
+def update_meta(project_dir: Path, display_name: str | None, allow_cloud: bool | None, selected_short_example_ids: Any = _UNSET) -> ProjectMeta:
     meta = load_meta(project_dir)
     if display_name is not None and display_name.strip():
         meta = meta.model_copy(update={"display_name": display_name.strip()})
     if allow_cloud is not None:
         meta = meta.model_copy(update={"allow_cloud": allow_cloud})
+    if selected_short_example_ids is not _UNSET:
+        ids = None if selected_short_example_ids is None else sorted({str(x) for x in selected_short_example_ids})[:200]
+        meta = meta.model_copy(update={"selected_short_example_ids": ids})
     save_meta(project_dir, meta)
     return meta
 
@@ -244,7 +251,7 @@ def summarize(project_dir: Path) -> ProjectSummary:
 
         missing = review_data.missing_assets(project_dir, state)
     return ProjectSummary(dir=str(project_dir), display_name=meta.display_name, project_id=meta.project_id,
-                          missing_assets=missing, created_at=meta.created_at, allow_cloud=meta.allow_cloud, stage=stage,  # type: ignore[arg-type]
+                          missing_assets=missing, created_at=meta.created_at, allow_cloud=meta.allow_cloud, selected_short_example_ids=meta.selected_short_example_ids, stage=stage,  # type: ignore[arg-type]
                           stage_percent=pct, last_error_code=state.last_error.code if state and state.last_error else None,
                           inputs=inputs, outputs=outputs, locked_by=locked,
                           total_bytes=total, cache_bytes=cache_b)

@@ -78,7 +78,7 @@ def overlap(a: tuple[int, int], b: tuple[int, int]) -> float:
     return max(inter, 0) / min(a[1] - a[0] + 1, b[1] - b[0] + 1)
 
 
-def dedup(cands: list[dict], threshold: float = 0.8) -> list[dict]:
+def dedup(cands: list[dict], threshold: float = 0.7) -> list[dict]:
     """Cross-window duplicates (overlap coefficient >= threshold) collapse to the better one: higher score, then the one
     nearer its own window's centre (`off`), then not clipped by a window edge, then the earlier window.
     Candidates: {a, b, virality, edge, off, window, ...}."""

@@ -151,7 +151,7 @@ def test_editor_form_patches_only_whitelisted_fields_keeps_comments_and_validate
     ok, errs = validate_persona_text(new)
     assert ok and not errs and ok.editor_profile.humor_tolerance == "high" and ok.red_lines == ["בלי פוליטיקה"] and ok.shorts.hook_rules == ["שאלה בשנייה הראשונה"]
     assert "# 5 = best Hebrew accuracy" in new and ok.asr.beam_size == 5            # comments and the engine-owned values survive
-    for forbidden in ("llm.provider", "asr.beam_size", "sponsors", "shorts.max_count", "show.name"):
+    for forbidden in ("llm.provider", "sponsors", "show.name", "cleanup.pads.after_ms", "cleanup.jcut_frames", "subtitles.max_cps", "shorts.quality_floor"):   # beam_size, hotwords, Shorts range and dedup threshold are editable since M14
         try:
             patch_persona_text(text, {forbidden: 1})
             raise AssertionError(forbidden)

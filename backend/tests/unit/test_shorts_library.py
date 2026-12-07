@@ -114,7 +114,7 @@ def test_import_creates_the_persistent_folder_and_index(home, tmp_path):
     assert meta["id"] == "short_001" and meta["platform"] == "tiktok" and meta["display_name"] == "כותרת מטיקטוק"
     assert (d / "video.mp4").is_file() and (d / "metadata.json").is_file() and (d / "transcript.json").is_file()
     m = json.loads((d / "metadata.json").read_text(encoding="utf-8"))
-    assert m["stats"] == {"view_count": 1234, "uploader": "someone"} and m["hook"].startswith("שלום") and m["editor_note"] == "פתיח חזק"
+    assert m["stats"] == {"view_count": 1234, "uploader": "someone"} and m["hook"].startswith("שלום") and m["reason"] == "פתיח חזק" and m["rating"] == 5
     tr = json.loads((d / "transcript.json").read_text(encoding="utf-8"))
     assert tr["words"][0]["text"] == "שלום" and tr["sentences"]
     idx = json.loads((lib.lib_dir() / "index.json").read_text(encoding="utf-8"))
@@ -142,11 +142,11 @@ def test_update_delete_and_persona_sync(home, tmp_path):
     assert p and not errs and "# 5 = best Hebrew accuracy" in text                                  # comments survive
     lib_entries = {e.library_id: e for e in p.few_shot if e.library_id}
     assert set(lib_entries) == {a["id"], b["id"]} and lib_entries[a["id"]].is_good and not lib_entries[b["id"]].is_good
-    assert lib_entries[b["id"]].why_it_failed == "איטי מדי" and lib_entries[a["id"]].why_it_worked
+    assert lib_entries[b["id"]].why_it_failed == "איטי מדי" and lib_entries[a["id"]].why_it_worked and lib_entries[b["id"]].rating == 2
     manual = [e for e in p.few_shot if not e.library_id]
-    lib.update_item(a["id"], {"display_name": "שם חדש", "is_good": False, "reason": "ארוך מדי", "note": "הערה"})
+    lib.update_item(a["id"], {"display_name": "שם חדש", "rating": 1, "reason": "ארוך מדי"})
     m = json.loads((lib.lib_dir() / a["id"] / "metadata.json").read_text(encoding="utf-8"))
-    assert m["display_name"] == "שם חדש" and m["is_good"] is False and m["why_it_failed"] == "ארוך מדי" and m["editor_note"] == "הערה"
+    assert m["display_name"] == "שם חדש" and m["is_good"] is False and m["rating"] == 1 and m["reason"] == "ארוך מדי"
     lib.sync_persona(persona, lambda: EXAMPLE)
     p2, _ = validate_persona_text(persona.read_text(encoding="utf-8"))
     assert {e.library_id: e.is_good for e in p2.few_shot if e.library_id} == {a["id"]: False, b["id"]: False}
@@ -224,9 +224,9 @@ def test_ai_distillation_is_optional_and_never_loses_the_short(home, tmp_path):
     ins = lib.distill(Client(), "טקסט", True, "")
     assert ins.rules[0] == "פתח בשאלה" and len(ins.rules) <= 5
     m = lib.import_one({"source": local_mp4(tmp_path), "is_good": True}, transcriber=fake_asr, ai=lambda t, g, n: ins)
-    assert m["why_it_worked"] == "פתיח חזק ושאלה בשנייה הראשונה" and m["suggested_rules"][0] == "פתח בשאלה"
+    assert m["reason"] == "פתיח חזק ושאלה בשנייה הראשונה" and m["suggested_rules"][0] == "פתח בשאלה"
     m2 = lib.import_one({"source": local_mp4(tmp_path, "z.mp4"), "is_good": False}, transcriber=fake_asr, ai=lambda t, g, n: None)
-    assert m2["why_it_failed"] == "" and m2["suggested_rules"] == []
+    assert m2["reason"] == "" and m2["suggested_rules"] == []
 
 
 def test_dns_names_pointing_at_private_addresses_are_blocked():
@@ -265,3 +265,35 @@ def test_cancel_keeps_what_was_saved_and_start_job_waits_for_an_import(home, tmp
     eng._import[1].start()
     eng.handle(mi.StartJob(id="s", project_dir=str(tmp_path)))
     assert out[-1]["code"] in ("E_BUSY", "E_WORKSPACE_NOT_FOUND")
+
+
+def test_unique_names_stars_and_the_prompt_selection(home, tmp_path):
+    a = lib.import_one({"source": local_mp4(tmp_path, "1.mp4"), "display_name": "פתיח", "rating": 5}, transcriber=fake_asr)
+    b = lib.import_one({"source": local_mp4(tmp_path, "2.mp4"), "display_name": " פתיח ", "rating": 1, "reason": "משעמם"}, transcriber=fake_asr)
+    c = lib.import_one({"source": local_mp4(tmp_path, "3.mp4"), "display_name": "פתיח", "rating": 3}, transcriber=fake_asr)
+    assert [a["display_name"], b["display_name"], c["display_name"]] == ["פתיח", "פתיח (2)", "פתיח (3)"]
+    with pytest.raises(EngineError) as ei:
+        lib.update_item(c["id"], {"display_name": "פתיח (2)"})                       # manual rename onto an existing name
+    assert ei.value.code == "E_DUPLICATE_NAME" and "בחרו שם אחר" in ei.value.he_message
+    lib.update_item(c["id"], {"display_name": "פתיח (3)"})                           # keeping its own name is fine
+    for bad in (0, 6, True, "5", 2.5):
+        with pytest.raises(EngineError):
+            lib.update_item(c["id"], {"rating": bad})
+    # 3 stars teach nothing: only 4-5 and 1-2 reach the prompt, with their stars and the editor's words
+    from podcast_engine.workspace import profiles
+
+    got = {e.library_id: e for e in profiles.library_few_shot()}
+    assert set(got) == {a["id"], b["id"]} and got[a["id"]].rating == 5 and got[b["id"]].why_it_failed == "משעמם" and not got[b["id"]].is_good
+    from podcast_engine.intelligence.auto_edit import persona_block
+
+    p = validate_persona_text(EXAMPLE)[0]
+    p.few_shot = list(got.values())
+    assert "דירוג העורכת: 5 מתוך 5" in persona_block(p) and "דירוג העורכת: 1 מתוך 5" in persona_block(p) and "משעמם" in persona_block(p)
+
+
+def test_older_items_without_a_rating_still_load(home, tmp_path):
+    d = lib.lib_dir() / "short_007"
+    d.mkdir(parents=True)
+    (d / "metadata.json").write_text(json.dumps({"id": "short_007", "display_name": "ישן", "is_good": False, "why_it_failed": "איטי", "hook": "x", "duration_sec": 20}, ensure_ascii=False), encoding="utf-8")
+    it = lib.read_items()[0]
+    assert it["rating"] == 2 and it["is_good"] is False and it["reason"] == "איטי"

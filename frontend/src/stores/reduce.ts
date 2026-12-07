@@ -101,8 +101,12 @@ export function reduce(s: AppData, e: Event): AppData {
       return { ...d, workspace: { path: e.path, id: e.workspace_id, marker: e.marker_present, cloudSync: e.cloud_sync ?? null } };
     case "projects":
       return { ...d, projects: e.items };
+    case "project_meta": {
+      const m = e.meta as { project_id?: string; display_name?: string; allow_cloud?: boolean; selected_short_example_ids?: string[] | null };
+      return { ...d, projects: d.projects.map((x) => (x.project_id && x.project_id === m.project_id
+        ? { ...x, display_name: m.display_name ?? x.display_name, allow_cloud: m.allow_cloud ?? x.allow_cloud, selected_short_example_ids: m.selected_short_example_ids ?? null } : x)) };
+    }
     case "project_created":
-    case "project_meta":
     case "inputs_selected":
     case "pong":
     case "ack":

@@ -73,6 +73,7 @@ class UpdateProjectMeta(Msg):
     project_dir: str
     display_name: str | None = None
     allow_cloud: bool | None = None
+    selected_short_example_ids: list[str] | None = None      # only applied when the field is present (null = all examples active)
 
 
 class ScanProject(Msg):
@@ -155,9 +156,11 @@ class PatchPersona(Msg):
 
 class ShortSource(Model):
     source: str                                        # https URL, or a local .mp4 path
-    is_good: bool = True
+    rating: int = Field(5, ge=1, le=5)                 # the editor's stars
+    is_good: bool | None = None                        # legacy: true -> 5 stars, false -> 2 stars (ignored when `rating` is sent)
     display_name: str | None = None
-    note: str | None = None
+    reason: str | None = None                          # the editor's short Hebrew explanation
+    note: str | None = None                            # legacy name of `reason`
 
 
 class ListShortExamples(Msg):

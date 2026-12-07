@@ -133,3 +133,10 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 ## Added scope (2 architectural upgrades, now in TASKS.md 12e/12f/15a/21a)
 - **UPGRADE-1 live model discovery + real model verification**: `list_models` / `test_model` IPC (backend M5, Rust M6, Settings+Setup UI M7). `test_model` goes through `LlmClient.generate()` with a tiny structured schema, so it proves key, quota, model access and JSON-schema support. Offline limitation: real provider `models.list()` shape can only be verified with a live key (manual checklist) - the filtering is unit-tested against mocked provider payloads.
 - **UPGRADE-2 sliding-window map-reduce** replaces the single-shot full-transcript prompt: 18-min windows (persona `llm.window_minutes`), 9-min stride, deterministic center-weighted merge, one global synthesis call. Single window for episodes <= K minutes.
+
+## M14 refinements - notes
+- Settings has NO raw YAML anywhere. The persona file is still `profiles/editorial_persona.yaml`, written only through whitelisted `patch_persona` fields. The assets-map YAML editor was removed too: assets are now edited by file only; Settings shows read-only availability.
+- Sliders map to engine values: tightness t -> `cleanup.max_silence_ms = 1000-6t`, `target_pause_ms = 400-2.5t`; tangent slider -> `editor_profile.tangent_strictness` (+`remove_tangents` when strict). They are only written when the editor moves that slider.
+- Dedup threshold default is 0.7 (`windows.dedup`, `Shorts.overlap_dedup_threshold`). The request said `intelligence.py`; the code lives in `intelligence/auto_edit.py` and `intelligence/windows.py`.
+- Library items have `rating` (1..5, default 5) and `reason`; names are unique (case/space-insensitive). Ratings >=4 are shown as good, <=2 as bad, 3 is ignored by the prompt.
+- Per-project selection: `None` = every library item. Once a subset is stored, items imported later are NOT auto-included (the picker says so).

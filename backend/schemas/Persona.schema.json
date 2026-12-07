@@ -282,6 +282,20 @@
           "default": null,
           "title": "Library Id"
         },
+        "rating": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rating"
+        },
         "title": {
           "default": "",
           "title": "Title",
@@ -505,6 +519,13 @@
           "minimum": 5,
           "title": "Min Duration Sec",
           "type": "integer"
+        },
+        "overlap_dedup_threshold": {
+          "default": 0.7,
+          "maximum": 0.9,
+          "minimum": 0.5,
+          "title": "Overlap Dedup Threshold",
+          "type": "number"
         },
         "quality_floor": {
           "default": 60,
@@ -755,6 +776,7 @@
         "max_duration_sec": 60,
         "min_count": 3,
         "min_duration_sec": 30,
+        "overlap_dedup_threshold": 0.7,
         "quality_floor": 60
       }
     },

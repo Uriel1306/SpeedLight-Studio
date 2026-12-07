@@ -164,7 +164,8 @@ class Engine:
         self.emit("project_created", re=c.id, dir=str(pdir), project_id=meta.project_id, meta=meta.model_dump(mode="json"))
 
     def on_update_project_meta(self, c: m.UpdateProjectMeta) -> None:
-        meta = projects.update_meta(self._project(c.project_dir), c.display_name, c.allow_cloud)
+        sel = {"selected_short_example_ids": c.selected_short_example_ids} if "selected_short_example_ids" in c.model_fields_set else {}
+        meta = projects.update_meta(self._project(c.project_dir), c.display_name, c.allow_cloud, **sel)
         self.emit("project_meta", re=c.id, meta=meta.model_dump(mode="json"))
 
     def on_scan_project(self, c: m.ScanProject) -> None:
@@ -334,7 +335,11 @@ class Engine:
     def on_update_short_example(self, c: m.UpdateShortExample) -> None:
         from ..workspace import shorts_library as lib
 
-        lib.update_item(c.short_id, c.fields)
+        try:
+            lib.update_item(c.short_id, c.fields)
+        except Exception:
+            self._emit_library(c)   # the card must snap back to the saved name when a rename is refused
+            raise
         self._sync_library_persona()
         self._emit_library(c)
 
@@ -397,7 +402,7 @@ class Engine:
                         break
                     self.emit("short_import_progress", re=c.id, index=i + 1, total=total, text_he=f"מייבא שורט {i + 1} מתוך {total}…")
                     try:
-                        meta = lib.import_one(it.model_dump(), cancel=token, ai=ai)
+                        meta = lib.import_one(it.model_dump(exclude_unset=True), cancel=token, ai=ai)
                         done.append(meta["id"])
                         rules.extend(meta.get("suggested_rules") or [])
                         self.emit("short_import_progress", re=c.id, index=i + 1, total=total, text_he=f"נשמר בספרייה: ״{meta['display_name']}״")

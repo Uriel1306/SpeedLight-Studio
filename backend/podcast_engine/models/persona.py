@@ -72,6 +72,7 @@ class Shorts(Model):
     min_duration_sec: int = Field(30, ge=5)
     max_duration_sec: int = Field(60, le=180)
     quality_floor: int = Field(60, ge=0, le=100)
+    overlap_dedup_threshold: float = Field(0.7, ge=0.5, le=0.9)   # overlapping candidates from adjacent windows collapse above this overlap
     fill_policy: Literal["strict", "fill_flagged"] = "fill_flagged"
     apply_cleanup: bool = True
     hook_rules: list[str] = []
@@ -122,6 +123,7 @@ class FewShot(Model):
     why_it_worked: str = ""                            # required for a good example
     why_it_failed: str = ""                            # required for a bad example
     why_not: str = ""                                  # older name of why_it_failed
+    rating: int | None = Field(None, ge=1, le=5)       # the editor's stars (library entries)
     library_id: str | None = None                      # set for entries synced from the global Shorts library (managed automatically)
 
     @model_validator(mode="after")
@@ -195,7 +197,10 @@ def cross_field_errors(p: Persona, min_fps: float = MIN_FPS_FOR_CHECKS) -> list[
 
 # What the "התאמה אישית של העורכת" form may change. Everything else (grounding ids, JSON schemas, Sponsor Shield, caps) is the engine contract.
 EDITABLE_PERSONA_FIELDS = {"audience", "pacing", "red_lines", "shorts.hook_rules", "editor_profile.pacing", "editor_profile.humor_tolerance",
-                           "editor_profile.tangent_strictness", "editor_profile.hook_style", "editor_profile.conventions"}
+                           "editor_profile.tangent_strictness", "editor_profile.hook_style", "editor_profile.conventions",
+                           "cleanup.max_silence_ms", "cleanup.target_pause_ms", "cleanup.remove_tangents",
+                           "shorts.overlap_dedup_threshold", "shorts.min_duration_sec", "shorts.max_duration_sec", "shorts.min_count", "shorts.max_count",
+                           "asr.beam_size", "asr.hotwords"}
 
 
 def patch_persona_text(text: str, fields: dict) -> str:
@@ -210,7 +215,7 @@ def patch_persona_text(text: str, fields: dict) -> str:
     y.width = 4096
     doc = y.load(text) or {}
     for dotted, value in fields.items():
-        if dotted.endswith(("red_lines", "hook_rules", "conventions")):
+        if dotted.endswith(("red_lines", "hook_rules", "conventions", "hotwords")):
             value = [str(v).strip() for v in (value or []) if str(v).strip()][:40]
         elif isinstance(value, str):
             value = " ".join(value.split())[:200]
@@ -229,6 +234,14 @@ def patch_persona_text(text: str, fields: dict) -> str:
 LIBRARY_MAX_GOOD, LIBRARY_MAX_BAD = 12, 6
 
 
+def pick_library_entries(entries: list[dict]) -> list[dict]:
+    """What reaches the prompt: 4-5 star and 1-2 star examples only (a 3 is 'meh': no lesson), best/worst first, newest wins ties."""
+    ents = [e for e in entries if e.get("rating") != 3]
+    good = sorted(reversed([e for e in ents if e.get("is_good")]), key=lambda e: -(e.get("rating") or 5))[:LIBRARY_MAX_GOOD]
+    bad = sorted(reversed([e for e in ents if not e.get("is_good")]), key=lambda e: e.get("rating") or 1)[:LIBRARY_MAX_BAD]
+    return [*good, *bad]
+
+
 def sync_library_few_shot(text: str, entries: list[dict]) -> str:
     """Replace every library-managed `few_shot` entry (those with `library_id`) by `entries`, keeping hand-written ones and all comments.
     Newest entries win when the library is larger than the prompt budget (12 good + 6 bad)."""
@@ -239,9 +252,7 @@ def sync_library_few_shot(text: str, entries: list[dict]) -> str:
     y.width = 4096
     doc = y.load(text) or {}
     kept = [e for e in (doc.get("few_shot") or []) if not (isinstance(e, dict) and e.get("library_id"))]
-    good = [e for e in entries if e.get("is_good")][-LIBRARY_MAX_GOOD:]
-    bad = [e for e in entries if not e.get("is_good")][-LIBRARY_MAX_BAD:]
-    doc["few_shot"] = [*kept, *good, *bad]
+    doc["few_shot"] = [*kept, *pick_library_entries(entries)]
     buf = io.StringIO()
     y.dump(doc, buf)
     return buf.getvalue()

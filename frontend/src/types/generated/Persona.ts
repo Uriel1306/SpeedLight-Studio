@@ -27,6 +27,7 @@ export type Hook = string;
 export type IsGood = boolean | null;
 export type Kind = ("positive" | "negative") | null;
 export type LibraryId = string | null;
+export type Rating = number | null;
 export type Title = string;
 export type TranscriptExcerpt = string;
 export type WhyItFailed = string;
@@ -55,6 +56,7 @@ export type MaxCount = number;
 export type MaxDurationSec = number;
 export type MinCount1 = number;
 export type MinDurationSec = number;
+export type OverlapDedupThreshold = number;
 export type QualityFloor = number;
 export type Channel = "left" | "right" | "mono" | "auto";
 export type Id = string;
@@ -140,6 +142,7 @@ export interface FewShot1 {
   is_good?: IsGood;
   kind?: Kind;
   library_id?: LibraryId;
+  rating?: Rating;
   title?: Title;
   transcript_excerpt?: TranscriptExcerpt;
   why_it_failed?: WhyItFailed;
@@ -174,6 +177,7 @@ export interface Shorts {
   max_duration_sec?: MaxDurationSec;
   min_count?: MinCount1;
   min_duration_sec?: MinDurationSec;
+  overlap_dedup_threshold?: OverlapDedupThreshold;
   quality_floor?: QualityFloor;
 }
 export interface Crop9X16 {

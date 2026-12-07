@@ -25,6 +25,21 @@
       "title": "Schema Version",
       "type": "integer"
     },
+    "selected_short_example_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Selected Short Example Ids"
+    },
     "workspace_id": {
       "anyOf": [
         {

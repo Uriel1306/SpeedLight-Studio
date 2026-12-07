@@ -79,3 +79,9 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 ## M13 - Zero-trust audit #3 + Hebrew user guide
 - [x] 44. Audit fixes (16 MB IPC line, library inheritance + cache stamp, redirect validation, corrupt persona) + `test_audit3.py`; Critic re-run.
 - [x] 45. `docs/USER_GUIDE_HE.md`.
+
+## M14 - Visual editor settings, ratings, per-project selection, dedup 70%
+- [x] 46. Zero-YAML settings: persona/assets YAML editors removed; Hebrew sliders/pills/text fields write `patch_persona` fields (cleanup.*, shorts.*, asr.beam_size/hotwords); read-only 'what the engine keeps automatically'.
+- [x] 47. Library: rating 1..5 + reason, unique display_name (auto '(2)' on import, E_DUPLICATE_NAME on rename), ratings/reasons injected into the Shorts Hunter prompt.
+- [x] 48. Per-project `selected_short_example_ids` (None = all) + ExamplePicker in Setup; cache key via `library_stamp(selected)`.
+- [x] 49. Overlap dedup default 0.7, wired to `shorts.overlap_dedup_threshold`. Critic (Sonnet 5.5) findings fixed (get_persona on mount, untouched sliders not rewritten, rename snap-back, optimistic picker, 80-char suffix).

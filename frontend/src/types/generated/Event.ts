@@ -129,6 +129,7 @@ export type Path3 = string;
 export type Size1 = number;
 export type Outputs = OutputFileInfo[];
 export type ProjectId = string | null;
+export type SelectedShortExampleIds = string[] | null;
 export type Stage =
   | "awaiting_input"
   | "ready"
@@ -159,6 +160,7 @@ export type CreatedAt1 = string;
 export type DisplayName1 = string;
 export type ProjectId1 = string;
 export type SchemaVersion = number;
+export type SelectedShortExampleIds1 = string[] | null;
 export type WorkspaceId3 = string | null;
 export type ProjectId2 = string;
 export type Re8 = string | null;
@@ -596,6 +598,7 @@ export interface ProjectSummary {
   missing_assets: MissingAssets;
   outputs: Outputs;
   project_id: ProjectId;
+  selected_short_example_ids: SelectedShortExampleIds;
   stage: Stage;
   stage_percent: StagePercent;
   total_bytes: TotalBytes;
@@ -635,6 +638,7 @@ export interface ProjectMeta {
   display_name: DisplayName1;
   project_id: ProjectId1;
   schema_version: SchemaVersion;
+  selected_short_example_ids: SelectedShortExampleIds1;
   workspace_id: WorkspaceId3;
 }
 export interface ProjectMetaEv {

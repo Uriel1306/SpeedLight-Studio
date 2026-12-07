@@ -7,12 +7,25 @@ import { actions, useApp } from "../../stores/app";
 
 type Item = Record<string, any>;   // eslint-disable-line @typescript-eslint/no-explicit-any
 const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+const stars = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
+
+function Stars({ value, onChange, label }: { value: number; onChange: (n: number) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex gap-0.5">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} כוכבים, ${label}`} onClick={() => onChange(n)}
+                className={`rounded px-0.5 text-lg leading-none ${n <= value ? "text-yellow-300" : "text-slate-600 hover:text-slate-400"}`}>★</button>
+      ))}
+    </div>
+  );
+}
+
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
 function LibraryCard({ it, dir, onPlay }: { it: Item; dir: string; onPlay: (path: string, label: string) => void }) {
   const [name, setName] = useState<string>(it.display_name);
-  const [reason, setReason] = useState<string>((it.is_good ? it.why_it_worked : it.why_it_failed) ?? "");
-  useEffect(() => { setName(it.display_name); setReason((it.is_good ? it.why_it_worked : it.why_it_failed) ?? ""); }, [it]);
+  const [reason, setReason] = useState<string>(it.reason ?? "");
+  useEffect(() => { setName(it.display_name); setReason(it.reason ?? ""); }, [it]);
   const update = (fields: Record<string, unknown>) => void actions.send({ type: "update_short_example", short_id: it.id, fields } as never);
   const field = "w-full rounded-md border border-ink-700 bg-ink-950 p-1.5 text-sm";
   return (
@@ -20,20 +33,20 @@ function LibraryCard({ it, dir, onPlay }: { it: Item; dir: string; onPlay: (path
       <div className="flex items-center gap-2">
         <input aria-label={`שם ${it.id}`} className={field} value={name} maxLength={80} onChange={(e) => setName(e.target.value)}
                onBlur={() => name.trim() && name !== it.display_name && update({ display_name: name })} />
-        <Badge tone={it.is_good ? "ok" : "warn"}>{it.is_good ? "👍 שורט טוב" : "👎 פחות טוב"}</Badge>
+        <Badge tone={it.rating >= 4 ? "ok" : it.rating <= 2 ? "warn" : "neutral"}><span aria-label={`דירוג ${it.rating} מתוך 5`}>{stars(it.rating)}</span></Badge>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
         <Bidi mono>{it.id}</Bidi><Bidi mono>{clock(it.duration_sec ?? 0)}</Bidi>
         {it.platform && it.platform !== "local" && <Bidi>{it.platform}</Bidi>}
       </div>
       {it.hook && <p className="text-sm text-slate-300">פתיח: ״{it.hook}״</p>}
-      <label className="block text-xs text-slate-400">{it.is_good ? "למה זה עבד" : "למה זה פחות עבד"}
+      <Stars label={`דירוג ${it.id}`} value={it.rating} onChange={(n) => n !== it.rating && update({ rating: n })} />
+      <label className="block text-xs text-slate-400">הסבר קצר: למה הדירוג הזה
         <textarea aria-label={`סיבה ${it.id}`} rows={2} className={`${field} mt-1`} value={reason} onChange={(e) => setReason(e.target.value)}
-                  onBlur={() => reason !== ((it.is_good ? it.why_it_worked : it.why_it_failed) ?? "") && update({ reason })} />
+                  onBlur={() => reason !== (it.reason ?? "") && update({ reason })} />
       </label>
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" aria-label={`נגן ${it.id}`} onClick={() => onPlay(`${dir}/${it.id}/video.mp4`.replace(/\\/g, "/"), name)}>▶ תצוגה מקדימה</Button>
-        <Button variant="ghost" aria-label={`החלפה ל${it.is_good ? "פחות טוב" : "טוב"} ${it.id}`} onClick={() => update({ is_good: !it.is_good })}>{it.is_good ? "סמן כפחות טוב" : "סמן כטוב"}</Button>
         <Button variant="danger" aria-label={`מחיקה ${it.id}`} onClick={() => { if (window.confirm("למחוק את השורט מהספרייה?")) void actions.send({ type: "delete_short_example", short_id: it.id } as never); }}>מחיקה</Button>
       </div>
     </article>
@@ -45,7 +58,8 @@ export function ShortsLibrary() {
   const { library, libImport, persona } = useApp();
   const [text, setText] = useState("");
   const [name, setName] = useState("");
-  const [good, setGood] = useState(true);
+  const [rating, setRating] = useState(5);
+  const [reason, setReason] = useState("");
   const [ai, setAi] = useState(false);
   const [play, setPlay] = useState<{ path: string; label: string } | null>(null);
   const [added, setAdded] = useState(false);
@@ -53,8 +67,8 @@ export function ShortsLibrary() {
   const sources = lines(text);
   const run = () => {
     void actions.send({ type: "import_short_examples", analyze_with_ai: ai,
-      items: sources.map((s) => ({ source: s, is_good: good, ...(sources.length === 1 && name.trim() ? { display_name: name.trim() } : {}) })) } as never);
-    setText(""); setName(""); setAdded(false);
+      items: sources.map((s) => ({ source: s, rating, ...(sources.length === 1 && name.trim() ? { display_name: name.trim() } : {}), ...(sources.length === 1 && reason.trim() ? { reason: reason.trim() } : {}) })) } as never);
+    setText(""); setName(""); setReason(""); setAdded(false);
   };
   const pick = async () => {
     const picked = await engine.invokeNative<string[] | null>("pick_videos").catch(() => null);
@@ -75,14 +89,13 @@ export function ShortsLibrary() {
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <input aria-label="שם לשורט (אופציונלי)" className="w-56 rounded-md border border-ink-700 bg-ink-950 p-1.5" placeholder="שם לשורט (אופציונלי)"
                value={name} onChange={(e) => setName(e.target.value)} disabled={sources.length !== 1} />
-        <div role="radiogroup" aria-label="סוג הדוגמה" className="flex gap-1">
-          <Button variant={good ? "primary" : "ghost"} role="radio" aria-checked={good} onClick={() => setGood(true)}>👍 שורט טוב</Button>
-          <Button variant={!good ? "primary" : "ghost"} role="radio" aria-checked={!good} onClick={() => setGood(false)}>👎 פחות טוב</Button>
-        </div>
+        <Stars label="דירוג השורט" value={rating} onChange={setRating} />
         <label className="flex items-center gap-1"><input type="checkbox" checked={ai} onChange={(e) => setAi(e.target.checked)} />נסח תובנות אוטומטית עם AI</label>
         <Button variant="ghost" onClick={() => void pick()}>בחירת קובצי MP4</Button>
         <Button onClick={run} disabled={sources.length === 0 || libImport.running}>ייבא ושמור לספרייה</Button>
       </div>
+      <input aria-label="הסבר קצר לדירוג (אופציונלי)" className="w-full rounded-md border border-ink-700 bg-ink-950 p-1.5 text-sm" placeholder="הסבר קצר: למה הדירוג הזה (אופציונלי)"
+             value={reason} onChange={(e) => setReason(e.target.value)} disabled={sources.length !== 1} />
       {libImport.running && <p role="status" data-testid="lib-progress" className="text-sm text-slate-400">{libImport.text}</p>}
       {libImport.done && libImport.done.failed.length > 0 && (
         <ul role="alert" data-testid="lib-failed" className="space-y-1 text-sm text-red-300">

@@ -44,17 +44,28 @@ class LoadedAssets:
     available: dict[str, bool]
 
 
-def library_few_shot() -> list:
+def selected_ids(project_dir: Path | None) -> list[str] | None:
+    """The project's active library examples; None = all of them (the default)."""
+    if project_dir is None:
+        return None
+    try:
+        return projects.load_meta(project_dir).selected_short_example_ids
+    except Exception:  # noqa: BLE001 - no/broken project.json: behave like the default
+        return None
+
+
+def library_few_shot(selected: list[str] | None = None) -> list:
     """The global Shorts library as persona `few_shot` entries (capped like the app-persona sync). Never raises: no library = no entries."""
-    from ..models.persona import LIBRARY_MAX_BAD, LIBRARY_MAX_GOOD, FewShot
+    from ..models.persona import FewShot, pick_library_entries
     from . import shorts_library as lib
 
     try:
-        ents = lib.few_shot_entries(lib.read_items())
+        items = [i for i in lib.read_items() if selected is None or i["id"] in set(selected)]
+        ents = pick_library_entries(lib.few_shot_entries(items))
     except Exception:  # noqa: BLE001 - a broken library folder must never break a run
         return []
     out = []
-    for e in [*[x for x in ents if x.get("is_good")][-LIBRARY_MAX_GOOD:], *[x for x in ents if not x.get("is_good")][-LIBRARY_MAX_BAD:]]:
+    for e in ents:
         try:
             out.append(FewShot.model_validate(e))
         except ValueError:
@@ -62,9 +73,9 @@ def library_few_shot() -> list:
     return out
 
 
-def library_stamp() -> str:
+def library_stamp(selected: list[str] | None = None) -> str:
     """Changes whenever a library item that reaches the prompt changes (part of decide's cache key in auto mode)."""
-    return hashlib.sha256(json.dumps([e.model_dump(mode="json") for e in library_few_shot()], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(json.dumps([e.model_dump(mode="json") for e in library_few_shot(selected)], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
 def load_persona(project_dir: Path, explicit: str | None = None) -> LoadedPersona:
@@ -75,7 +86,7 @@ def load_persona(project_dir: Path, explicit: str | None = None) -> LoadedPerson
         raise EngineError("E_PERSONA_INVALID", details={"errors": errors, "path": str(p)})
     # Every project inherits the global library, even one with its own persona file: library entries are re-read here
     # (replacing any copy synced into the file), hand-written entries stay.
-    persona.few_shot = [*[e for e in persona.few_shot if not e.library_id], *library_few_shot()]
+    persona.few_shot = [*[e for e in persona.few_shot if not e.library_id], *library_few_shot(selected_ids(project_dir))]
     return LoadedPersona(persona, p, hashlib.sha256(raw).hexdigest())
 
 

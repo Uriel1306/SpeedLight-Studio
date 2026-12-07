@@ -86,7 +86,8 @@ def persona_block(p: Persona) -> str:
                         f"סגנון הוק: {ep.hook_style}" if ep.hook_style else "") if x]
     L.append("פרופיל העורך:\n" + "\n".join(f"- {x}" for x in prof + [f"מוסכמת תוכנית: {c}" for c in ep.conventions]))
     for ex in p.few_shot:
-        head = f"דוגמה {'טובה' if ex.is_good else 'רעה'} לקליפ: " + (f'כותרת="{ex.title}" ' if ex.title else "") + f'הוק="{ex.hook}"'
+        stars = f" (דירוג העורכת: {ex.rating} מתוך 5)" if ex.rating else ""
+        head = f"דוגמה {'טובה' if ex.is_good else 'רעה'}{stars} לקליפ: " + (f'כותרת="{ex.title}" ' if ex.title else "") + f'הוק="{ex.hook}"'
         if ex.duration_sec:
             head += f" ({ex.duration_sec} שנ׳)"
         if ex.transcript_excerpt:
@@ -375,7 +376,7 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
             removals[-1] = removals[-1].model_copy(update={"to_id": S[j].id})
         else:
             removals.append(Removal(from_id=S[j].id, to_id=S[j].id, reason=marks[j]))
-    pool = windows.dedup(pool)
+    pool = windows.dedup(pool, persona.shorts.overlap_dedup_threshold)
     chapters: list[ChapterOut] = plans[0].chapters if single else []
     picked: list[dict] = []
     rejected: list[dict] = []

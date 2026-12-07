@@ -48,7 +48,7 @@ def cache_key(ctx: jobs.JobContext) -> str:
         ep = auto_edit.effective(profiles.load_persona(ctx.project_dir, s.persona_path).persona, s)
         p = ep.llm
         llm = [s.allow_cloud, p.provider, p.gemini.model if p.provider == "gemini" else p.anthropic.model, ep.shorts.model_dump(), s.auto_free,
-               profiles.library_stamp()]
+               profiles.library_stamp(profiles.selected_ids(ctx.project_dir))]
     return jobs.sha("decide", VERSION, st.mode, ctx.state.stages["transcribe"].cache_key,
                     _fsha(ctx.abs(rep.path)) if rep and st.mode == "rough_cut" else None, _fsha(persona), _fsha(assets), llm)
 

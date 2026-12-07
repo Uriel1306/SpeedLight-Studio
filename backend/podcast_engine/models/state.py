@@ -23,6 +23,7 @@ class ProjectMeta(Model):
     created_at: str
     workspace_id: str | None = None
     allow_cloud: bool = True
+    selected_short_example_ids: list[str] | None = None      # None = every Shorts-library example is active for this project
 
 
 class FileFingerprint(Model):
@@ -167,6 +168,7 @@ class ProjectSummary(Model):
     project_id: str | None = None
     created_at: str | None = None
     allow_cloud: bool = True
+    selected_short_example_ids: list[str] | None = None
     stage: SummaryStage = "awaiting_input"
     stage_percent: float | None = None
     last_error_code: str | None = None

@@ -26,7 +26,7 @@ from ..core import hardware, paths
 from ..core.atomic import read_json, write_bytes_atomic, write_json_atomic
 from ..core.errors import EngineError
 from ..core.procs import CancelToken, child_env, ffprobe_json, find_tool, run, run_ffmpeg
-from ..models.persona import sync_library_few_shot
+from ..models.persona import pick_library_entries, sync_library_few_shot
 from ..models.transcript import Transcript, Word
 
 LIB_NAME = "shorts_library"
@@ -274,6 +274,34 @@ def _clean_name(s: str | None, fallback: str) -> str:
     return n or fallback
 
 
+def normalize(m: dict) -> dict:
+    """Older items had is_good + why_it_worked/failed; newer ones rating (1-5) + reason. Always returns the new shape."""
+    r = m.get("rating")
+    if not isinstance(r, int) or isinstance(r, bool) or not 1 <= r <= 5:
+        r = 5 if m.get("is_good", True) else 2
+    m["rating"] = r
+    m["is_good"] = r >= 3
+    m["reason"] = str(m.get("reason") or m.get("why_it_worked") or m.get("why_it_failed") or m.get("editor_note") or "")
+    return m
+
+
+def _name_key(n: str) -> str:
+    return " ".join(str(n).split()).casefold()
+
+
+def unique_name(name: str, taken: set[str]) -> str:
+    """'שם' -> 'שם (2)' -> 'שם (3)' when the name (case/space-insensitive) is already in the library."""
+    if _name_key(name) not in taken:
+        return name
+    i = 2
+    while True:
+        suffix = f" ({i})"
+        cand = name[: 80 - len(suffix)].rstrip() + suffix
+        if _name_key(cand) not in taken:
+            return cand
+        i += 1
+
+
 def read_items() -> list[dict]:
     root = lib_dir()
     items = []
@@ -281,14 +309,14 @@ def read_items() -> list[dict]:
         for d in sorted(root.iterdir()):
             if d.is_dir() and ID_RE.match(d.name) and (d / "metadata.json").is_file():
                 try:
-                    items.append(read_json(d / "metadata.json"))
+                    items.append(normalize(read_json(d / "metadata.json")))
                 except EngineError:
                     continue
     return items
 
 
 def _write_index(items: list[dict]) -> None:
-    keys = ("id", "display_name", "is_good", "duration_sec", "platform", "hook", "created_at")
+    keys = ("id", "display_name", "rating", "is_good", "duration_sec", "platform", "hook", "created_at")
     write_json_atomic(lib_dir() / "index.json", {"schema_version": 1, "items": [{k: it.get(k) for k in keys} for it in items]})
 
 
@@ -301,9 +329,8 @@ def few_shot_entries(items: list[dict]) -> list[dict]:
     out = []
     for it in items:
         good = bool(it.get("is_good"))
-        note = (it.get("editor_note") or "").strip()
-        why = (it.get("why_it_worked" if good else "why_it_failed") or "").strip() or note or ("הועדף על ידי העורכת" if good else "סומן על ידי העורכת כפחות טוב")
-        e = {"library_id": it["id"], "is_good": good, "title": it.get("display_name", ""), "hook": (it.get("hook") or it.get("display_name") or "—")[:200],
+        why = (it.get("reason") or "").strip() or ("הועדף על ידי העורכת" if good else "סומן על ידי העורכת כפחות טוב")
+        e = {"library_id": it["id"], "is_good": good, "rating": it.get("rating"), "title": it.get("display_name", ""), "hook": (it.get("hook") or it.get("display_name") or "—")[:200],
              "transcript_excerpt": (it.get("excerpt") or "")[:500], "why_it_worked" if good else "why_it_failed": why[:400]}
         if 5 <= (it.get("duration_sec") or 0) <= 180:
             e["duration_sec"] = int(round(it["duration_sec"]))
@@ -355,21 +382,25 @@ def import_one(item: dict, *, cancel: CancelToken | None = None, ai: Callable[[s
         tr = build_transcript(words, dur)
         text = " ".join(s.text for s in tr.sentences)
         hook = (tr.sentences[0].text if tr.sentences else "")[:200]
-        is_good = bool(item.get("is_good", True))
+        rating = item.get("rating") if isinstance(item.get("rating"), int) else (5 if item.get("is_good", True) else 2)
+        rating = max(1, min(5, int(rating)))
+        is_good = rating >= 3
+        reason = str(item.get("reason") or item.get("note") or "").strip()[:400]
         title = str(info.get("title") or info.get("description") or "").strip()
         name = _clean_name(item.get("display_name"), _clean_name(title, hook[:40] or "שורט ללא שם"))
         meta = {"id": "", "display_name": name, "source_url": value if kind == "url" else None, "platform": platform_of(value) if kind == "url" else "local",
-                "is_good": is_good, "duration_sec": round(dur, 2), "hook": hook, "editor_note": (item.get("note") or "").strip()[:400],
-                "why_it_worked": "", "why_it_failed": "", "created_at": _now(), "excerpt": text[:500], "suggested_rules": [],
+                "rating": rating, "is_good": is_good, "duration_sec": round(dur, 2), "hook": hook, "reason": reason,
+                "created_at": _now(), "excerpt": text[:500], "suggested_rules": [],
                 "stats": {k: info[k] for k in ("view_count", "like_count", "comment_count", "repost_count", "uploader") if info.get(k) is not None}}
         if ai is not None and text.strip():
-            ins = ai(text, is_good, meta["editor_note"])
+            ins = ai(text, is_good, reason)
             if ins is not None:
-                meta["why_it_worked" if is_good else "why_it_failed"] = ins.why.strip()
+                meta["reason"] = reason or ins.why.strip()[:400]            # the editor's own words always win
                 meta["suggested_rules"] = ins.rules
         with _lock:
             sid = _next_id()
             meta["id"] = sid
+            meta["display_name"] = unique_name(meta["display_name"], {_name_key(x["display_name"]) for x in read_items()})
             write_json_atomic(tmp / "transcript.json", json.loads(tr.model_dump_json()), keep_bak=False)
             write_json_atomic(tmp / "metadata.json", meta, keep_bak=False)
             tmp.replace(root / sid)
@@ -386,17 +417,27 @@ def update_item(short_id: str, fields: dict) -> dict:
         if not (d / "metadata.json").is_file():
             raise EngineError("E_INVALID_ARGUMENT", details={"field": "short_id"})
         meta = read_json(d / "metadata.json")
-        allowed = {"display_name", "is_good", "note", "reason"}
+        allowed = {"display_name", "rating", "is_good", "note", "reason"}
         if set(fields) - allowed:
             raise EngineError("E_INVALID_ARGUMENT", details={"field": "fields"})
-        if "is_good" in fields:
-            meta["is_good"] = bool(fields["is_good"])
+        meta = normalize(meta)
+        if "rating" in fields:
+            r = fields["rating"]
+            if not isinstance(r, int) or isinstance(r, bool) or not 1 <= r <= 5:
+                raise EngineError("E_INVALID_ARGUMENT", details={"field": "rating"})
+            meta["rating"] = r
+        elif "is_good" in fields:                                  # legacy switch
+            meta["rating"] = 5 if bool(fields["is_good"]) else 2
+        meta["is_good"] = meta["rating"] >= 3
         if "display_name" in fields:
-            meta["display_name"] = _clean_name(str(fields["display_name"]), meta["display_name"])
-        if "note" in fields:
-            meta["editor_note"] = str(fields["note"]).strip()[:400]
-        if "reason" in fields:
-            meta["why_it_worked" if meta["is_good"] else "why_it_failed"] = str(fields["reason"]).strip()[:400]
+            new = _clean_name(str(fields["display_name"]), meta["display_name"])
+            if _name_key(new) in {_name_key(x["display_name"]) for x in read_items() if x["id"] != short_id}:
+                raise EngineError("E_DUPLICATE_NAME", details={"name": new})
+            meta["display_name"] = new
+        for k in ("reason", "note"):
+            if k in fields:
+                meta["reason"] = str(fields[k]).strip()[:400]
+                meta["why_it_worked"] = meta["why_it_failed"] = meta["editor_note"] = ""
         write_json_atomic(d / "metadata.json", meta, keep_bak=False)
         _write_index(read_items())
     return meta

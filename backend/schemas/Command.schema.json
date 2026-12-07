@@ -1735,9 +1735,16 @@
           "title": "Display Name"
         },
         "is_good": {
-          "default": true,
-          "title": "Is Good",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Is Good"
         },
         "note": {
           "anyOf": [
@@ -1750,6 +1757,25 @@
           ],
           "default": null,
           "title": "Note"
+        },
+        "rating": {
+          "default": 5,
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Rating",
+          "type": "integer"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
         },
         "source": {
           "title": "Source",
@@ -2185,6 +2211,21 @@
         "project_dir": {
           "title": "Project Dir",
           "type": "string"
+        },
+        "selected_short_example_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selected Short Example Ids"
         },
         "ts": {
           "anyOf": [
