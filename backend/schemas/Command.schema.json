@@ -563,6 +563,73 @@
       "title": "GetReview",
       "type": "object"
     },
+    "ImportInputVideo": {
+      "additionalProperties": false,
+      "description": "Pick a raw video from anywhere on the PC: it is copied into <project>/input/ (progress events), then selected.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "import_input_video",
+          "default": "import_input_video",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir",
+        "source"
+      ],
+      "title": "ImportInputVideo",
+      "type": "object"
+    },
     "ImportShortExamples": {
       "additionalProperties": false,
       "properties": {
@@ -2551,6 +2618,7 @@
       "get_episode_metrics": "#/$defs/GetEpisodeMetrics",
       "get_persona": "#/$defs/GetPersona",
       "get_review": "#/$defs/GetReview",
+      "import_input_video": "#/$defs/ImportInputVideo",
       "import_short_examples": "#/$defs/ImportShortExamples",
       "init": "#/$defs/Init",
       "list_models": "#/$defs/ListModels",
@@ -2595,6 +2663,9 @@
     },
     {
       "$ref": "#/$defs/CreateProject"
+    },
+    {
+      "$ref": "#/$defs/ImportInputVideo"
     },
     {
       "$ref": "#/$defs/UpdateProjectMeta"

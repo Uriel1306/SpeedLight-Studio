@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { Bidi, Button, Panel, RangeSlider } from "../common/ui";
+import { Bidi, Button, Panel, NumberRange } from "../common/ui";
 import { actions, useApp } from "../../stores/app";
 
 type P = Record<string, any>;   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -85,9 +85,9 @@ export function EditorProfileForm() {
       <section data-testid="tech-strip" className="space-y-2 border-t border-ink-700 pt-3">
         <h3 className="text-[13px] font-semibold text-slate-100">מדדים טכניים</h3>
         <div className="grid gap-3 md:grid-cols-4">
-          <RangeSlider label="אורך שורט" unit=" שנ׳" min={15} max={180} step={5} low={t.dur[0]} high={t.dur[1]}
+          <NumberRange label="אורך שורט" unit=" שניות" min={15} max={180} step={5} low={t.dur[0]} high={t.dur[1]}
                        onChange={(lo, hi) => hi - lo >= 10 && setTech("dur")([lo, hi])} />
-          <RangeSlider label="כמות שורטס לפרק" min={1} max={20} low={t.count[0]} high={t.count[1]} onChange={(lo, hi) => setTech("count")([lo, hi])} />
+          <NumberRange label="כמות שורטס לפרק" min={1} max={20} low={t.count[0]} high={t.count[1]} onChange={(lo, hi) => setTech("count")([lo, hi])} />
           <div className="space-y-1 text-[12px]">
             <div className="flex justify-between"><span className="text-slate-300">סף מיזוג שורטס חופפים</span><Bidi mono>{t.dedup}%</Bidi></div>
             <input aria-label="סף מיזוג שורטס חופפים" type="range" min={50} max={90} step={5} value={t.dedup} className="w-full accent-brand-500"

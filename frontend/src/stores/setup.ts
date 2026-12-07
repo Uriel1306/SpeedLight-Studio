@@ -14,8 +14,8 @@ export interface SetupChoices {
 }
 
 export const DEFAULT_CHOICES: SetupChoices = {
-  mode: "rough_cut", allowCloud: true, shorts: { min_count: 3, max_count: 8, min_duration_sec: 30, max_duration_sec: 60 }, shortsOn: true,
-  provider: "gemini", model: null, pauseForReview: false, autoFree: false,
+  mode: "auto", allowCloud: true, shorts: { min_count: 3, max_count: 8, min_duration_sec: 30, max_duration_sec: 60 }, shortsOn: true,
+  provider: "gemini", model: null, pauseForReview: true, autoFree: false,
 };
 
 export interface StorageLike {
@@ -49,7 +49,9 @@ export function loadChoices(store: StorageLike, dir: string): Loaded {
       if (!v || typeof v !== "object") return null;
       const merged = { ...DEFAULT_CHOICES, ...v, shorts: { ...DEFAULT_CHOICES.shorts, ...(v.shorts ?? {}) } };
       if (merged.provider !== "gemini" && merged.provider !== "anthropic") merged.provider = DEFAULT_CHOICES.provider;
-      if (merged.mode !== "auto" && merged.mode !== "rough_cut") merged.mode = DEFAULT_CHOICES.mode;
+      merged.mode = "auto";                                  // one flow (AI auto-edit + Shorts) with a human review before the export: older saved choices are normalised
+      merged.pauseForReview = true;
+      merged.allowCloud = true;
       if (typeof merged.model !== "string") merged.model = null;
       merged.autoFree = merged.autoFree === true;
       return merged;

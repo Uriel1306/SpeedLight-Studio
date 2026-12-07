@@ -146,6 +146,85 @@ def classify_input(p: Path, project_dir: Path) -> str:
     return "other"
 
 
+COPY_CHUNK = 8 * 2**20
+COPY_HEADROOM = 256 * 2**20                  # never fill the disk to the last byte: ffmpeg caches need room too
+
+
+def inside_input(project_dir: Path, p: Path) -> bool:
+    try:
+        p.resolve().relative_to((Path(project_dir) / "input").resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def import_input_video(project_dir: Path, source: str, progress: Any = None, cancel: Any = None) -> tuple[str, bool]:
+    """Make `source` (any video on this PC) part of the project: copy it into `<project>/input/` unless it is already there.
+    -> (project-relative path, already_inside). The original is never touched; the copy is written to a `.partial`
+    file in `.studio/cache` and renamed into place, so a cancel, a full disk or a crash never leaves a half video in input/."""
+    pdir = Path(project_dir)
+    src = Path(source)
+    if not src.is_absolute() or not src.is_file():
+        raise EngineError("E_SOURCE_NOT_FOUND", details={"path": source})
+    if src.suffix.lower() not in VIDEO_EXT:
+        raise EngineError("E_INVALID_ARGUMENT", details={"field": "source", "reason": "not_a_video"})
+    if inside_input(pdir, src):
+        return rel_path(pdir, src), True
+    try:
+        st0 = src.stat()
+    except OSError as e:
+        raise EngineError("E_SOURCE_NOT_FOUND", details={"path": source}) from e
+    size = st0.st_size
+    for ex in (pdir / "input").glob("*"):                    # the same recording picked twice is not copied twice (the copy keeps size + mtime)
+        try:
+            s2 = ex.stat()
+        except OSError:
+            continue
+        if ex.is_file() and ex.suffix.lower() == src.suffix.lower() and s2.st_size == size and s2.st_mtime_ns == st0.st_mtime_ns:
+            return rel_path(pdir, ex), True
+    if size == 0:
+        raise EngineError("E_EMPTY_INPUT", details={"path": source})
+    free = paths.free_bytes(pdir / "input")
+    if free < size + COPY_HEADROOM:
+        raise EngineError("E_DISK_SPACE", details={"needed": size + COPY_HEADROOM, "free": free})
+    dest_dir = pdir / "input"
+    name = paths.sanitize_project_name(src.stem).lstrip("._~ ")[:80] or "video"
+    dest = dest_dir / f"{name}{src.suffix.lower()}"
+    i = 2
+    while dest.exists():                                     # never overwrite what is already there
+        dest = dest_dir / f"{name} ({i}){src.suffix.lower()}"
+        i += 1
+    tmp = studio(pdir) / "cache" / (dest.name + ".partial")
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    done = 0
+    try:
+        try:
+            fi = open(src, "rb")
+        except OSError as e:                                  # locked by a recorder, dropped share, no permission
+            raise EngineError("E_SOURCE_NOT_FOUND", details={"path": source, "reason": "unreadable"}) from e
+        with fi, open(tmp, "wb") as fo:
+            while True:
+                if cancel is not None:
+                    cancel.check("input_copy")
+                buf = fi.read(COPY_CHUNK)
+                if not buf:
+                    break
+                fo.write(buf)
+                done += len(buf)
+                if progress is not None:
+                    progress(done, size, dest.name)
+        if done != size:
+            raise EngineError("E_EMPTY_INPUT", details={"path": source, "reason": "source_changed"})
+        st = src.stat()
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))      # keep the original date (it also counts as "settled" at once)
+        os.replace(tmp, dest)
+    except OSError as e:
+        raise EngineError("E_DISK_SPACE" if getattr(e, "errno", None) == 28 else "E_WORKSPACE_NOT_WRITABLE", details={"path": str(dest_dir)}) from e
+    finally:
+        tmp.unlink(missing_ok=True)
+    return rel_path(pdir, dest), False
+
+
 def list_inputs(project_dir: Path, min_age_sec: float = 5.0) -> list[InputFileInfo]:
     base = Path(project_dir) / "input"
     out: list[InputFileInfo] = []

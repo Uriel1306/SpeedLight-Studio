@@ -68,6 +68,13 @@ class CreateProject(Msg):
     display_name: str
 
 
+class ImportInputVideo(Msg):
+    """Pick a raw video from anywhere on the PC: it is copied into <project>/input/ (progress events), then selected."""
+    type: Literal["import_input_video"] = "import_input_video"
+    project_dir: str
+    source: str
+
+
 class UpdateProjectMeta(Msg):
     type: Literal["update_project_meta"] = "update_project_meta"
     project_dir: str
@@ -230,7 +237,7 @@ class Shutdown(Msg):
 
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
-                          UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
+                          ImportInputVideo, UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
                           SavePersona, PatchPersona, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
@@ -310,6 +317,22 @@ class ProjectMetaEv(Ev):
 
 class ProjectScan(Ev):
     type: Literal["project_scan"] = "project_scan"
+    summary: ProjectSummary
+
+
+class InputCopyProgress(Ev):
+    type: Literal["input_copy_progress"] = "input_copy_progress"
+    project_dir: str
+    name: str
+    copied_bytes: int
+    total_bytes: int
+
+
+class InputCopied(Ev):
+    type: Literal["input_copied"] = "input_copied"
+    project_dir: str
+    path: str                                          # project-relative path inside input/
+    already_inside: bool
     summary: ProjectSummary
 
 
@@ -586,7 +609,7 @@ class Heartbeat(Ev):
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
                         ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
-                        PersonaValidation, PersonaSaved, ShortExamplesEv, ShortImportProgress, ShortImportDone, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
+                        PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, ShortExamplesEv, ShortImportProgress, ShortImportDone, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
                         Progress, LiveThought, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]
 EVENT_ADAPTER: TypeAdapter = TypeAdapter(Event)

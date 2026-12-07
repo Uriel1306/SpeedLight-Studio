@@ -899,6 +899,181 @@
       "title": "Hello",
       "type": "object"
     },
+    "InputCopied": {
+      "additionalProperties": false,
+      "properties": {
+        "already_inside": {
+          "title": "Already Inside",
+          "type": "boolean"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "summary": {
+          "$ref": "#/$defs/ProjectSummary"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "input_copied",
+          "default": "input_copied",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir",
+        "path",
+        "already_inside",
+        "summary"
+      ],
+      "title": "InputCopied",
+      "type": "object"
+    },
+    "InputCopyProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "copied_bytes": {
+          "title": "Copied Bytes",
+          "type": "integer"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "total_bytes": {
+          "title": "Total Bytes",
+          "type": "integer"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "input_copy_progress",
+          "default": "input_copy_progress",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir",
+        "name",
+        "copied_bytes",
+        "total_bytes"
+      ],
+      "title": "InputCopyProgress",
+      "type": "object"
+    },
     "InputFileInfo": {
       "additionalProperties": false,
       "properties": {
@@ -4115,6 +4290,8 @@
       "hardware": "#/$defs/Hardware",
       "heartbeat": "#/$defs/Heartbeat",
       "hello": "#/$defs/Hello",
+      "input_copied": "#/$defs/InputCopied",
+      "input_copy_progress": "#/$defs/InputCopyProgress",
       "inputs_selected": "#/$defs/InputsSelected",
       "job_accepted": "#/$defs/JobAccepted",
       "job_cancelled": "#/$defs/JobCancelled",
@@ -4216,6 +4393,12 @@
     },
     {
       "$ref": "#/$defs/PersonaSaved"
+    },
+    {
+      "$ref": "#/$defs/InputCopyProgress"
+    },
+    {
+      "$ref": "#/$defs/InputCopied"
     },
     {
       "$ref": "#/$defs/ShortExamplesEv"

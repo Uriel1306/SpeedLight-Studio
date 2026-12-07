@@ -1,92 +1,100 @@
 import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
 import { useState } from "react";
 
-import { Badge, Bidi, Button, Card, RangeSlider } from "../components/common/ui";
+import { Badge, Bidi, Button, Card, NumberRange, Progress } from "../components/common/ui";
 import { ExamplePicker } from "../components/settings/ExamplePicker";
 import { ModelPicker } from "../components/settings/ModelPicker";
-import { MODE_HE } from "../i18n/he";
+import { formatBytes } from "../i18n/he";
 import { actions, nav, useApp } from "../stores/app";
 import { readiness } from "../stores/readiness";
 
+/** One flow, no mode switches: AI auto-edit + Shorts, cloud allowed, a human review before the final export. */
 export function Setup() {
-  const { currentDir, projects, choices, inheritedFrom, keys, engine } = useApp();
+  const { currentDir, projects, choices, inheritedFrom, keys, engine, inputCopy } = useApp();
   const [drawer, setDrawer] = useState(false);
+  const [typed, setTyped] = useState("");
   const p = projects.find((x) => x.dir === currentDir) ?? null;
-  const light = readiness({ summary: p, choices, keys, engineReady: engine.health === "ready", reportRequired: true, missingAssets: p?.missing_assets ?? [] });
+  const light = readiness({ summary: p, choices, keys, engineReady: engine.health === "ready", reportRequired: false, missingAssets: p?.missing_assets ?? [] });
   const videos = p?.inputs.filter((i) => i.kind === "video") ?? [];
-  const reports = p?.inputs.filter((i) => i.kind === "report") ?? [];
+  const copying = inputCopy !== null;
+  const pct = inputCopy && inputCopy.total > 0 ? (inputCopy.copied / inputCopy.total) * 100 : 0;
+  const addTyped = () => { if (typed.trim()) { void actions.importVideo(typed.trim().replace(/^"(.*)"$/, "$1")); setTyped(""); } };
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6">
       <header className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">הגדרות הרצה: <Bidi>{p?.display_name ?? ""}</Bidi></h1>
+        <h1 className="text-2xl font-bold">הגדרת פרק: <Bidi>{p?.display_name ?? ""}</Bidi></h1>
         <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
       </header>
       {inheritedFrom && <p data-testid="inherited" className="rounded-[4px] bg-blue-900/40 px-3 py-2 text-sm text-blue-200">ההגדרות הועתקו מהפרויקט האחרון: «<Bidi>{inheritedFrom}</Bidi>». אפשר לשנות כל דבר.</p>}
+      <p className="text-sm text-slate-400">עריכה אוטומטית עם בינה מלאכותית והפקת שורטס. לפני הייצוא הסופי תתבקשו לבדוק ולאשר את העריכה.</p>
 
-      <Card className="space-y-2">
-        <h2 className="font-semibold">קבצים בתיקיית input</h2>
-        {videos.length === 0 && <p className="text-sm text-red-300">לא נמצא וידאו. העתיקו את הקובץ לתיקיית input של הפרויקט.</p>}
+      {p && !p.allow_cloud && (
+        <div role="alert" data-testid="offline-banner" className="flex items-center justify-between gap-3 rounded-[4px] border border-yellow-900 bg-yellow-950 px-3 py-2 text-sm text-yellow-200">
+          <span>בפרויקט הזה הוגדר בעבר מצב אופליין מלא, ולכן שום דבר לא נשלח ל-AI. העריכה האוטומטית והשורטס דורשים שליחת טקסט התמלול (בלבד) לספק ה-AI.</span>
+          <Button onClick={() => void actions.allowCloud()}>אישור שליחת טקסט ל-AI</Button>
+        </div>
+      )}
+
+      <Card className="space-y-3">
+        <h2 className="font-semibold">וידאו הפרק</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => void actions.pickVideo()} disabled={copying}>בחירת קובץ וידאו מהמחשב</Button>
+          <span className="text-[12px] text-slate-500">או הדביקו נתיב מלא:</span>
+          <input aria-label="נתיב לקובץ וידאו" dir="ltr" value={typed} disabled={copying} onChange={(e) => setTyped(e.target.value)}
+                 onKeyDown={(e) => { if (e.key === "Enter") addTyped(); }} placeholder="נתיב מלא לקובץ"
+                 className="min-w-60 flex-1 rounded-[3px] border border-ink-700 bg-ink-950 px-2 py-1 font-mono text-[12px]" />
+          <Button variant="ghost" onClick={addTyped} disabled={copying || !typed.trim()}>הוספה</Button>
+        </div>
+        <p className="text-[12px] text-slate-500">אפשר לבחור קובץ מכל תיקייה או כונן. העורכת תעתיק אותו אוטומטית לתיקיית input של הפרויקט, והקובץ המקורי לא משתנה.</p>
+        {inputCopy && (
+          <div role="status" aria-live="polite" data-testid="copy-progress" className="space-y-1.5 rounded-[4px] border border-ink-700 bg-ink-950 p-3 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span>מעתיק את <Bidi mono>{inputCopy.name || "הקובץ"}</Bidi> לתיקיית הפרויקט…</span>
+              <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>
+            </div>
+            <Progress percent={pct} />
+            <p className="text-[12px] text-slate-400"><Bidi mono>{formatBytes(inputCopy.copied)} / {formatBytes(inputCopy.total)}</Bidi> ({Math.round(pct)}%)</p>
+          </div>
+        )}
+        {videos.length === 0 && !copying && <p className="text-sm text-red-300">עדיין לא נבחר וידאו. בחרו קובץ כדי להמשיך.</p>}
         <ul className="space-y-1 text-sm">
-          {p?.inputs.map((f) => (
+          {p?.inputs.filter((f) => f.kind === "video" || f.kind === "audio").map((f) => (
             <li key={f.path} className="flex items-center gap-2">
-              <Badge tone={f.kind === "video" ? "info" : f.kind === "report" ? "ok" : "neutral"}>{{ video: "וידאו", audio: "אודיו", report: "דוח", other: "אחר" }[f.kind as string] ?? f.kind}</Badge>
+              <Badge tone={f.kind === "video" ? "info" : "neutral"}>{f.kind === "video" ? "וידאו" : "אודיו"}</Badge>
               <Bidi mono>{f.name}</Bidi>
               {!f.settled && <Badge tone="warn">עדיין מועתק</Badge>}
             </li>
           ))}
         </ul>
-        {reports.length > 0 && choices.mode === "rough_cut" && p && (
-          <Button variant="ghost" onClick={() => void actions.view(`${p.dir}/${reports[0]!.path}`.replace(/\\/g, "/"))}>הצגת הדוח (לקריאה בלבד)</Button>
-        )}
       </Card>
 
       <Card className="space-y-3">
-        <h2 className="font-semibold">מצב עריכה</h2>
-        {(Object.keys(MODE_HE) as (keyof typeof MODE_HE)[]).map((m) => (
-          <label key={m} className="flex items-center gap-2">
-            <input type="radio" name="mode" checked={choices.mode === m} onChange={() => actions.setChoices({ mode: m })} />
-            {MODE_HE[m]}
-          </label>
-        ))}
-        <label className="flex items-center gap-2 border-t border-ink-700 pt-3">
-          <input type="checkbox" checked={!choices.allowCloud} onChange={(e) => void actions.setPrivacy(!e.target.checked)} />
-          <span>אופליין מלא: שום דבר לא נשלח לענן {choices.mode === "auto" && !choices.allowCloud && <Badge tone="warn">ללא קליפים וללא ניתוח AI</Badge>}</span>
+        <label className="flex items-center gap-2 font-semibold">
+          <input type="checkbox" checked={choices.shortsOn} onChange={(e) => actions.setChoices({ shortsOn: e.target.checked })} />
+          הפקת קליפים קצרים (שורטס)
         </label>
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={choices.pauseForReview} onChange={(e) => actions.setChoices({ pauseForReview: e.target.checked })} />
-          עצירה לבדיקה אנושית לפני הייצוא
-        </label>
+        {choices.shortsOn && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <NumberRange label="כמות שורטס לפרק" min={1} max={20} low={choices.shorts.min_count} high={choices.shorts.max_count}
+                           onChange={(lo, hi) => actions.setChoices({ shorts: { ...choices.shorts, min_count: lo, max_count: hi } })} />
+              <NumberRange label="אורך שורט" unit=" שניות" min={15} max={180} step={5} low={choices.shorts.min_duration_sec} high={choices.shorts.max_duration_sec}
+                           onChange={(lo, hi) => hi - lo >= 10 && actions.setChoices({ shorts: { ...choices.shorts, min_duration_sec: lo, max_duration_sec: hi } })} />
+            </div>
+            {p && <ExamplePicker projectDir={p.dir} selected={p.selected_short_example_ids} />}
+          </>
+        )}
+        <div className="border-t border-ink-700 pt-3">
+          <button className="text-sm text-brand-400 hover:underline" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>
+            מפתח ומודל AI {drawer ? "▴" : "▾"} {!keys[choices.provider] && <Badge tone="warn">חסר מפתח</Badge>}
+          </button>
+          {drawer && <div className="mt-3"><ModelPicker /></div>}
+        </div>
       </Card>
 
-      {choices.mode === "auto" && (
-        <Card className="space-y-3">
-          <label className="flex items-center gap-2 font-semibold">
-            <input type="checkbox" checked={choices.shortsOn} onChange={(e) => actions.setChoices({ shortsOn: e.target.checked })} />
-            הפקת קליפים קצרים (Shorts)
-          </label>
-          {choices.shortsOn && (
-            <>
-              <RangeSlider label="מספר קליפים" min={1} max={20} low={choices.shorts.min_count} high={choices.shorts.max_count}
-                           onChange={(lo, hi) => actions.setChoices({ shorts: { ...choices.shorts, min_count: lo, max_count: hi } })} />
-              <RangeSlider label="משך קליפ" unit=" שנ׳" min={15} max={180} step={5} low={choices.shorts.min_duration_sec} high={choices.shorts.max_duration_sec}
-                           onChange={(lo, hi) => actions.setChoices({ shorts: { ...choices.shorts, min_duration_sec: lo, max_duration_sec: hi } })} />
-              {p && <ExamplePicker projectDir={p.dir} selected={p.selected_short_example_ids} />}
-            </>
-          )}
-          {choices.allowCloud && (
-            <div className="border-t border-ink-700 pt-3">
-              <button className="text-sm text-brand-400 hover:underline" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>
-                מפתח ומודל AI {drawer ? "▴" : "▾"} {!keys[choices.provider] && <Badge tone="warn">חסר מפתח</Badge>}
-              </button>
-              {drawer && <div className="mt-3"><ModelPicker /></div>}
-            </div>
-          )}
-        </Card>
-      )}
-
       <div className="sticky bottom-0 flex items-center justify-between gap-4 rounded-[4px] border border-ink-700 bg-ink-900 p-4">
-        <p data-testid="readiness" aria-live="polite" className={light.ok ? "text-green-300" : "text-red-300"}>{light.message}</p>
-        <Button disabled={!light.ok} onClick={() => void actions.start()}>התחלת עיבוד</Button>
+        <p data-testid="readiness" aria-live="polite" className={light.ok && !copying ? "text-green-300" : "text-red-300"}>{copying ? "🔴 הקובץ עדיין מועתק. המתינו לסיום" : light.message}</p>
+        <Button disabled={!light.ok || copying} onClick={() => void actions.start()}>התחלת עיבוד</Button>
       </div>
       <ReadOnlyFileViewer />
     </div>

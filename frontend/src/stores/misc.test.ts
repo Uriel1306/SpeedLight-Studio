@@ -45,9 +45,16 @@ describe("KISS-5 inherit settings", () => {
     expect(b.inheritedFrom).toBe("פרק 80");
     expect(b.choices.mode).toBe("auto");
     expect(b.choices.shorts.max_count).toBe(4);
-    saveChoices(s, "B", "פרק 81", { ...DEFAULT_CHOICES, mode: "rough_cut" });
-    expect(loadChoices(s, "B")).toMatchObject({ inheritedFrom: null, choices: { mode: "rough_cut" } });
-    expect(loadChoices(s, "A")).toMatchObject({ inheritedFrom: null, choices: { mode: "auto" } });   // own saved choices win
+    saveChoices(s, "B", "פרק 81", { ...DEFAULT_CHOICES, shortsOn: false });
+    expect(loadChoices(s, "B")).toMatchObject({ inheritedFrom: null, choices: { shortsOn: false } });
+    expect(loadChoices(s, "A")).toMatchObject({ inheritedFrom: null, choices: { shortsOn: true } });   // own saved choices win
+  });
+  it("is ONE flow: new projects default to AI auto-edit + Shorts with a review before the export, and old saved modes are normalised", () => {
+    expect(DEFAULT_CHOICES).toMatchObject({ mode: "auto", allowCloud: true, pauseForReview: true, shortsOn: true });
+    const s = mem();
+    saveChoices(s, "OLD", "פרק ישן", { ...DEFAULT_CHOICES, mode: "rough_cut", allowCloud: false, pauseForReview: false });
+    expect(loadChoices(s, "OLD").choices).toMatchObject({ mode: "auto", allowCloud: true, pauseForReview: true });
+    expect(loadChoices(s, "NEW").choices).toMatchObject({ mode: "auto", allowCloud: true, pauseForReview: true });     // inherited too
   });
   it("survives corrupt storage", () => {
     const s = mem();
@@ -60,23 +67,23 @@ describe("KISS-5 inherit settings", () => {
     expect(r.shorts).toMatchObject({ min_count: 0, max_count: 0 });
     expect(r.llm).toEqual({ provider: "gemini", model: "gemini-3.8-pro" });
     expect(r).not.toHaveProperty("allow_cloud");
-    expect(toRunSettings(DEFAULT_CHOICES).shorts).toBeUndefined();
+    expect(toRunSettings(DEFAULT_CHOICES).shorts).toMatchObject({ min_count: 3, max_count: 8 });
+    expect(toRunSettings({ ...DEFAULT_CHOICES, mode: "rough_cut" }).shorts).toBeUndefined();      // the legacy backend mode still maps to plain run settings
   });
 });
 
 describe("KISS-5 readiness light", () => {
   const base = { summary: { locked_by: null, inputs: [{ kind: "video", settled: true }, { kind: "report", settled: true }] } as never, choices: DEFAULT_CHOICES,
-    keys: { gemini: false, anthropic: false }, missingAssets: [], reportRequired: true, engineReady: true };
+    keys: { gemini: true, anthropic: false }, missingAssets: [], reportRequired: false, engineReady: true };
   it("green when everything is there", () => expect(readiness(base)).toEqual({ ok: true, message: "🟢 הכול מוכן להרצה" }));
   it("red names the missing asset from the report", () =>
     expect(readiness({ ...base, missingAssets: ["פתיח"] })).toEqual({ ok: false, message: "🔴 חסר קובץ 'פתיח' שהוזכר בדוח" }));
   it("red without video, report, engine, or key (auto mode only)", () => {
     expect(readiness({ ...base, summary: { locked_by: null, inputs: [] } as never }).ok).toBe(false);
-    expect(readiness({ ...base, summary: { locked_by: null, inputs: [{ kind: "video", settled: true }] } as never }).message).toContain("דוח");
     expect(readiness({ ...base, engineReady: false }).ok).toBe(false);
-    expect(readiness({ ...base, choices: { ...DEFAULT_CHOICES, mode: "auto" } }).ok).toBe(false);
-    expect(readiness({ ...base, choices: { ...DEFAULT_CHOICES, mode: "auto" }, keys: { gemini: true, anthropic: false } }).ok).toBe(true);
-    expect(readiness({ ...base, choices: { ...DEFAULT_CHOICES, mode: "auto", allowCloud: false } }).message).toContain("אופליין");
+    expect(readiness({ ...base, keys: { gemini: false, anthropic: false } }).ok).toBe(false);                 // no key = red
+    expect(readiness({ ...base, summary: { locked_by: null, inputs: [{ kind: "video", settled: true }] } as never }).ok).toBe(true);   // no report needed any more
+    expect(readiness({ ...base, choices: { ...DEFAULT_CHOICES, allowCloud: false } }).message).toContain("אופליין");
   });
   it("unsettled video and locked project block", () => {
     expect(readiness({ ...base, summary: { locked_by: null, inputs: [{ kind: "video", settled: false }] } as never }).ok).toBe(false);

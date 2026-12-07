@@ -21,7 +21,7 @@ export function readiness(i: ReadinessInput): Readiness {
   if (!i.engineReady) return bad("המנוע עדיין לא מוכן");
   if (!i.summary) return bad("בחרו פרויקט");
   if (i.summary.locked_by) return bad(codeText("E_PROJECT_LOCKED"));
-  if (!i.summary.inputs.some((f) => f.kind === "video")) return bad("חסר קובץ וידאו בתיקיית input");
+  if (!i.summary.inputs.some((f) => f.kind === "video")) return bad("בחרו קובץ וידאו להמשך");
   if (i.summary.inputs.some((f) => f.kind === "video" && !f.settled)) return bad("הקובץ עדיין מועתק. המתינו לסיום");
   if (i.choices.mode === "rough_cut" && i.reportRequired && !i.summary.inputs.some((f) => f.kind === "report")) return bad("חסר דוח עריכה (Rough-Cut)");
   for (const a of i.missingAssets) return bad(`חסר קובץ '${a}' שהוזכר בדוח`);

@@ -86,19 +86,82 @@ describe("Setup + KISS-5", () => {
     await act(async () => { await nav.open("C:/ws/פרק 81"); });
     expect(screen.getByTestId("readiness").textContent).toBe("🔴 חסר קובץ 'פתיח' שהוזכר בדוח");
     await emit({ type: "project_scan", summary: summary() });
+    act(() => useApp.setState({ keys: { gemini: true, anthropic: false } }));
     expect(screen.getByTestId("readiness").textContent).toBe("🟢 הכול מוכן להרצה");
     fireEvent.click(screen.getByRole("button", { name: "התחלת עיבוד" }));
     await flush();
-    expect(bridge.commands("start_job")).toEqual([expect.objectContaining({ project_dir: "C:/ws/פרק 81", mode: "rough_cut" })]);
+    expect(bridge.commands("start_job")).toEqual([expect.objectContaining({ project_dir: "C:/ws/פרק 81", mode: "auto", until_stage: "decide" })]);   // AI auto-edit, human review before the export
     expect(screen.getByRole("heading", { name: /מעבד/ })).toBeInTheDocument();
   });
 
-  it("the privacy switch is stored per project through the engine", async () => {
+  it("is ONE flow: no mode, offline or pause-for-review controls, and Shorts on by default", async () => {
     await mountWithProject();
     await act(async () => { await nav.open("C:/ws/פרק 81"); });
-    fireEvent.click(screen.getByLabelText(/אופליין מלא: שום דבר לא נשלח/));
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByText(/Rough-Cut/)).toBeNull();
+    expect(screen.queryByLabelText(/אופליין מלא/)).toBeNull();
+    expect(screen.queryByLabelText(/עצירה לבדיקה אנושית/)).toBeNull();
+    expect(useApp.getState().choices).toMatchObject({ mode: "auto", allowCloud: true, pauseForReview: true, shortsOn: true });
+    expect(screen.getByRole("heading", { name: /הגדרת פרק/ })).toBeInTheDocument();
+  });
+
+  it("an older offline project is never switched to the cloud silently: a banner asks, one click consents", async () => {
+    await mountWithProject({ allow_cloud: false });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    expect(bridge.commands("update_project_meta")).toEqual([]);
+    expect(useApp.getState().choices.allowCloud).toBe(false);
+    fireEvent.click(within(screen.getByTestId("offline-banner")).getByRole("button", { name: "אישור שליחת טקסט ל-AI" }));
     await flush();
-    expect(bridge.commands("update_project_meta")).toEqual([expect.objectContaining({ allow_cloud: false })]);
+    expect(bridge.commands("update_project_meta")).toEqual([expect.objectContaining({ allow_cloud: true })]);
+  });
+
+  it("Shorts count and length are numeric steppers (not sliders) that keep min <= max and a 10 s gap", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    expect(document.querySelector("input[type=range]")).toBeNull();
+    const maxCount = screen.getByLabelText("כמות שורטס לפרק: מקסימום") as HTMLInputElement;
+    expect(maxCount.type).toBe("number");
+    expect(maxCount.className).toContain("tabular-nums");
+    fireEvent.change(maxCount, { target: { value: "12" } });
+    expect(useApp.getState().choices.shorts.max_count).toBe(12);
+    fireEvent.change(screen.getByLabelText("כמות שורטס לפרק: מינימום"), { target: { value: "13" } });      // above the max: refused
+    expect(useApp.getState().choices.shorts.min_count).toBe(3);
+    fireEvent.change(screen.getByLabelText("אורך שורט: מקסימום"), { target: { value: "35" } });            // gap of 5 s: refused
+    expect(useApp.getState().choices.shorts.max_duration_sec).toBe(60);
+    fireEvent.change(screen.getByLabelText("אורך שורט: מקסימום"), { target: { value: "90" } });
+    expect(useApp.getState().choices.shorts.max_duration_sec).toBe(90);
+    fireEvent.blur(maxCount);
+  });
+
+  it("picks a raw video from anywhere with the native dialog, copies it into input with live progress, then selects it", async () => {
+    await mountWithProject({ inputs: [] });
+    bridge.natives["pick_videos"] = () => ["D:/raw/הקלטה.mp4"];
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    expect(screen.getByText(/עדיין לא נבחר וידאו/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "בחירת קובץ וידאו מהמחשב" }));
+    await flush();
+    expect(bridge.commands("import_input_video")).toEqual([expect.objectContaining({ project_dir: "C:/ws/פרק 81", source: "D:/raw/הקלטה.mp4" })]);
+    await emit({ type: "input_copy_progress", re: useApp.getState().inputCopy!.re, project_dir: "C:/ws/פרק 81", name: "הקלטה.mp4", copied_bytes: 50, total_bytes: 200 });
+    expect(screen.getByTestId("copy-progress").textContent).toContain("הקלטה.mp4");
+    expect(screen.getByTestId("copy-progress").textContent).toContain("25%");
+    expect(screen.getByRole("button", { name: "התחלת עיבוד" })).toBeDisabled();
+    await emit({ type: "input_copied", project_dir: "C:/ws/פרק 81", path: "input/הקלטה.mp4", already_inside: false, summary: summary({ inputs: [{ kind: "video", name: "הקלטה.mp4", path: "input/הקלטה.mp4", size: 200, mtime: 1, settled: true }] }) });
+    expect(screen.queryByTestId("copy-progress")).toBeNull();
+    expect(bridge.commands("select_inputs")).toEqual([expect.objectContaining({ video: ["input/הקלטה.mp4"] })]);
+    expect(screen.getByText("הקלטה.mp4")).toBeInTheDocument();
+  });
+
+  it("a pasted path goes through the same copy; a refused copy (full disk) clears the progress and says why", async () => {
+    await mountWithProject({ inputs: [] });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    fireEvent.change(screen.getByLabelText("נתיב לקובץ וידאו"), { target: { value: '"E:/big/ep.mp4"' } });
+    fireEvent.click(screen.getByRole("button", { name: "הוספה" }));
+    await flush();
+    expect(bridge.commands("import_input_video")).toEqual([expect.objectContaining({ source: "E:/big/ep.mp4" })]);
+    expect(useApp.getState().inputCopy).not.toBeNull();
+    await emit({ type: "error", re: useApp.getState().inputCopy!.re, code: "E_DISK_SPACE", he_message: "אין מספיק מקום פנוי בדיסק", retryable: false });
+    expect(useApp.getState().inputCopy).toBeNull();
+    expect(useApp.getState().lastError?.code).toBe("E_DISK_SPACE");
   });
 });
 
@@ -115,7 +178,7 @@ describe("Live Processing 'Quiet X-Ray' (KISS-3)", () => {
     expect(within(screen.getByTestId("stage-ingest")).getByText("מהקאש")).toBeInTheDocument();
     expect(within(screen.getByTestId("stage-transcribe")).getByText("רץ (4/12)")).toBeInTheDocument();
     expect(within(screen.getByTestId("stage-export")).getByText("ממתין")).toBeInTheDocument();
-    expect(screen.getByTestId("privacy-badge").textContent).toContain("אופליין מלא");
+    expect(screen.getByTestId("privacy-badge").textContent).toContain("טקסט בלבד");
     expect(screen.queryByTestId("xray-drawer")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /מה קורה מאחורה/ }));
     const d = screen.getByTestId("xray-drawer");
@@ -559,6 +622,9 @@ describe("Editor customisation: one prompt + four technical controls (no YAML)",
 
   it("keeps the Shorts length range at least 10 seconds wide and lists what the engine keeps in plain words", async () => {
     await open();
+    const strip = screen.getByTestId("tech-strip");
+    for (const l of ["אורך שורט: מינימום", "אורך שורט: מקסימום", "כמות שורטס לפרק: מינימום", "כמות שורטס לפרק: מקסימום"]) expect((within(strip).getByLabelText(l) as HTMLInputElement).type).toBe("number");
+    expect(within(strip).getByLabelText("סף מיזוג שורטס חופפים")).toBeInTheDocument();                  // only the merge threshold stays a slider
     fireEvent.change(screen.getByLabelText("אורך שורט: מקסימום"), { target: { value: "35" } });          // would be 30-35: refused
     fireEvent.click(screen.getByRole("button", { name: "שמירת המדדים" }));
     await flush();
@@ -705,6 +771,8 @@ describe("Workstation chrome + honest engine status", () => {
     const bar = screen.getByTestId("app-footer");
     expect(bar.className).toContain("h-7");                                                // 28px status bar
     expect(screen.getByTestId("status-workspace").textContent).toContain("C:/Podcasts");
+    expect(screen.getByTestId("status-ai").textContent).toBe("מודל: gemini");
+    act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, allowCloud: false } })));
     expect(screen.getByTestId("status-ai").textContent).toBe("אופליין");
     expect(bar.textContent).toContain("© גוגיאל — כל הזכויות שמורות");
     act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, mode: "auto", allowCloud: true, autoFree: true } })));

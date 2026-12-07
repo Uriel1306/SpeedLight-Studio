@@ -51,7 +51,7 @@ export const nav = {
     const awaiting = p?.stage === "awaiting_review";
     const { choices, inheritedFrom } = loadChoices(storage(), dir);
     // The privacy switch lives in project.json (the engine enforces THAT one): never trust a stored or inherited copy.
-    const loaded = { ...choices, allowCloud: p?.allow_cloud ?? choices.allowCloud };
+    const loaded = { ...choices, allowCloud: p?.allow_cloud ?? true };      // project.json is the truth; a stored offline project is never flipped silently (Setup offers an explicit button)
     if (awaiting) {                                   // a run paused after `decide`: back to the review it is waiting for
       set({ screen: "review", choices: loaded, inheritedFrom, pausedForReview: true });
       void engine.send({ type: "get_review", project_dir: dir } as never);
@@ -117,10 +117,31 @@ export const actions = {
     const dir = get().currentDir;
     if (dir) saveChoices(storage(), dir, get().projects.find((p) => p.dir === dir)?.display_name ?? dir, next);
   },
-  async setPrivacy(allow: boolean): Promise<void> {
+  /** The editor's explicit consent to send transcript text to the AI provider for this project (older projects had the offline switch on). */
+  async allowCloud(): Promise<void> {
     const dir = get().currentDir;
-    actions.setChoices({ allowCloud: allow });
-    if (dir) await engine.send({ type: "update_project_meta", project_dir: dir, allow_cloud: allow } as never);
+    if (!dir) return;
+    actions.setChoices({ allowCloud: true });
+    await engine.send({ type: "update_project_meta", project_dir: dir, allow_cloud: true } as never);
+  },
+  /** Setup: a raw video from anywhere on this PC. The engine copies it into <project>/input/ (progress events) and `input_copied` selects it. */
+  async importVideo(source: string): Promise<void> {
+    const dir = get().currentDir;
+    const src = source.trim();
+    if (!dir || !src || get().inputCopy) return;
+    const id = engine.nextId("cp");
+    set({ inputCopy: { re: id, name: "", copied: 0, total: 0 } });
+    try {
+      await engine.send({ type: "import_input_video", id, project_dir: dir, source: src } as never);
+    } catch (e) {
+      set({ inputCopy: null });
+      if (!(e instanceof engine.TransportError)) set({ lastError: lastErrorOf(e) });
+    }
+  },
+  async pickVideo(): Promise<void> {
+    const r = await actions.pickNative<string[] | string | null>("pick_videos");
+    const first = Array.isArray(r) ? r[0] : r;
+    if (first) await actions.importVideo(first);
   },
 
   async start(settingsOverride?: RunSettings, fromStage?: string): Promise<void> {
@@ -318,6 +339,9 @@ export async function bootstrap(): Promise<() => void> {
     if (e.type === "workspace_info") {
       void engine.invokeNative("set_workspace", { path: e.path }).catch(() => undefined);         // only a path the engine accepted
       void engine.send({ type: "list_projects" } as never);
+    }
+    if (e.type === "input_copied" && e.project_dir === get().currentDir) {
+      void engine.send({ type: "select_inputs", project_dir: e.project_dir, video: [e.path] } as never);      // the video the editor just chose is the one that runs
     }
     if (e.type === "short_examples") {
       void engine.invokeNative("allow_shorts_library", { path: e.library_dir }).catch(() => undefined);     // lets the Tauri player open the saved videos

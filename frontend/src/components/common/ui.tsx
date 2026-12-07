@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 
 /** Isolates LTR runs (file names, timecodes, numbers) inside RTL text so they never mirror. */
 export function Bidi({ children, mono = false }: { children: ReactNode; mono?: boolean }) {
@@ -55,22 +55,34 @@ export function Progress({ percent, tone = "info" }: { percent: number; tone?: T
   );
 }
 
-/** Dual-thumb range for RTL: low/high are numbers; the track is laid out right-to-left like the rest of the UI. */
-export function RangeSlider({ min, max, step = 1, low, high, onChange, label, unit = "" }: {
+/** One numeric box with the browser's up/down stepper arrows. Typing is free (a draft is kept while it is out of range); a valid number commits at once, blur restores the saved value. */
+export function NumberBox({ label, value, min, max, step = 1, onCommit }: { label: string; value: number; min: number; max: number; step?: number; onCommit: (v: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (raw: string) => {
+    setDraft(raw);
+    const n = Number(raw);
+    if (raw.trim() !== "" && Number.isFinite(n) && Number.isInteger(n) && n >= min && n <= max) onCommit(n);
+  };
+  return (
+    <input aria-label={label} type="number" inputMode="numeric" dir="ltr" min={min} max={max} step={step}
+           value={draft ?? String(value)} onChange={(e) => commit(e.target.value)} onBlur={() => setDraft(null)} aria-invalid={draft !== null && draft !== String(value)}
+           className="w-20 rounded-[3px] border border-ink-700 bg-ink-950 px-2 py-1 text-center tabular-nums text-slate-100 aria-[invalid=true]:border-red-500" />
+  );
+}
+
+/** A min/max pair as two numeric steppers (replaces the old dual slider). `onChange` may refuse a pair (the caller keeps its own value then). */
+export function NumberRange({ min, max, step = 1, low, high, onChange, label, unit = "" }: {
   min: number; max: number; step?: number; low: number; high: number; unit?: string; label: string;
   onChange: (low: number, high: number) => void;
 }) {
   return (
     <div className="space-y-1" role="group" aria-label={label}>
-      <div className="flex justify-between text-[12px] text-slate-300">
-        <span>{label}</span>
-        <Bidi mono>{low}{unit} – {high}{unit}</Bidi>
-      </div>
-      <div className="flex items-center gap-3">
-        <input aria-label={`${label}: מינימום`} type="range" min={min} max={max} step={step} value={low} className="w-full accent-brand-500"
-               onChange={(e) => onChange(Math.min(Number(e.target.value), high), high)} />
-        <input aria-label={`${label}: מקסימום`} type="range" min={min} max={max} step={step} value={high} className="w-full accent-brand-500"
-               onChange={(e) => onChange(low, Math.max(Number(e.target.value), low))} />
+      <div className="text-[12px] text-slate-300">{label}{unit && <span className="text-slate-500"> ({unit.trim()})</span>}</div>
+      <div className="flex items-center gap-2 text-[12px] text-slate-400">
+        <span>מ־</span>
+        <NumberBox label={`${label}: מינימום`} value={low} min={min} max={max} step={step} onCommit={(v) => v <= high && onChange(v, high)} />
+        <span>עד</span>
+        <NumberBox label={`${label}: מקסימום`} value={high} min={min} max={max} step={step} onCommit={(v) => v >= low && onChange(low, v)} />
       </div>
     </div>
   );

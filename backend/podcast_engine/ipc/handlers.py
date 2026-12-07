@@ -131,8 +131,9 @@ class Engine:
             self._preview_tok.cancel()
         if self._download is not None:
             self._download[0].cancel()
-        if self._import is not None:
-            self._import[0].cancel()
+        imp = self._import
+        if imp is not None:
+            imp[0].cancel()
         self.ack(c)
         self.shutting_down.set()
 
@@ -163,6 +164,32 @@ class Engine:
         pdir, meta = projects.create_project(root, c.display_name, ws.read_marker(root) and ws.read_marker(root)["workspace_id"])
         self.emit("project_created", re=c.id, dir=str(pdir), project_id=meta.project_id, meta=meta.model_dump(mode="json"))
 
+    def on_import_input_video(self, c: m.ImportInputVideo) -> None:
+        pdir = self._project(c.project_dir)
+        src = Path(c.source)
+        if not src.is_absolute() or not src.is_file():       # fail fast, on the dispatcher thread
+            raise EngineError("E_SOURCE_NOT_FOUND", details={"path": c.source})
+        with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or self._cleaning or (self._import is not None and self._import[1].is_alive()):
+                raise EngineError("E_BUSY")
+            token = CancelToken()
+
+            def work() -> None:
+                last = [0.0]
+
+                def prog(done: int, total: int, name: str) -> None:
+                    if time.monotonic() - last[0] > 0.2 or done >= total:
+                        last[0] = time.monotonic()
+                        self.emit("input_copy_progress", re=c.id, project_dir=str(pdir), name=name, copied_bytes=done, total_bytes=total)
+                rel, inside = projects.import_input_video(pdir, c.source, progress=prog, cancel=token)      # the slot is judged by is_alive(), never nulled (cancel/shutdown read it from another thread)
+                self.emit("input_copied", re=c.id, project_dir=str(pdir), path=rel, already_inside=inside,
+                          summary=projects.summarize(pdir).model_dump(mode="json"))
+            work.cmd_id = c.id                              # type: ignore[attr-defined]
+            t = threading.Thread(target=lambda: self._run_guarded(work), name="input-copy", daemon=True)
+            self._import = (token, t)
+            t.start()
+        self.ack(c)
+
     def on_update_project_meta(self, c: m.UpdateProjectMeta) -> None:
         sel = {"selected_short_example_ids": c.selected_short_example_ids} if "selected_short_example_ids" in c.model_fields_set else {}
         meta = projects.update_meta(self._project(c.project_dir), c.display_name, c.allow_cloud, **sel)
@@ -176,7 +203,7 @@ class Engine:
         pdir = self._project(c.project_dir)
         key = str(pdir)
         with self._job_lock:
-            if (self._job is not None and self._job[2].is_alive()) or self._cleaning:
+            if (self._job is not None and self._job[2].is_alive()) or self._cleaning or (self._import is not None and self._import[1].is_alive()):
                 raise EngineError("E_BUSY")
             self._cleaning.add(key)                          # start_job refuses while this is set; ProjectLock alone is re-entrant per pid
 
@@ -483,8 +510,9 @@ class Engine:
         self.cancel_active()
         if self._download is not None:
             self._download[0].cancel()
-        if self._import is not None:
-            self._import[0].cancel()
+        imp = self._import
+        if imp is not None:
+            imp[0].cancel()
         self.ack(c)
 
     def _decisions(self, pdir: Path):

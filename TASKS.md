@@ -92,3 +92,8 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] 52. Pro-NLE chrome: tokens, bundled fonts, 44 px top bar + 28 px status bar, 4 px geometry.
 - [x] 53. Persona panel: editable calibrated prompt (`editor_prompt`) + 4 technical controls; restore default; one-time migration.
 - [x] 54. Shorts importer: per-row name / stars / reason staging list.
+
+## M16 - single Setup flow
+- [x] 55. Setup = one flow: no mode / offline / pause-for-review controls; defaults `auto` + cloud + review before export; old saved choices normalised.
+- [x] 56. Shorts count and length as `type=number` steppers (Setup + Editor Settings), min<=max and 10 s gap enforced.
+- [x] 57. `import_input_video`: pick a raw video from anywhere, auto-copy into `<project>/input/` with progress, free-disk check, atomic `.partial` rename, cancel-safe.
