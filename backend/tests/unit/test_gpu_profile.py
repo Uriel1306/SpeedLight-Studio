@@ -107,6 +107,11 @@ def test_a_failing_hardware_encode_is_retried_once_on_the_software_encoder(monke
 
 
 def test_health_reports_the_cached_profile(monkeypatch):
+    import threading
+
+    for t in threading.enumerate():                          # an earlier test's engine start leaves a `hw-probe` thread that would overwrite `_cached` mid-test
+        if t.name == "hw-probe":
+            t.join(60)
     p = hw.HardwareProfile(gpu_detected=True, gpu_name="X", vendor="intel", video_encoder="h264_qsv", hw_accel=True)
     monkeypatch.setattr(hw, "_cached", p)
     assert hw.cached() is p and hw.probe() is p
