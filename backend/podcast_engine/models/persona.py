@@ -9,6 +9,7 @@ from ruamel.yaml.error import YAMLError
 
 from .base import Model
 
+EDITOR_PROMPT_MAX = 12000
 MIN_FPS_FOR_CHECKS = 24.0   # worst case (longest frame) for the J-cut padding rule when fps is not known yet
 
 
@@ -161,6 +162,7 @@ class Persona(Model):
     sponsor_block_gap_sec: int = 300
     chapters: Chapters = Chapters()
     editor_profile: EditorProfile = EditorProfile()
+    editor_prompt: str = Field("", max_length=EDITOR_PROMPT_MAX)   # the editor's own editorial prompt (free text); replaces the legacy taste fields in the prompt when set
     few_shot: list[FewShot] = []
     llm: LlmSettings = LlmSettings()
 
@@ -196,7 +198,7 @@ def cross_field_errors(p: Persona, min_fps: float = MIN_FPS_FOR_CHECKS) -> list[
 
 
 # What the "התאמה אישית של העורכת" form may change. Everything else (grounding ids, JSON schemas, Sponsor Shield, caps) is the engine contract.
-EDITABLE_PERSONA_FIELDS = {"audience", "pacing", "red_lines", "shorts.hook_rules", "editor_profile.pacing", "editor_profile.humor_tolerance",
+EDITABLE_PERSONA_FIELDS = {"editor_prompt", "audience", "pacing", "red_lines", "shorts.hook_rules", "editor_profile.pacing", "editor_profile.humor_tolerance",
                            "editor_profile.tangent_strictness", "editor_profile.hook_style", "editor_profile.conventions",
                            "cleanup.max_silence_ms", "cleanup.target_pause_ms", "cleanup.remove_tangents",
                            "shorts.overlap_dedup_threshold", "shorts.min_duration_sec", "shorts.max_duration_sec", "shorts.min_count", "shorts.max_count",
@@ -215,6 +217,14 @@ def patch_persona_text(text: str, fields: dict) -> str:
     y.width = 4096
     doc = y.load(text) or {}
     for dotted, value in fields.items():
+        if dotted == "editor_prompt":
+            # multi-line free text: keep the line breaks (stored as a readable YAML block), trim only the ends and cap the size
+            from ruamel.yaml.scalarstring import LiteralScalarString
+
+            lines_ = [ln.rstrip() for ln in str(value or '').splitlines()]
+            text_ = chr(10).join(lines_).strip()
+            doc[dotted] = LiteralScalarString(text_[: EDITOR_PROMPT_MAX - 1] + chr(10)) if text_ else ''
+            continue
         if dotted.endswith(("red_lines", "hook_rules", "conventions", "hotwords")):
             value = [str(v).strip() for v in (value or []) if str(v).strip()][:40]
         elif isinstance(value, str):
@@ -285,3 +295,11 @@ def validate_persona_text(text: str, min_fps: float = MIN_FPS_FOR_CHECKS) -> tup
         if errs:
             return None, errs
     return persona, []
+
+
+def default_editor_prompt() -> str:
+    """The shipped editorial prompt ("למי אכפת"): the `editor_prompt` of the bundled default persona (the "restore default" button)."""
+    from ..core import paths
+
+    doc = YAML().load((paths.bundled_profiles_dir() / "editorial_persona.example.yaml").read_text(encoding="utf-8-sig")) or {}
+    return str(doc.get("editor_prompt") or "").strip()

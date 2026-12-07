@@ -3,13 +3,15 @@
 @tailwind utilities;
 
 html, body, #root { height: 100%; }
-body { @apply bg-ink-950 text-slate-100 font-sans antialiased; font-variant-numeric: tabular-nums; }
-/* every timecode, duration, ETA, size and counter keeps fixed-width digits */
+body { @apply bg-ink-950 text-slate-200 font-sans antialiased; font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+/* every timecode, duration, ETA, size, path and counter: monospace with fixed-width digits */
 .tnum, .mono, bdi, [role="progressbar"], time, output { font-variant-numeric: tabular-nums; }
 bdi { unicode-bidi: isolate; }
-.mono { font-family: Consolas, "Cascadia Mono", monospace; direction: ltr; unicode-bidi: isolate; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible { @apply outline outline-2 outline-offset-1 outline-brand-400; }
-button:not(:disabled), select, summary { transition: background-color .12s, border-color .12s; }
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #2A303A; border-radius: 6px; }
+.mono { @apply font-mono; font-size: 0.92em; direction: ltr; unicode-bidi: isolate; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible { @apply outline outline-1 outline-offset-1 outline-brand-400; }
+button:not(:disabled), select, summary { transition: background-color .1s, border-color .1s; }
+h1, h2, h3 { line-height: 1.25; letter-spacing: -0.005em; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #262A33; border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: #343A46; }
 ::-webkit-scrollbar-track { background: transparent; }

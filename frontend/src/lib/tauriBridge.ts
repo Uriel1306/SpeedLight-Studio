@@ -2,7 +2,7 @@
 // argument names here MUST match the Rust `#[tauri::command]` signatures (Tauri maps camelCase <-> snake_case).
 // Outside Tauri (`vite dev`, component tests, CI before `cargo` exists) a dev bridge answers instead, so the whole UI
 // builds and runs without the native shell. API keys only ever flow through `setApiKey` / the one-shot `apiKey` args.
-import type { Bridge, EngineStatus } from "../engine";
+import { reportTransportError, TransportError, type Bridge, type EngineStatus } from "../engine";
 
 export type Provider = "gemini" | "anthropic";
 export interface KeyStatus { gemini: boolean; anthropic: boolean }
@@ -44,6 +44,10 @@ export async function createTauriBridge(): Promise<Bridge> {
     onStatus: (cb) => listen<EngineStatus>("engine-status", (e) => cb(e.payload)),
     invoke: (cmd, args) => invoke(cmd, args),
     fileUrl: async (path) => convertFileSrc(path),
+    ping: async () => {
+      const snap = (await invoke("engine_status")) as { ready?: boolean } | undefined;
+      return Boolean(snap && snap.ready);
+    },
   };
 }
 
@@ -70,6 +74,7 @@ export function createDevBridge(): Bridge {
       }
     },
     fileUrl: async (path) => path,
+    ping: async () => false,                       // a mock is never "connected": the status pill must not pretend otherwise
   };
 }
 
@@ -83,27 +88,48 @@ const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d{2,5}$/;
 
 export function createHttpBridge(base: string = DEV_BRIDGE_URL): Bridge {
   if (!LOOPBACK.test(base)) throw new Error("the dev bridge is loopback only");
-  const post = async (path: string, body: unknown) => {
-    const r = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error(`dev-server ${r.status}`);
-    return (await r.json()) as { ok: boolean; result?: unknown };
+  const post = async <R = { ok: boolean; result?: unknown }>(path: string, body: unknown): Promise<R> => {
+    let r: Response;
+    try {
+      r = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    } catch {
+      throw new TransportError();                  // the server is not there: not an engine error
+    }
+    if (!r.ok) throw Object.assign(new Error(`dev-server ${r.status}`), { status: r.status });
+    return (await r.json()) as R;
   };
+  /** The real Windows Explorer dialogs, opened by the dev-server on this machine (`/native/pick-*`). */
+  const pickers: Record<string, () => Promise<unknown>> = {
+    pick_folder: async () => (await post<{ path: string | null }>("/native/pick-folder", {})).path ?? null,
+    pick_videos: async () => {
+      const { paths } = await post<{ paths: string[] }>("/native/pick-files", {});
+      return paths.length ? paths : null;
+    },
+  };
+  let stream: EventSource | null = null;
   return {
     send: async (line) => void (await post("/send", JSON.parse(line))),
     onEvent: async (cb) => {
       const es = new EventSource(base + "/events");
+      stream = es;
       es.onmessage = (m) => cb(m.data as string);
+      es.onerror = () => reportTransportError();     // the stream dropped: the pill turns red now, the next poll or hello turns it green again
       return () => es.close();
     },
     onStatus: async () => () => undefined,
-    invoke: async <T,>(cmd: string, args?: Record<string, unknown>) => (await post("/invoke", { cmd, args: args ?? {} })).result as T,
+    invoke: async <T,>(cmd: string, args?: Record<string, unknown>) => {
+      const pick = pickers[cmd];
+      if (pick) return (await pick()) as T;
+      return (await post("/invoke", { cmd, args: args ?? {} })).result as T;
+    },
     fileUrl: async (path) => `${base}/media?path=${encodeURIComponent(path)}`,
+    ping: async () => (await serverUp(base)) && (!stream || stream.readyState !== EventSource.CLOSED),   // green needs a live event stream too
   };
 }
 
 async function serverUp(base: string): Promise<boolean> {
   try {
-    const r = await fetch(base + "/health", { signal: AbortSignal.timeout(1500) });
+    const r = await fetch(base + "/health", { signal: AbortSignal.timeout(2500) });
     return r.ok;
   } catch {
     return false;

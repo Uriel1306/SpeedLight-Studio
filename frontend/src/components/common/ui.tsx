@@ -7,32 +7,49 @@ export function Bidi({ children, mono = false }: { children: ReactNode; mono?: b
 
 type Tone = "neutral" | "ok" | "warn" | "bad" | "info";
 const TONES: Record<Tone, string> = {
-  neutral: "bg-ink-700 text-slate-200", ok: "bg-green-900/60 text-green-200", warn: "bg-yellow-900/60 text-yellow-200",
-  bad: "bg-red-900/60 text-red-200", info: "bg-blue-900/60 text-blue-200",
+  neutral: "bg-ink-750 text-slate-300 border-ink-700", ok: "bg-green-950 text-green-300 border-green-900", warn: "bg-yellow-950 text-yellow-300 border-yellow-900",
+  bad: "bg-red-950 text-red-300 border-red-900", info: "bg-blue-950 text-blue-300 border-blue-900",
 };
 
 export function Badge({ tone = "neutral", children, title, testId }: { tone?: Tone; children: ReactNode; title?: string; testId?: string }) {
   return (
-    <span data-testid={testId} title={title} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${TONES[tone]}`}>
+    <span data-testid={testId} title={title} className={`inline-flex items-center gap-1 rounded-[3px] border px-2 py-px text-[11px] font-medium ${TONES[tone]}`}>
       {children}
     </span>
   );
 }
 
 export function Button({ variant = "primary", className = "", ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger" }) {
-  const v = { primary: "bg-brand-600 hover:bg-brand-500 text-white", ghost: "border border-ink-700 bg-ink-800 hover:bg-ink-700 text-slate-200", danger: "bg-red-700 hover:bg-red-600 text-white" }[variant];
-  return <button {...p} className={`rounded-md px-3.5 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${v} ${className}`} />;
+  const v = {
+    primary: "border border-brand-500 bg-brand-600 hover:bg-brand-500 text-white",
+    ghost: "border border-ink-700 bg-ink-800 hover:bg-ink-750 text-slate-200",
+    danger: "border border-red-700 bg-red-800 hover:bg-red-700 text-white",
+  }[variant];
+  return <button {...p} className={`rounded-[4px] px-3 py-1 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-40 ${v} ${className}`} />;
 }
 
 export function Card({ children, className = "", ...rest }: { children: ReactNode; className?: string } & HTMLAttributes<HTMLElement>) {
-  return <section {...rest} className={`rounded-lg border border-ink-700 bg-ink-900 p-4 ${className}`}>{children}</section>;
+  return <section {...rest} className={`rounded-[4px] border border-ink-700 bg-ink-900 p-3 ${className}`}>{children}</section>;
+}
+
+/** Panel with a compact header bar: the building block of the settings screens. */
+export function Panel({ title, aside, children, className = "", ...rest }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string } & Omit<HTMLAttributes<HTMLElement>, "title">) {
+  return (
+    <section {...rest} className={`rounded-[4px] border border-ink-700 bg-ink-900 ${className}`}>
+      <header className="flex items-center justify-between border-b border-ink-700 px-3 py-1.5">
+        <h2 className="text-[12px] font-semibold text-slate-300">{title}</h2>
+        {aside}
+      </header>
+      <div className="space-y-3 p-3">{children}</div>
+    </section>
+  );
 }
 
 export function Progress({ percent, tone = "info" }: { percent: number; tone?: Tone }) {
   const p = Math.max(0, Math.min(100, percent));
   const bar = tone === "ok" ? "bg-ok" : tone === "bad" ? "bg-bad" : "bg-brand-500";
   return (
-    <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p)} className="h-2 w-full overflow-hidden rounded bg-ink-700">
+    <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p)} className="h-1.5 w-full overflow-hidden rounded-[2px] bg-ink-700">
       <div className={`h-full ${bar} transition-all`} style={{ width: `${p}%` }} />
     </div>
   );
@@ -45,9 +62,9 @@ export function RangeSlider({ min, max, step = 1, low, high, onChange, label, un
 }) {
   return (
     <div className="space-y-1" role="group" aria-label={label}>
-      <div className="flex justify-between text-sm text-slate-300">
+      <div className="flex justify-between text-[12px] text-slate-300">
         <span>{label}</span>
-        <Bidi>{low}{unit} – {high}{unit}</Bidi>
+        <Bidi mono>{low}{unit} – {high}{unit}</Bidi>
       </div>
       <div className="flex items-center gap-3">
         <input aria-label={`${label}: מינימום`} type="range" min={min} max={max} step={step} value={low} className="w-full accent-brand-500"
@@ -55,6 +72,20 @@ export function RangeSlider({ min, max, step = 1, low, high, onChange, label, un
         <input aria-label={`${label}: מקסימום`} type="range" min={min} max={max} step={step} value={high} className="w-full accent-brand-500"
                onChange={(e) => onChange(low, Math.max(Number(e.target.value), low))} />
       </div>
+    </div>
+  );
+}
+
+/** 1-5 stars as a radio group (one accessible name per star: "N כוכבים, <label>"). */
+export function StarRating({ value, onChange, label, disabled = false }: { value: number; onChange: (n: number) => void; label: string; disabled?: boolean }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex gap-px" dir="ltr">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} כוכבים, ${label}`} disabled={disabled}
+                onClick={() => onChange(n)} className={`px-px text-[15px] leading-none ${n <= value ? "text-yellow-300" : "text-ink-700 hover:text-slate-500"}`}>
+          {n <= value ? "★" : "☆"}
+        </button>
+      ))}
     </div>
   );
 }
@@ -69,13 +100,13 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     return () => { document.removeEventListener("keydown", onKey); prev?.focus?.(); };
   }, [onClose]);
   return (
-    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6">
-      <div className="flex max-h-full w-full max-w-4xl flex-col rounded-xl border border-ink-700 bg-ink-900 shadow-2xl">
-        <header className="flex items-center justify-between border-b border-ink-700 px-4 py-3">
-          <h2 className="text-lg font-semibold">{title}</h2>
+    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
+      <div className="flex max-h-full w-full max-w-4xl flex-col rounded-[4px] border border-ink-700 bg-ink-900">
+        <header className="flex items-center justify-between border-b border-ink-700 px-3 py-1.5">
+          <h2 className="text-[13px] font-semibold">{title}</h2>
           <Button variant="ghost" onClick={onClose} aria-label="סגירה">✕</Button>
         </header>
-        <div className="overflow-auto p-4">{children}</div>
+        <div className="overflow-auto p-3">{children}</div>
       </div>
     </div>
   );

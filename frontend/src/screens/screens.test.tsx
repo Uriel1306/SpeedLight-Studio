@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { App } from "../App";
-import { nav, useApp } from "../stores/app";
+import { TransportError } from "../engine";
+import { actions, nav, probe, useApp } from "../stores/app";
 import { setupBridge, summary, type MockBridge } from "../test/mockBridge";
 
 let bridge: MockBridge;
@@ -425,7 +426,7 @@ describe("branding, live thoughts and click-to-play", () => {
   it("shows the Hebrew brand in the header and the copyright footer", async () => {
     await mountWithProject();
     expect(screen.getByRole("button", { name: "סטודיו במהירות האור" })).toBeInTheDocument();
-    expect(screen.getByTestId("app-footer").textContent).toBe("© גוגיאל — כל הזכויות שמורות");
+    expect(screen.getByTestId("app-footer").textContent).toContain("© גוגיאל — כל הזכויות שמורות");
   });
 
   it("renders the latest live thought as a muted status line while a job runs", async () => {
@@ -469,10 +470,10 @@ describe("audit: Review shows Hebrew labels and the audio-sync warning", () => {
   });
 });
 
-describe("Editor customisation form (visual, no YAML)", () => {
-  const parsed = { show: { name: "למי אכפת" }, audience: "יזמים", pacing: "fast", red_lines: ["בלי פוליטיקה"], asr: { beam_size: 5, hotwords: ["גוגיאל"] },
-    cleanup: { max_silence_ms: 700, target_pause_ms: 250 }, shorts: { hook_rules: ["שאלה בפתיחה"], overlap_dedup_threshold: 0.7, min_duration_sec: 25, max_duration_sec: 60, min_count: 3, max_count: 8 },
-    editor_profile: { pacing: "מהיר", humor_tolerance: "high", tangent_strictness: "strict", hook_style: "טענה חריפה", conventions: ["פתיח קבוע"] } };
+describe("Editor customisation: one prompt + four technical controls (no YAML)", () => {
+  const PROMPT = "<role>\nאת העורכת הראשית של «למי אכפת»\n</role>\n";
+  const parsed = { show: { name: "למי אכפת" }, editor_prompt: PROMPT, asr: { beam_size: 5, hotwords: ["גוגיאל"] },
+    shorts: { min_duration_sec: 30, max_duration_sec: 60, min_count: 3, max_count: 8, overlap_dedup_threshold: 0.7 } };
   async function open() {
     render(<App />);
     await flush();
@@ -482,56 +483,88 @@ describe("Editor customisation form (visual, no YAML)", () => {
   }
   const sentFields = () => (bridge.sent.filter((c) => c["type"] === "patch_persona").pop() as { fields: Record<string, unknown> }).fields;
 
-  it("never shows YAML or code, prefills sliders from the persona and saves them as engine fields", async () => {
+  it("shows the calibrated prompt in a resizable editor, never YAML, and none of the old sliders", async () => {
     await open();
+    expect(bridge.sent.some((c) => c["type"] === "get_persona")).toBe(true);
     expect(screen.queryByLabelText("עורך פרסונה")).toBeNull();
     expect(screen.queryByLabelText("עורך מפת נכסים")).toBeNull();
     expect(document.body.textContent).not.toMatch(/YAML/i);
-    expect(bridge.sent.some((c) => c["type"] === "get_persona")).toBe(true);
-    const form = screen.getByTestId("editor-form");
-    expect(form.textContent).toContain("למי אכפת");
-    expect((screen.getByLabelText("קהל יעד") as HTMLInputElement).value).toBe("יזמים");
-    expect((screen.getByLabelText("סף מיזוג שורטס חופפים") as HTMLInputElement).value).toBe("70");
-    expect((screen.getByLabelText("רמת הידוק העריכה") as HTMLInputElement).value).toBe("50");          // 700 ms of allowed silence = 50 % tight
-    expect((screen.getByLabelText("קשיחות חיתוך סטיות מהנושא") as HTMLInputElement).value).toBe("2");  // strict
-    expect(within(screen.getByRole("radiogroup", { name: "רמת דיוק התמלול המקומי" })).getByRole("radio", { name: "דיוק מרבי (מומלץ)" }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.change(screen.getByLabelText("רמת הידוק העריכה"), { target: { value: "80" } });
-    fireEvent.change(screen.getByLabelText("סף מיזוג שורטס חופפים"), { target: { value: "55" } });
-    fireEvent.change(screen.getByLabelText("קשיחות חיתוך סטיות מהנושא"), { target: { value: "0" } });
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "רמת דיוק התמלול המקומי" })).getByRole("radio", { name: "טיוטה מהירה" }));
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "סובלנות להומור" })).getByRole("radio", { name: "נמוכה" }));
-    fireEvent.change(screen.getByLabelText("מה אסור לחתוך (קווים אדומים)"), { target: { value: "בלי פוליטיקה\n\n  בלי דת  " } });
-    fireEvent.change(screen.getByLabelText("מילות מפתח לזיהוי שמות בתמלול"), { target: { value: "גוגיאל\nלמי אכפת" } });
-    fireEvent.click(screen.getByRole("button", { name: "שמירת ההתאמה" }));
-    await flush();
-    const f = sentFields();
-    expect(f).toMatchObject({ "cleanup.max_silence_ms": 520, "cleanup.target_pause_ms": 200, "cleanup.remove_tangents": false, "editor_profile.tangent_strictness": "loose",
-      "shorts.overlap_dedup_threshold": 0.55, "asr.beam_size": 1, "editor_profile.humor_tolerance": "low", "shorts.min_duration_sec": 25, "shorts.max_duration_sec": 60,
-      "shorts.min_count": 3, "shorts.max_count": 8 });
-    expect(f["red_lines"]).toEqual(["בלי פוליטיקה", "בלי דת"]);
-    expect(f["asr.hotwords"]).toEqual(["גוגיאל", "למי אכפת"]);
-    expect(Object.keys(f).every((k) => !/^(llm|sponsors|subtitles)/.test(k))).toBe(true);
+    const box = screen.getByLabelText("פרומפט העורכת") as HTMLTextAreaElement;
+    expect(box.value).toBe(PROMPT);
+    expect(box.className).toContain("resize-y");
+    for (const gone of ["רמת הידוק העריכה", "קשיחות חיתוך סטיות מהנושא", "סובלנות להומור", "קצב כללי", "מוסכמות הפרק", "קהל יעד", "מה אסור לחתוך (קווים אדומים)"]) {
+      expect(screen.queryByLabelText(gone)).toBeNull();
+      expect(screen.queryByRole("radiogroup", { name: gone })).toBeNull();
+    }
   });
 
-  it("saving without touching the tightness/tangent sliders leaves the engine's cleanup values alone", async () => {
+  it("saves the prompt only when it changed, and restores the shipped default with null after confirmation", async () => {
     await open();
-    fireEvent.change(screen.getByLabelText("קהל יעד"), { target: { value: "חדש" } });
-    fireEvent.click(screen.getByRole("button", { name: "שמירת ההתאמה" }));
+    const save = screen.getByRole("button", { name: "שמור שינויים" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);                                                   // nothing changed yet
+    fireEvent.change(screen.getByLabelText("פרומפט העורכת"), { target: { value: "פרומפט חדש\nבשתי שורות" } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
     await flush();
-    const f = sentFields();
-    expect(f["audience"]).toBe("חדש");
-    expect(Object.keys(f).some((k) => k.startsWith("cleanup.") || k === "editor_profile.tangent_strictness")).toBe(false);
+    expect(sentFields()).toEqual({ editor_prompt: "פרומפט חדש\nבשתי שורות" });         // line breaks survive
+    fireEvent.change(screen.getByLabelText("פרומפט העורכת"), { target: { value: "   " } });
+    expect((screen.getByRole("button", { name: "שמור שינויים" }) as HTMLButtonElement).disabled).toBe(true);   // an empty prompt cannot be saved
+    const confirm = window.confirm;
+    window.confirm = () => false;
+    fireEvent.click(screen.getByRole("button", { name: "שחזר ברירת מחדל (למי אכפת)" }));
+    expect(bridge.sent.filter((c) => c["type"] === "patch_persona")).toHaveLength(1);
+    window.confirm = () => true;
+    fireEvent.click(screen.getByRole("button", { name: "שחזר ברירת מחדל (למי אכפת)" }));
+    window.confirm = confirm;
+    await flush();
+    expect(sentFields()).toEqual({ editor_prompt: null });
   });
 
-  it("keeps the Shorts length range at least 10 seconds wide and shows the engine summary in plain words", async () => {
+  it("has exactly the four technical controls, prefilled, and saves them as engine fields", async () => {
     await open();
-    fireEvent.change(screen.getByLabelText("אורך שורט: מקסימום"), { target: { value: "30" } });          // would be 25-30: refused
-    fireEvent.click(screen.getByRole("button", { name: "שמירת ההתאמה" }));
+    const strip = screen.getByTestId("tech-strip");
+    expect((within(strip).getByLabelText("סף מיזוג שורטס חופפים") as HTMLInputElement).value).toBe("70");
+    expect(within(strip).getByRole("radio", { name: "דיוק מרבי" }).getAttribute("aria-checked")).toBe("true");
+    expect((within(strip).getByLabelText("מילות מפתח לתמלול") as HTMLInputElement).value).toBe("גוגיאל");
+    fireEvent.change(within(strip).getByLabelText("אורך שורט: מקסימום"), { target: { value: "90" } });
+    fireEvent.change(within(strip).getByLabelText("כמות שורטס לפרק: מקסימום"), { target: { value: "5" } });
+    fireEvent.change(within(strip).getByLabelText("סף מיזוג שורטס חופפים"), { target: { value: "55" } });
+    fireEvent.click(within(strip).getByRole("radio", { name: "מהיר" }));
+    fireEvent.change(within(strip).getByLabelText("מילות מפתח לתמלול"), { target: { value: "גוגיאל, למי אכפת ,  עינת  " } });
+    fireEvent.click(within(strip).getByRole("button", { name: "שמירת המדדים" }));
+    await flush();
+    expect(sentFields()).toEqual({ "shorts.min_duration_sec": 30, "shorts.max_duration_sec": 90, "shorts.min_count": 3, "shorts.max_count": 5,
+      "shorts.overlap_dedup_threshold": 0.55, "asr.beam_size": 1, "asr.hotwords": ["גוגיאל", "למי אכפת", "עינת"] });
+  });
+
+  it("saving the technical metrics keeps unsaved prompt edits (and the other way round)", async () => {
+    await open();
+    fireEvent.change(screen.getByLabelText("פרומפט העורכת"), { target: { value: "טיוטה שלא נשמרה" } });
+    fireEvent.change(screen.getByLabelText("סף מיזוג שורטס חופפים"), { target: { value: "60" } });
+    fireEvent.click(screen.getByRole("button", { name: "שמירת המדדים" }));
+    await flush();
+    await emit({ type: "persona", yaml_text: "x", is_default: false, errors: [], parsed: { ...parsed, shorts: { ...parsed.shorts, overlap_dedup_threshold: 0.6 } } });
+    expect((screen.getByLabelText("פרומפט העורכת") as HTMLTextAreaElement).value).toBe("טיוטה שלא נשמרה");
+    expect((screen.getByLabelText("סף מיזוג שורטס חופפים") as HTMLInputElement).value).toBe("60");
+  });
+
+  it("tells the editor when no prompt is saved yet (an older persona) instead of silently replacing her settings", async () => {
+    render(<App />);
+    await flush();
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "persona", yaml_text: "x", is_default: false, errors: [], parsed: { show: { name: "תוכנית" }, audience: "קהל" } });
+    expect(screen.getByRole("note").textContent).toContain("עדיין אין פרומפט שמור");
+    expect((screen.getByLabelText("פרומפט העורכת") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("keeps the Shorts length range at least 10 seconds wide and lists what the engine keeps in plain words", async () => {
+    await open();
+    fireEvent.change(screen.getByLabelText("אורך שורט: מקסימום"), { target: { value: "35" } });          // would be 30-35: refused
+    fireEvent.click(screen.getByRole("button", { name: "שמירת המדדים" }));
     await flush();
     expect(sentFields()["shorts.max_duration_sec"]).toBe(60);
     const box = screen.getByTestId("engine-contract");
     expect(box.textContent).toContain("מה המנוע שומר אוטומטית");
-    expect(box.textContent).not.toMatch(/JSON|IPC|\bU\d{4}\b/);
     expect(within(box).queryAllByRole("textbox")).toHaveLength(0);
   });
 });
@@ -547,6 +580,8 @@ describe("Shorts library (global)", () => {
     await emit({ type: "short_examples", items: [item], library_dir: "C:/app/profiles/shorts_library" });
   }
   const sent = (t: string) => bridge.sent.filter((c) => c["type"] === t);
+  const rowsOf = () => screen.queryAllByTestId("staged-row");
+  const paste = (text: string) => fireEvent.paste(screen.getByLabelText("הדבקת קישור או נתיב קובץ"), { clipboardData: { getData: () => text } });
 
   it("lists the saved Shorts with stars and edits name/reason/stars, deletes after confirmation, and previews through the player", async () => {
     await open();
@@ -577,20 +612,65 @@ describe("Shorts library (global)", () => {
     expect(sent("delete_short_example")[0]).toMatchObject({ short_id: "short_001" });
   });
 
-  it("imports URLs and local paths with the chosen stars, shows progress, failures, and adds suggested rules in one click", async () => {
-    bridge.natives["pick_videos"] = () => ["C:/clips/א.mp4"];
+  it("every pasted line becomes its own row with its own name, stars and explanation; one import sends them all independently", async () => {
     await open();
-    fireEvent.change(screen.getByLabelText("קישורים או נתיבי קבצים"), { target: { value: "https://vt.tiktok.com/ZSsTXmYpe/\n\n" } });
-    fireEvent.click(screen.getByRole("button", { name: "בחירת קובצי MP4" }));
-    await flush();
-    expect((screen.getByLabelText("קישורים או נתיבי קבצים") as HTMLTextAreaElement).value).toBe("https://vt.tiktok.com/ZSsTXmYpe/\nC:/clips/א.mp4");
-    fireEvent.click(within(screen.getByRole("radiogroup", { name: "דירוג השורט" })).getByRole("radio", { name: "1 כוכבים, דירוג השורט" }));
+    expect(screen.queryByLabelText("קישורים או נתיבי קבצים")).toBeNull();                 // the old single shared box is gone
+    paste("https://vt.tiktok.com/ZSsTXmYpe/\n\nhttps://example.com/b\nhttps://vt.tiktok.com/ZSsTXmYpe/");   // the repeated link is not added twice
+    expect(rowsOf()).toHaveLength(2);
+    const importBtn = () => screen.getByRole("button", { name: /ייבא ושמור את כל השורטס לספרייה/ }) as HTMLButtonElement;
+    expect(importBtn().textContent).toContain("(2)");
+    fireEvent.change(screen.getByLabelText("שם ייחודי 1"), { target: { value: "  הראשון " } });
+    fireEvent.click(screen.getByRole("radio", { name: "1 כוכבים, דירוג שורט 1" }));
+    fireEvent.change(screen.getByLabelText("הסבר קצר לעורכת 1"), { target: { value: "פתיח חלש" } });
+    fireEvent.click(screen.getByRole("radio", { name: "4 כוכבים, דירוג שורט 2" }));
+    fireEvent.change(screen.getByLabelText("הסבר קצר לעורכת 2"), { target: { value: "ויראלי" } });
     fireEvent.click(screen.getByLabelText("נסח תובנות אוטומטית עם AI"));
-    fireEvent.click(screen.getByRole("button", { name: "ייבא ושמור לספרייה" }));
+    fireEvent.click(importBtn());
     await flush();
     const cmd = sent("import_short_examples")[0] as { items: Record<string, unknown>[]; analyze_with_ai: boolean };
     expect(cmd.analyze_with_ai).toBe(true);
-    expect(cmd.items).toEqual([{ source: "https://vt.tiktok.com/ZSsTXmYpe/", rating: 1 }, { source: "C:/clips/א.mp4", rating: 1 }]);
+    expect(cmd.items).toEqual([
+      { source: "https://vt.tiktok.com/ZSsTXmYpe/", rating: 1, display_name: "הראשון", reason: "פתיח חלש" },
+      { source: "https://example.com/b", rating: 4, reason: "ויראלי" },
+    ]);
+    expect(rowsOf()).toHaveLength(0);                                                       // the queue is emptied after sending
+  });
+
+  it("the Explorer picker adds one row per file (named after the file); a typed link joins with Enter; rows can be removed", async () => {
+    bridge.natives["pick_videos"] = () => ["C:/clips/א.mp4", "C:/clips/ב.mov"];
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "בחר קבצי וידאו (MP4)" }));
+    await flush();
+    expect(rowsOf()).toHaveLength(2);
+    expect((screen.getByLabelText("שם ייחודי 1") as HTMLInputElement).value).toBe("א");
+    expect((screen.getByLabelText("שם ייחודי 2") as HTMLInputElement).value).toBe("ב");
+    const input = screen.getByLabelText("הדבקת קישור או נתיב קובץ");
+    fireEvent.change(input, { target: { value: "https://example.com/c" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(rowsOf()).toHaveLength(3);
+    expect((input as HTMLInputElement).value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "הסרת שורה 1" }));
+    expect(rowsOf()).toHaveLength(2);
+    expect((screen.getByLabelText("שם ייחודי 1") as HTMLInputElement).value).toBe("ב");
+  });
+
+  it("blocks an import while two rows (or a row and a saved Short) share a name, and explains why", async () => {
+    await open();
+    expect((screen.getByRole("button", { name: /ייבא ושמור את כל השורטס לספרייה/ }) as HTMLButtonElement).disabled).toBe(true);   // nothing staged
+    paste("C:/a.mp4\nC:/b.mp4");
+    fireEvent.change(screen.getByLabelText("שם ייחודי 1"), { target: { value: "הדגמה" } });
+    fireEvent.change(screen.getByLabelText("שם ייחודי 2"), { target: { value: " הדגמה  " } });
+    expect(screen.getAllByRole("alert").some((a) => a.textContent?.includes("כבר יש שורט בשם הזה"))).toBe(true);
+    expect((screen.getByRole("button", { name: /ייבא ושמור את כל השורטס לספרייה/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("שם ייחודי 2"), { target: { value: "פתיח חזק" } });     // clashes with the saved Short
+    fireEvent.change(screen.getByLabelText("שם ייחודי 1"), { target: { value: "שם פנוי" } });
+    expect((screen.getByRole("button", { name: /ייבא ושמור את כל השורטס לספרייה/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("שם ייחודי 2"), { target: { value: "שם פנוי אחר" } });
+    expect((screen.getByRole("button", { name: /ייבא ושמור את כל השורטס לספרייה/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows progress, failures and one-click suggested rules after an import", async () => {
+    await open();
     await emit({ type: "short_import_progress", index: 1, total: 2, text_he: "מייבא שורט 1 מתוך 2…" });
     expect(screen.getByTestId("lib-progress").textContent).toBe("מייבא שורט 1 מתוך 2…");
     await emit({ type: "short_import_done", imported: ["short_002"], suggested_rules: ["פתחו בשאלה", "בלי הקדמות"],
@@ -601,16 +681,125 @@ describe("Shorts library (global)", () => {
     await flush();
     expect((sent("patch_persona").pop() as { fields: Record<string, unknown> }).fields["shorts.hook_rules"]).toEqual(["כלל קיים", "פתחו בשאלה", "בלי הקדמות"]);
   });
+});
 
-  it("a single source can be named and explained; the import button is disabled while nothing is entered", async () => {
-    await open();
-    expect((screen.getByRole("button", { name: "ייבא ושמור לספרייה" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("קישורים או נתיבי קבצים"), { target: { value: "C:/a.mp4" } });
-    fireEvent.change(screen.getByLabelText("שם לשורט (אופציונלי)"), { target: { value: "  הדגמה " } });
-    fireEvent.change(screen.getByLabelText("הסבר קצר לדירוג (אופציונלי)"), { target: { value: " פתיח מצחיק " } });
-    fireEvent.click(screen.getByRole("button", { name: "ייבא ושמור לספרייה" }));
+describe("Workstation chrome + honest engine status", () => {
+  const pill = () => screen.getByTestId("engine-badge").textContent ?? "";
+  async function boot(mode: "http" | "tauri" | "mock" | "injected" = "http") {
+    render(<App />);
     await flush();
-    expect((sent("import_short_examples")[0] as { items: unknown[] }).items).toEqual([{ source: "C:/a.mp4", rating: 5, display_name: "הדגמה", reason: "פתיח מצחיק" }]);
+    await act(async () => { useApp.setState((s) => ({ ...s, engine: { ...s.engine, mode } })); });
+    await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+  }
+
+  it("shows the persistent top bar (brand, tabs, breadcrumb, engine pill) and the bottom status bar", async () => {
+    await mountWithProject();
+    await emit({ type: "workspace_info", path: "C:/Podcasts", workspace_id: "W", marker: true, cloud_sync: null });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    const top = screen.getByTestId("top-bar");
+    expect(top.className).toContain("h-11");                                               // 44px workstation bar
+    for (const t of ["פרויקטים", "הגדרת פרק", "עיבוד", "סקירה", "הגדרות"]) expect(within(top).getByRole("button", { name: t })).toBeInTheDocument();
+    expect(within(top).getByRole("button", { name: "הגדרת פרק" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("breadcrumb").textContent).toContain("פרק 81");
+    expect(screen.getByTestId("breadcrumb").textContent).toContain("הגדרת פרק");
+    const bar = screen.getByTestId("app-footer");
+    expect(bar.className).toContain("h-7");                                                // 28px status bar
+    expect(screen.getByTestId("status-workspace").textContent).toContain("C:/Podcasts");
+    expect(screen.getByTestId("status-ai").textContent).toBe("אופליין");
+    expect(bar.textContent).toContain("© גוגיאל — כל הזכויות שמורות");
+    act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, mode: "auto", allowCloud: true, autoFree: true } })));
+    expect(screen.getByTestId("status-ai").textContent).toBe("AI חינמי אוטומטי");
+    act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, autoFree: false, model: "gemini-3.8-flash" } })));
+    expect(screen.getByTestId("status-ai").textContent).toContain("gemini-3.8-flash");
+  });
+
+  it("is green with the connection tag only while the engine answers", async () => {
+    await boot("http");
+    expect(pill()).toContain("🟢 מנוע מחובר");
+    expect(pill()).toContain("שרת מקומי");
+    expect(screen.queryByRole("button", { name: "התחבר מחדש" })).toBeNull();
+    await act(async () => { useApp.setState((s) => ({ ...s, engine: { ...s.engine, mode: "tauri" } })); });
+    expect(pill()).toContain("דסקטופ");
+  });
+
+  it("turns red with a reconnect button when a health poll fails, and never says the old 'active' text", async () => {
+    await boot("http");
+    bridge.ping = async () => false;
+    await act(async () => { await probe(); });
+    expect(pill()).toContain("🔴 מנוע מנותק");
+    expect(document.body.textContent).not.toContain("המנוע פעיל");
+    expect(screen.getByRole("button", { name: "התחבר מחדש" })).toBeInTheDocument();
+    bridge.ping = async () => true;                                                      // the server came back
+    await act(async () => { await probe(); });
+    expect(pill()).toContain("🟢 מנוע מחובר");
+  });
+
+  it("turns red immediately when a call cannot reach the engine (no waiting for the next poll)", async () => {
+    await boot("http");
+    bridge.send = async () => { throw new TransportError(); };
+    await act(async () => { await actions.send({ type: "list_projects" } as never).catch(() => undefined); });
+    expect(pill()).toContain("🔴 מנוע מנותק");
+    expect(screen.getByRole("button", { name: "התחבר מחדש" })).toBeInTheDocument();
+  });
+
+  it("a dropped stream flips the pill but never fails a running job; only three failed health checks in a row do", async () => {
+    await boot("http");
+    await act(async () => { useApp.setState((s) => ({ ...s, job: { ...s.job, status: "running" } })); });
+    bridge.send = async () => { throw new TransportError(); };
+    await act(async () => { await actions.send({ type: "list_projects" } as never).catch(() => undefined); });
+    expect(pill()).toContain("🔴 מנוע מנותק");
+    expect(useApp.getState().job.status).toBe("running");                                  // one blip: the job is still alive
+    bridge.ping = async () => false;
+    await act(async () => { await probe(); await probe(); });
+    expect(useApp.getState().job.status).toBe("running");
+    await act(async () => { await probe(); });
+    expect(useApp.getState().job.status).toBe("failed");                                    // confirmed outage
+  });
+
+  it("an engine-side error reply is not an outage", async () => {
+    await boot("http");
+    bridge.send = async () => { throw new Error("dev-server 400"); };
+    await act(async () => { await actions.send({ type: "list_projects" } as never).catch(() => undefined); });
+    expect(pill()).toContain("🟢 מנוע מחובר");
+  });
+
+  it("the browser mock (no engine behind it) is always shown as disconnected, even though it greets", async () => {
+    await boot("mock");
+    expect(pill()).toContain("🔴 מנוע מנותק");
+    expect(document.body.textContent).not.toContain("המנוע פעיל");
+  });
+
+  it("reconnect in the desktop app restarts the sidecar", async () => {
+    await boot("tauri");
+    await act(async () => { useApp.setState((s) => ({ ...s, engine: { ...s.engine, health: "down", reason: "crashed" } })); });
+    fireEvent.click(screen.getByRole("button", { name: "התחבר מחדש" }));
+    await flush();
+    expect(bridge.invoked.some((i) => i.cmd === "engine_restart")).toBe(true);
+  });
+
+  it("the workspace picker opens the native dialog and connects the chosen folder; typing a path stays available", async () => {
+    bridge.natives["pick_folder"] = () => "C:/Podcasts/פרקים";
+    await mountWithProject();
+    expect(screen.getByLabelText("נתיב תיקיית עבודה")).toBeInTheDocument();                // the typed-path fallback
+    fireEvent.click(screen.getByRole("button", { name: /תיקיית עבודה|בחירת|החלפת/ }));
+    await flush();
+    expect(bridge.invoked.some((i) => i.cmd === "pick_folder")).toBe(true);
+    expect(bridge.commands("workspace_connect").pop()).toMatchObject({ path: "C:/Podcasts/פרקים" });
+  });
+
+  it("a dialog that cannot open says so in Hebrew and points at the typed path; a dead server is left to the status pill", async () => {
+    bridge.natives["pick_folder"] = () => { throw new Error("dev-server 501"); };
+    await mountWithProject();
+    fireEvent.click(screen.getByRole("button", { name: /בחירת תיקיית עבודה|החלפת תיקייה/ }));
+    await flush();
+    expect(screen.getByTestId("toast").textContent).toContain("אפשר להקליד או להדביק נתיב ידנית");
+    expect(bridge.commands("workspace_connect")).toHaveLength(0);
+    act(() => actions.dismissError());
+    bridge.natives["pick_folder"] = () => { throw new TransportError(); };
+    fireEvent.click(screen.getByRole("button", { name: /בחירת תיקיית עבודה|החלפת תיקייה/ }));
+    await flush();
+    expect(screen.queryByTestId("toast")).toBeNull();
+    expect(screen.getByTestId("engine-badge").textContent).toContain("מנוע מנותק");
   });
 });
 

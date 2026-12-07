@@ -75,7 +75,7 @@ export function Review() {
         <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
       </header>
 
-      {review?.warnings?.includes("W_AUDIO_SYNC_LOW") && <p role="alert" data-testid="sync-warning" className="rounded-lg border border-yellow-700 bg-yellow-950 p-3 text-sm text-yellow-200">⚠ {codeText("W_AUDIO_SYNC_LOW")}</p>}
+      {review?.warnings?.includes("W_AUDIO_SYNC_LOW") && <p role="alert" data-testid="sync-warning" className="rounded-[4px] border border-yellow-700 bg-yellow-950 p-3 text-sm text-yellow-200">⚠ {codeText("W_AUDIO_SYNC_LOW")}</p>}
 
       {strip && (
         <div data-testid="metric-strip" className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -91,7 +91,7 @@ export function Review() {
             <Card className="space-y-3" data-testid="shorts">
               <h2 className="font-semibold">קליפים קצרים</h2>
               {review.shorts.map((s) => (
-                <article key={s.id} onClick={(e) => fromRow(e, () => play(s.start_sec, s.end_sec, "short"))} className={`cursor-pointer rounded-lg border border-ink-700 p-3 ${dropShorts.has(s.id) ? "opacity-40" : ""}`}>
+                <article key={s.id} onClick={(e) => fromRow(e, () => play(s.start_sec, s.end_sec, "short"))} className={`cursor-pointer rounded-[4px] border border-ink-700 p-3 ${dropShorts.has(s.id) ? "opacity-40" : ""}`}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-1 items-center gap-2 font-medium"><Bidi mono>{s.id}</Bidi>
                       <input aria-label={`כותרת ${s.id}`} maxLength={80} className="flex-1 rounded border border-ink-700 bg-ink-900 px-2 py-1 text-sm" value={titles[s.id] ?? s.title_he}

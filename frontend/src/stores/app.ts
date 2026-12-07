@@ -85,8 +85,20 @@ export const actions = {
     await engine.send({ type: "workspace_connect", path, create_marker: true } as never);   // set_workspace follows the engine's `workspace_info`
   },
   async pickWorkspace(): Promise<void> {
-    const p = await engine.invokeNative<string | null>("pick_folder");
+    const p = await actions.pickNative<string | null>("pick_folder");
     if (p) await actions.connect(p);
+  },
+  /** A native Explorer dialog. When it cannot open (headless, already open) the editor is told to type the path instead; a dead server is the status pill's job. */
+  async pickNative<T>(cmd: "pick_folder" | "pick_videos"): Promise<T | null> {
+    try {
+      return await engine.invokeNative<T | null>(cmd);
+    } catch (e) {
+      if (!(e instanceof engine.TransportError)) {
+        const busy = (e as { status?: number }).status === 409;
+        set({ lastError: { code: "E_INTERNAL", he_message: busy ? "חלון בחירה כבר פתוח. סגרו אותו או בחרו בו." : "לא ניתן לפתוח את חלון הבחירה. אפשר להקליד או להדביק נתיב ידנית.", re: null } });
+      }
+      return null;
+    }
   },
   async createProject(name: string): Promise<void> {
     await engine.send({ type: "create_project", display_name: name } as never);
@@ -194,6 +206,16 @@ export const actions = {
       set({ modelTest: { ...get().modelTest, [provider]: null } });
     }
   },
+  /** "התחבר מחדש": the desktop shell restarts its sidecar; the browser dev bridge re-probes the local server from scratch. */
+  async reconnect(): Promise<boolean> {
+    if (get().engine.mode === "tauri") return actions.restartEngine();
+    set({ engine: { ...get().engine, health: "starting", reason: null } });
+    stop?.();
+    engine.resetBridge();
+    await bootstrap();
+    await probe();
+    return get().engine.health === "ready";
+  },
   async restartEngine(): Promise<boolean> {
     set({ engine: { ...get().engine, health: "starting", reason: null } });
     try {
@@ -233,11 +255,49 @@ function lastErrorOf(err: unknown): { code: string; he_message: string; re: stri
 
 interface EngineSnapshot { running: boolean; ready: boolean; job_active: boolean; status?: { state: string; reason?: string; log_path?: string } }
 
+const PROBE_MS = 5000;
+
+let probeFails = 0;
+const OUTAGE_PROBES = 3;       // a running job is only failed after this many consecutive failed health checks (~15 s), never on one blip
+
+/** The engine cannot be reached right now: the pill flips at once (a transport error never waits for the next poll),
+ *  but a running job is left alone: a dropped stream or one slow /health during a heavy job is not a dead engine. */
+function markUnreachable(): void {
+  if (get().engine.health === "down") return;
+  useApp.setState((s) => ({ ...s, engine: { ...s.engine, health: "down", reason: s.engine.mode === "mock" ? "no_engine" : "unreachable" } }) as Store);
+}
+
+/** One honest health check (`GET /health` in the browser, the sidecar status in Tauri). Bridges that cannot tell (tests) are left to events. */
+export async function probe(): Promise<void> {
+  const ok = await engine.ping();
+  if (ok === null) return;
+  const h = get().engine;
+  if (!ok) {
+    if (h.mode === "tauri" && h.health === "starting") return;                          // the sidecar is still booting: not an outage
+    markUnreachable();
+    if (++probeFails >= OUTAGE_PROBES || h.mode === "mock") {                            // confirmed outage: now the running job is really lost
+      useApp.setState((s) => engineDown(s, s.engine.mode === "mock" ? "no_engine" : "unreachable", null) as Store);
+    }
+    return;
+  }
+  probeFails = 0;
+  if (h.health === "down" && h.reason === "unreachable") {                              // the server came back
+    useApp.setState((s) => ({ ...s, engine: { ...s.engine, health: "ready", reason: null } }) as Store);
+    void actions.refreshKeys();
+    void engine.send({ type: "list_projects" } as never).catch(() => undefined);
+  }
+}
+
 let started = false;
+let stop: (() => void) | null = null;
 /** Wire the engine bridge into the store once. Returns an unsubscribe function. */
 export async function bootstrap(): Promise<() => void> {
   if (started) return () => undefined;
   started = true;
+  await engine.getBridge();
+  const { bridgeMode } = await import("../lib/tauriBridge");
+  useApp.setState((s) => ({ ...s, engine: { ...s.engine, mode: bridgeMode() } }) as Store);
+  engine.setTransportErrorHandler(markUnreachable);
   const offE = await engine.onEvent((e) => {
     if (e.re && waiters.has(e.re) && (e.type === "ack" || e.type === "error")) {
       const w = waiters.get(e.re)!;
@@ -291,11 +351,17 @@ export async function bootstrap(): Promise<() => void> {
       void actions.refreshKeys();
     }
   }).catch(() => undefined);
-  return () => {
+  void probe();
+  const timer = setInterval(() => void probe(), PROBE_MS);
+  stop = () => {
+    clearInterval(timer);
+    engine.setTransportErrorHandler(null);
     offE();
     offS();
     started = false;
+    stop = null;
   };
+  return () => stop?.();
 }
 
 export function resetForTests(): void {

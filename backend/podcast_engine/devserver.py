@@ -7,6 +7,8 @@ command/event stream the Rust relay gives the desktop app:
   GET  /events            Server-Sent Events: one engine event (JSON) per `data:` line, `hello` first
   POST /send              one JSON command (the NDJSON line the UI would send), `run_pipeline` is accepted as `start_job`
   POST /invoke            {"cmd","args"}: the native commands (keys stay in this process's memory, never on disk or in logs)
+  POST /native/pick-folder  opens the real Windows folder dialog on this machine -> {"ok": true, "path": str | null}
+  POST /native/pick-files   opens the real Windows file dialog (videos)            -> {"ok": true, "paths": [str]}
   GET|HEAD /media?path=   a local media file with HTTP Range (206) support; only files under a CONNECTED workspace
 
 Guards: Host header must be loopback, Origin (when present) must be a loopback page, request bodies are capped,
@@ -25,6 +27,7 @@ from urllib.parse import parse_qs, urlparse
 
 from pydantic import ValidationError
 
+from . import native_dialogs
 from .ipc.handlers import Engine
 from .models import ipc as m
 
@@ -147,7 +150,11 @@ class App:
             self.command({"type": "test_model", "id": args.get("requestId"), "provider": args.get("provider"),
                           "model_id": args.get("modelId"), "project_dir": args.get("projectDir")})
             return None
-        if cmd in ("engine_status", "pick_folder", "pick_videos", "allow_shorts_library"):
+        if cmd == "pick_folder":
+            return native_dialogs.pick_folder()
+        if cmd == "pick_videos":
+            return native_dialogs.pick_files() or None
+        if cmd in ("engine_status", "allow_shorts_library"):
             return None
         if cmd in ("engine_restart", "set_workspace", "watch_project", "reveal", "engine_send"):
             return None
@@ -250,11 +257,21 @@ def make_handler(app: App):
                 if path == "/send":
                     app.command(body)
                     self._json(200, {"ok": True})
+                elif path in ("/native/pick-folder", "/native/pick-files"):
+                    # a native window can only be opened by a request that passed the Host/Origin guards above (loopback pages only)
+                    if path.endswith("folder"):
+                        self._json(200, {"ok": True, "path": native_dialogs.pick_folder()})
+                    else:
+                        self._json(200, {"ok": True, "paths": native_dialogs.pick_files()})
                 elif path == "/invoke":
                     args = body.get("args")
                     self._json(200, {"ok": True, "result": app.invoke(str(body.get("cmd")), args if isinstance(args, dict) else {})})
                 else:
                     self._json(404, {"error": "not found"})
+            except native_dialogs.DialogBusy:
+                self._json(409, {"error": "dialog_busy"})
+            except native_dialogs.DialogUnavailable:
+                self._json(501, {"error": "dialog_unavailable"})
             except (ValidationError, ValueError):
                 self._json(400, {"error": "invalid command"})
             except Exception:                                 # noqa: BLE001 - never leak internals or values to the browser

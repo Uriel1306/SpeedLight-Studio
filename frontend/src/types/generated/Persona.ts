@@ -21,6 +21,7 @@ export type HookStyle = string;
 export type HumorTolerance = "low" | "medium" | "high";
 export type Pacing = string;
 export type TangentStrictness = "strict" | "balanced" | "loose";
+export type EditorPrompt = string;
 export type DurationSec = number | null;
 export type Excerpt = string;
 export type Hook = string;
@@ -86,6 +87,7 @@ export interface Persona {
   chapters?: Chapters;
   cleanup?: Cleanup;
   editor_profile?: EditorProfile;
+  editor_prompt?: EditorPrompt;
   few_shot?: FewShot;
   llm?: LlmSettings;
   pacing?: Pacing1;

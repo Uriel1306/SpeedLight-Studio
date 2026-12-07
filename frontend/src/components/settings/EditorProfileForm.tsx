@@ -1,19 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { Bidi, Button, Card, RangeSlider } from "../common/ui";
+import { Bidi, Button, Panel, RangeSlider } from "../common/ui";
 import { actions, useApp } from "../../stores/app";
 
 type P = Record<string, any>;   // eslint-disable-line @typescript-eslint/no-explicit-any
-const lines = (v: unknown) => (Array.isArray(v) ? v.map(String).join("\n") : "");
-const toList = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
-const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+const toList = (s: string) => s.split(/[\n,،]/).map((x) => x.trim()).filter(Boolean);
+const PROMPT_MAX = 12000;
+const BEAM = [[5, "דיוק מרבי"], [1, "מהיר"]] as const;
 
-const PACING = [["fast", "מהיר"], ["balanced", "מאוזן"], ["relaxed", "רגוע"]] as const;
-const HUMOR = [["low", "נמוכה"], ["medium", "בינונית"], ["high", "גבוהה"]] as const;
-const BEAM = [[5, "דיוק מרבי (מומלץ)"], [1, "טיוטה מהירה"]] as const;
-const TANGENT_VALUES = ["loose", "balanced", "strict"] as const;
-
-/** What the engine always does, whatever the settings say. Plain words, read-only. */
+/** What the engine always does, whatever the prompt says. Plain words, read-only. */
 export const ENGINE_CONTRACT = [
   "כל החלטת עריכה מתבססת על משפטים שבאמת קיימים בתמלול. משפט שהבינה המלאכותית המציאה נפסל.",
   "התשובה של הבינה המלאכותית חייבת להיות במבנה קבוע, אחרת היא נדחית ומתבקשת שוב.",
@@ -23,119 +18,103 @@ export const ENGINE_CONTRACT = [
   "קובץ המקור שלכם לא משתנה אף פעם. כל התוצרים נוצרים כקבצים חדשים.",
 ];
 
-function Pills<T extends string | number>({ label, value, options, onChange }: {
-  label: string; value: T | null; options: readonly (readonly [T, string])[]; onChange: (v: T) => void;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="space-y-1 text-sm">
-      <span className="block text-slate-400">{label}</span>
-      <div className="flex flex-wrap gap-1">
-        {options.map(([v, t]) => (
-          <button key={String(v)} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)}
-                  className={`rounded-full border px-3 py-1 ${value === v ? "border-brand-400 bg-brand-600 text-white" : "border-ink-700 bg-ink-800 text-slate-300 hover:bg-ink-700"}`}>{t}</button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Slider({ label, left, right, min, max, step = 1, value, shown, onChange }: {
-  label: string; left: string; right: string; min: number; max: number; step?: number; value: number; shown?: string; onChange: (v: number) => void;
-}) {
-  return (
-    <div className="space-y-1 text-sm">
-      <div className="flex justify-between"><span className="text-slate-300">{label}</span>{shown && <Bidi>{shown}</Bidi>}</div>
-      <input aria-label={label} type="range" min={min} max={max} step={step} value={value} className="w-full accent-brand-500" onChange={(e) => onChange(Number(e.target.value))} />
-      <div className="flex justify-between text-xs text-slate-500"><span>{left}</span><span>{right}</span></div>
-    </div>
-  );
-}
-
+/** "התאמה אישית של העורכת": ONE editable prompt (the editorial brief) + four technical controls. Everything else is the engine's contract. */
 export function EditorProfileForm() {
   const { persona } = useApp();
   const parsed = ((persona as { parsed?: P } | null)?.parsed ?? null) as P | null;
-  const [f, setF] = useState({
-    audience: "", pacing: "balanced", ePacing: "", humor: "medium", hook: "", conv: "", red: "", rules: "", hot: "",
-    tight: 40, tangent: 1, dedup: 70, dur: [25, 60] as [number, number], count: [3, 8] as [number, number], beam: 5,
-  });
-  const [saved, setSaved] = useState(false);
-  const orig = useRef({ tight: 40, tangent: 1 });   // slider-derived engine values are only rewritten when the editor moves that slider
+  const saved = String(parsed?.["editor_prompt"] ?? "");
+  const [prompt, setPrompt] = useState("");
+  const [promptSent, setPromptSent] = useState(false);
+  const [t, setT] = useState({ dur: [30, 60] as [number, number], count: [3, 8] as [number, number], dedup: 70, beam: 5, hot: "" });
+  const [techSent, setTechSent] = useState(false);
+
   useEffect(() => { void actions.send({ type: "get_persona", scope: "app" } as never); }, []);
+  // Each group reloads only when ITS saved value changed: saving the metrics must not wipe unsaved prompt edits (and vice versa).
+  useEffect(() => { if (parsed) setPrompt(saved); }, [parsed !== null, saved]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sh = (parsed?.["shorts"] ?? {}) as P, asr = (parsed?.["asr"] ?? {}) as P;
+  const techKey = JSON.stringify([sh["min_duration_sec"], sh["max_duration_sec"], sh["min_count"], sh["max_count"], sh["overlap_dedup_threshold"], asr["beam_size"], asr["hotwords"]]);
   useEffect(() => {
     if (!parsed) return;
-    const ep = (parsed["editor_profile"] ?? {}) as P, cl = (parsed["cleanup"] ?? {}) as P, sh = (parsed["shorts"] ?? {}) as P, asr = (parsed["asr"] ?? {}) as P;
-    const tight0 = clamp(Math.round((1000 - (cl["max_silence_ms"] ?? 700)) / 6), 0, 100);
-    const tangent0 = Math.max(0, TANGENT_VALUES.indexOf((ep["tangent_strictness"] ?? "balanced") as never));
-    orig.current = { tight: tight0, tangent: tangent0 };
-    setF({
-      audience: parsed["audience"] ?? "", pacing: parsed["pacing"] ?? "balanced", ePacing: ep["pacing"] ?? "", humor: ep["humor_tolerance"] ?? "medium",
-      hook: ep["hook_style"] ?? "", conv: lines(ep["conventions"]), red: lines(parsed["red_lines"]), rules: lines(sh["hook_rules"]), hot: lines(asr["hotwords"]),
-      tight: clamp(Math.round((1000 - (cl["max_silence_ms"] ?? 700)) / 6), 0, 100),
-      tangent: Math.max(0, TANGENT_VALUES.indexOf((ep["tangent_strictness"] ?? "balanced") as never)),
-      dedup: Math.round((sh["overlap_dedup_threshold"] ?? 0.7) * 100),
-      dur: [sh["min_duration_sec"] ?? 25, sh["max_duration_sec"] ?? 60], count: [sh["min_count"] ?? 3, sh["max_count"] ?? 8], beam: asr["beam_size"] ?? 5,
+    setT({
+      dur: [sh["min_duration_sec"] ?? 30, sh["max_duration_sec"] ?? 60], count: [sh["min_count"] ?? 3, sh["max_count"] ?? 8],
+      dedup: Math.round((sh["overlap_dedup_threshold"] ?? 0.7) * 100), beam: asr["beam_size"] ?? 5, hot: ((asr["hotwords"] ?? []) as string[]).join(", "),
     });
-  }, [parsed]);
-  const set = <K extends keyof typeof f>(k: K) => (v: (typeof f)[K]) => { setF((s) => ({ ...s, [k]: v })); setSaved(false); };
+  }, [techKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   const name = (parsed?.["show"] as P | undefined)?.["name"] ?? "";
-  const field = "w-full rounded-md border border-ink-700 bg-ink-950 p-2 text-sm";
-  const txt = (label: string, key: "audience" | "ePacing" | "hook") => (
-    <label className="block text-sm"><span className="mb-1 block text-slate-400">{label}</span>
-      <input aria-label={label} className={field} value={f[key]} onChange={(e) => set(key)(e.target.value)} /></label>
-  );
-  const area = (label: string, key: "conv" | "red" | "rules" | "hot", hint = "שורה לכל כלל") => (
-    <label className="block text-sm"><span className="mb-1 block text-slate-400">{label} ({hint})</span>
-      <textarea aria-label={label} rows={3} className={field} value={f[key]} onChange={(e) => set(key)(e.target.value)} /></label>
-  );
-  const save = () => {
-    void actions.send({ type: "patch_persona", scope: "app", fields: {
-      audience: f.audience, pacing: f.pacing, red_lines: toList(f.red), "shorts.hook_rules": toList(f.rules),
-      "editor_profile.pacing": f.ePacing, "editor_profile.humor_tolerance": f.humor, "editor_profile.hook_style": f.hook, "editor_profile.conventions": toList(f.conv),
-      ...(f.tight !== orig.current.tight ? { "cleanup.max_silence_ms": 1000 - 6 * f.tight, "cleanup.target_pause_ms": Math.round(400 - 2.5 * f.tight) } : {}),
-      ...(f.tangent !== orig.current.tangent ? { "editor_profile.tangent_strictness": TANGENT_VALUES[f.tangent], "cleanup.remove_tangents": f.tangent === 2 } : {}),
-      "shorts.overlap_dedup_threshold": f.dedup / 100, "shorts.min_duration_sec": f.dur[0], "shorts.max_duration_sec": f.dur[1],
-      "shorts.min_count": f.count[0], "shorts.max_count": f.count[1], "asr.beam_size": f.beam, "asr.hotwords": toList(f.hot) } } as never);
-    setSaved(true);
+  const dirty = prompt !== saved;
+  const patch = (fields: Record<string, unknown>) => void actions.send({ type: "patch_persona", scope: "app", fields } as never);
+  const savePrompt = () => { patch({ editor_prompt: prompt }); setPromptSent(true); };
+  const restore = () => {
+    if (window.confirm("לשחזר את הפרומפט המקורי של «למי אכפת»? השינויים שלכם בפרומפט יוחלפו.")) { patch({ editor_prompt: null }); setPromptSent(true); }
   };
+  const saveTech = () => {
+    patch({ "shorts.min_duration_sec": t.dur[0], "shorts.max_duration_sec": t.dur[1], "shorts.min_count": t.count[0], "shorts.max_count": t.count[1],
+            "shorts.overlap_dedup_threshold": t.dedup / 100, "asr.beam_size": t.beam, "asr.hotwords": toList(t.hot) });
+    setTechSent(true);
+  };
+  const setTech = <K extends keyof typeof t>(k: K) => (v: (typeof t)[K]) => { setT((s) => ({ ...s, [k]: v })); setTechSent(false); };
+
   return (
-    <Card className="space-y-4" data-testid="editor-form">
-      <h2 className="font-semibold">התאמה אישית של העורכת{name && <> · <Bidi>{name}</Bidi></>}</h2>
-
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold text-slate-200">מדדי עריכה</h3>
-        <Slider label="רמת הידוק העריכה" left="טבעי ונושם" right="הדוק" min={0} max={100} step={5} value={f.tight} shown={`${f.tight}%`} onChange={set("tight")} />
-        <Slider label="קשיחות חיתוך סטיות מהנושא" left="שומר דינמיקה וצחוקים" right="ממוקד נושא" min={0} max={2} value={f.tangent} onChange={set("tangent")} />
-        <Pills label="סובלנות להומור" value={f.humor} options={HUMOR} onChange={set("humor")} />
-        <Pills label="קצב כללי" value={f.pacing} options={PACING} onChange={set("pacing")} />
-        <Pills label="רמת דיוק התמלול המקומי" value={f.beam} options={BEAM} onChange={set("beam")} />
+    <Panel data-testid="editor-form" title={<>התאמה אישית של העורכת{name && <> · <Bidi>{name}</Bidi></>}</>} className="overflow-hidden">
+      <section data-testid="prompt-block" className="space-y-2">
+        <div className="flex items-baseline justify-between">
+          <h3 className="text-[13px] font-semibold text-slate-100">פרומפט העורכת</h3>
+          <span className="text-[11px] text-slate-500"><Bidi mono>{prompt.length} / {PROMPT_MAX}</Bidi></span>
+        </div>
+        <textarea aria-label="פרומפט העורכת" dir="auto" spellCheck={false} rows={16} maxLength={PROMPT_MAX} value={prompt} disabled={!parsed}
+                  onChange={(e) => { setPrompt(e.target.value); setPromptSent(false); }}
+                  className="min-h-40 w-full resize-y rounded-[4px] border border-ink-700 bg-ink-950 p-2 font-mono text-[12px] leading-5 text-slate-200" />
+        {parsed && !saved && <p role="note" className="text-[11px] text-yellow-300">עדיין אין פרומפט שמור, ולכן העורכת משתמשת בהגדרות הישנות. כתבו פרומפט משלכם או לחצו על ״שחזר ברירת מחדל״.</p>}
+        {prompt.length >= PROMPT_MAX && <p role="alert" className="text-[11px] text-red-300">הגעתם למגבלת האורך ({PROMPT_MAX} תווים). טקסט נוסף לא יישמר.</p>}
+        <p className="text-[11px] text-slate-500">
+          זה ההנחיה שהעורכת מקבלת בכל החלטה. חוזה המנוע (מזהי <Bidi mono>[U0001]</Bidi>, מבנה JSON קבוע, מגן החסויות) נשאר נעול ואין צורך לכתוב אותו כאן.
+        </p>
+        <div className="flex items-center gap-2">
+          <Button onClick={savePrompt} disabled={!parsed || !dirty || !prompt.trim()}>שמור שינויים</Button>
+          <Button variant="ghost" onClick={restore} disabled={!parsed}>שחזר ברירת מחדל (למי אכפת)</Button>
+          {dirty && <span className="text-[11px] text-yellow-300">יש שינויים שלא נשמרו</span>}
+          {promptSent && !dirty && <span role="status" className="text-[11px] text-green-300">נשלח לשמירה</span>}
+        </div>
+        <details data-testid="engine-contract" className="border-t border-ink-700 pt-2 text-[12px] text-slate-400">
+          <summary className="cursor-pointer text-slate-300">מה המנוע שומר אוטומטית</summary>
+          <ul className="mt-1.5 list-disc space-y-1 ps-5">{ENGINE_CONTRACT.map((c) => <li key={c}>{c}</li>)}</ul>
+        </details>
       </section>
 
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold text-slate-200">שורטס</h3>
-        <Slider label="סף מיזוג שורטס חופפים" left="מאחד יותר" right="מאחד פחות" min={50} max={90} step={5} value={f.dedup} shown={`${f.dedup}%`} onChange={set("dedup")} />
-        <RangeSlider label="אורך שורט" unit=" שנ׳" min={15} max={180} step={5} low={f.dur[0]} high={f.dur[1]}
-                     onChange={(lo, hi) => hi - lo >= 10 && set("dur")([lo, hi])} />
-        <RangeSlider label="כמות שורטס לפרק" min={1} max={20} low={f.count[0]} high={f.count[1]} onChange={(lo, hi) => set("count")([lo, hi])} />
-        {txt("סגנון פתיח לקליפ", "hook")}
-        {area("חוקי פתיחה וסגירה של שורט", "rules")}
+      <section data-testid="tech-strip" className="space-y-2 border-t border-ink-700 pt-3">
+        <h3 className="text-[13px] font-semibold text-slate-100">מדדים טכניים</h3>
+        <div className="grid gap-3 md:grid-cols-4">
+          <RangeSlider label="אורך שורט" unit=" שנ׳" min={15} max={180} step={5} low={t.dur[0]} high={t.dur[1]}
+                       onChange={(lo, hi) => hi - lo >= 10 && setTech("dur")([lo, hi])} />
+          <RangeSlider label="כמות שורטס לפרק" min={1} max={20} low={t.count[0]} high={t.count[1]} onChange={(lo, hi) => setTech("count")([lo, hi])} />
+          <div className="space-y-1 text-[12px]">
+            <div className="flex justify-between"><span className="text-slate-300">סף מיזוג שורטס חופפים</span><Bidi mono>{t.dedup}%</Bidi></div>
+            <input aria-label="סף מיזוג שורטס חופפים" type="range" min={50} max={90} step={5} value={t.dedup} className="w-full accent-brand-500"
+                   onChange={(e) => setTech("dedup")(Number(e.target.value))} />
+            <div className="flex justify-between text-[11px] text-slate-500"><span>מאחד יותר</span><span>מאחד פחות</span></div>
+          </div>
+          <div className="space-y-1.5 text-[12px]">
+            <div role="radiogroup" aria-label="דיוק תמלול מקומי" className="space-y-1">
+              <span className="block text-slate-300">דיוק תמלול מקומי</span>
+              <div className="flex gap-1">
+                {BEAM.map(([v, label]) => (
+                  <button key={v} type="button" role="radio" aria-checked={t.beam === v} onClick={() => setTech("beam")(v)}
+                          className={`rounded-[3px] border px-2.5 py-0.5 ${t.beam === v ? "border-brand-500 bg-brand-600 text-white" : "border-ink-700 bg-ink-800 text-slate-300 hover:bg-ink-750"}`}>{label}</button>
+                ))}
+              </div>
+            </div>
+            <label className="block"><span className="mb-0.5 block text-slate-400">מילות מפתח לתמלול</span>
+              <input aria-label="מילות מפתח לתמלול" value={t.hot} onChange={(e) => setTech("hot")(e.target.value)} placeholder="שמות ומונחים, מופרדים בפסיק"
+                     className="w-full rounded-[3px] border border-ink-700 bg-ink-950 px-2 py-1" />
+            </label>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button onClick={saveTech} disabled={!parsed}>שמירת המדדים</Button>
+          {techSent && <span role="status" className="text-[11px] text-green-300">נשלח לשמירה</span>}
+        </div>
       </section>
-
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold text-slate-200">אופי התוכנית</h3>
-        <div className="grid gap-3 sm:grid-cols-2">{txt("קהל יעד", "audience")}{txt("סגנון קצב העריכה", "ePacing")}</div>
-        {area("מה אסור לחתוך (קווים אדומים)", "red")}
-        {area("מוסכמות הפרק", "conv")}
-        {area("מילות מפתח לזיהוי שמות בתמלול", "hot", "מילה או שם בכל שורה")}
-      </section>
-
-      <div className="flex items-center gap-3">
-        <Button onClick={save} disabled={!parsed}>שמירת ההתאמה</Button>
-        {saved && <span role="status" className="text-sm text-green-300">נשלח לשמירה</span>}
-      </div>
-      <details data-testid="engine-contract" className="rounded-md border border-ink-700 p-3 text-sm text-slate-400">
-        <summary className="cursor-pointer text-slate-200">מה המנוע שומר אוטומטית</summary>
-        <ul className="mt-2 list-disc space-y-1 ps-5">{ENGINE_CONTRACT.map((c) => <li key={c}>{c}</li>)}</ul>
-      </details>
-    </Card>
+    </Panel>
   );
 }

@@ -85,3 +85,10 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] 47. Library: rating 1..5 + reason, unique display_name (auto '(2)' on import, E_DUPLICATE_NAME on rename), ratings/reasons injected into the Shorts Hunter prompt.
 - [x] 48. Per-project `selected_short_example_ids` (None = all) + ExamplePicker in Setup; cache key via `library_stamp(selected)`.
 - [x] 49. Overlap dedup default 0.7, wired to `shorts.overlap_dedup_threshold`. Critic (Sonnet 5.5) findings fixed (get_persona on mount, untouched sliders not rewritten, rename snap-back, optimistic picker, 80-char suffix).
+
+## M15 - usability-test fixes
+- [x] 50. Native Explorer pickers in dev-server (`/native/pick-folder|pick-files`, tkinter + PowerShell fallback, guarded) + bridge routing + Hebrew toast.
+- [x] 51. Honest engine status (health poll, transport errors, reconnect, mock = disconnected).
+- [x] 52. Pro-NLE chrome: tokens, bundled fonts, 44 px top bar + 28 px status bar, 4 px geometry.
+- [x] 53. Persona panel: editable calibrated prompt (`editor_prompt`) + 4 technical controls; restore default; one-time migration.
+- [x] 54. Shorts importer: per-row name / stars / reason staging list.

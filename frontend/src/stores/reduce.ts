@@ -31,7 +31,8 @@ export interface JobView {
 
 export type EngineHealth = "starting" | "ready" | "down";
 export interface AppData {
-  engine: { health: EngineHealth; reason: string | null; logPath: string | null; version: string | null };
+  /** `health` is driven by a live connection check (hello / `GET /health` poll / any failed call), never assumed. `mode` = how the UI reaches the engine. */
+  engine: { health: EngineHealth; reason: string | null; logPath: string | null; version: string | null; mode: "tauri" | "http" | "mock" | "injected" | null };
   hardware: EventOf<"hardware"> | null;
   workspace: { path: string | null; id: string | null; marker: boolean; cloudSync: string | null };
   projects: ProjectSummary[];
@@ -67,7 +68,7 @@ export function blankJob(): JobView {
 
 export function initialData(): AppData {
   return {
-    engine: { health: "starting", reason: null, logPath: null, version: null }, hardware: null,
+    engine: { health: "starting", reason: null, logPath: null, version: null, mode: null }, hardware: null,
     workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
     modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, assets: null,
     lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0,
@@ -94,6 +95,8 @@ export function reduce(s: AppData, e: Event): AppData {
   if (JOB_SCOPED.has(e.type) && "job" in e && e.job && d.job.id && e.job !== d.job.id) return d;      // a late event of an earlier job
   switch (e.type) {
     case "hello":
+      // The browser mock greets too, but there is no engine behind it: that is never "connected".
+      if (d.engine.mode === "mock") return { ...d, engine: { ...d.engine, health: "down", reason: "no_engine", version: e.engine_version } };
       return { ...d, engine: { ...d.engine, health: "ready", reason: null, version: e.engine_version } };
     case "hardware":
       return { ...d, hardware: e, job: { ...d.job, freeRamGb: e.ram_free_gb } };

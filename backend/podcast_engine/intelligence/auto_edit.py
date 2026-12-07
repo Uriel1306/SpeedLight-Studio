@@ -75,16 +75,24 @@ TANGENT = {"strict": "קפדנית — לחתוך כל סטייה", "balanced": 
 
 
 def persona_block(p: Persona) -> str:
-    L = [f"תוכנית: {p.show.name}", f"קהל יעד: {p.audience or '-'}", f"קצב: {p.pacing}"]
-    if p.red_lines:
-        L.append("קווים אדומים (לעולם לא לכלול):\n" + "\n".join(f"- {r}" for r in p.red_lines))
-    if p.shorts.hook_rules:
-        L.append("כללי הוק לקליפים:\n" + "\n".join(f"- {r}" for r in p.shorts.hook_rules))
-    ep = p.editor_profile
-    prof = [x for x in (f"קצב: {ep.pacing}" if ep.pacing else "", f"סבלנות להומור ובדיחות: {HUMOR[ep.humor_tolerance]}",
-                        f"קפדנות בחיתוך סטיות מהנושא: {TANGENT[ep.tangent_strictness]}",
-                        f"סגנון הוק: {ep.hook_style}" if ep.hook_style else "") if x]
-    L.append("פרופיל העורך:\n" + "\n".join(f"- {x}" for x in prof + [f"מוסכמת תוכנית: {c}" for c in ep.conventions]))
+    if p.editor_prompt.strip():
+        # The editor's own prompt replaces the legacy taste fields (they would only contradict it); hand-written lists still apply.
+        L = [p.editor_prompt.strip()]
+        if p.red_lines:
+            L.append("קווים אדומים נוספים (לעולם לא לכלול):\n" + "\n".join(f"- {r}" for r in p.red_lines))
+        if p.shorts.hook_rules:
+            L.append("כללי הוק נוספים לקליפים:\n" + "\n".join(f"- {r}" for r in p.shorts.hook_rules))
+    else:
+        L = [f"תוכנית: {p.show.name}", f"קהל יעד: {p.audience or '-'}", f"קצב: {p.pacing}"]
+        if p.red_lines:
+            L.append("קווים אדומים (לעולם לא לכלול):\n" + "\n".join(f"- {r}" for r in p.red_lines))
+        if p.shorts.hook_rules:
+            L.append("כללי הוק לקליפים:\n" + "\n".join(f"- {r}" for r in p.shorts.hook_rules))
+        ep = p.editor_profile
+        prof = [x for x in (f"קצב: {ep.pacing}" if ep.pacing else "", f"סבלנות להומור ובדיחות: {HUMOR[ep.humor_tolerance]}",
+                            f"קפדנות בחיתוך סטיות מהנושא: {TANGENT[ep.tangent_strictness]}",
+                            f"סגנון הוק: {ep.hook_style}" if ep.hook_style else "") if x]
+        L.append("פרופיל העורך:\n" + "\n".join(f"- {x}" for x in prof + [f"מוסכמת תוכנית: {c}" for c in ep.conventions]))
     for ex in p.few_shot:
         stars = f" (דירוג העורכת: {ex.rating} מתוך 5)" if ex.rating else ""
         head = f"דוגמה {'טובה' if ex.is_good else 'רעה'}{stars} לקליפ: " + (f'כותרת="{ex.title}" ' if ex.title else "") + f'הוק="{ex.hook}"'

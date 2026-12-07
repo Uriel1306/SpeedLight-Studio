@@ -717,6 +717,12 @@
         "tangent_strictness": "balanced"
       }
     },
+    "editor_prompt": {
+      "default": "",
+      "maxLength": 12000,
+      "title": "Editor Prompt",
+      "type": "string"
+    },
     "few_shot": {
       "default": [],
       "items": {

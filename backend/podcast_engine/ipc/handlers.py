@@ -278,7 +278,7 @@ class Engine:
         return example.read_text(encoding="utf-8-sig"), True
 
     def on_get_persona(self, c: m.GetPersona) -> None:
-        text, default = self._read_profile(c.scope, PERSONA_FILE)
+        text, default = self._read_profile(c.scope, PERSONA_FILE)      # a read never writes: an old persona keeps working until the editor saves a prompt
         persona, errors = validate_persona_text(text)
         self.emit("persona", re=c.id, scope=c.scope, yaml_text=text, is_default=default, errors=errors,
                   parsed=persona.model_dump(mode="json") if persona else None)
@@ -301,8 +301,13 @@ class Engine:
         from ..models.persona import patch_persona_text
 
         text, _ = self._read_profile(c.scope, PERSONA_FILE)
+        fields = dict(c.fields)
+        if "editor_prompt" in fields and fields["editor_prompt"] is None:      # "restore the default (למי אכפת)"
+            from ..models.persona import default_editor_prompt
+
+            fields["editor_prompt"] = default_editor_prompt()
         try:
-            new = patch_persona_text(text, c.fields)
+            new = patch_persona_text(text, fields)
         except ValueError:
             raise EngineError("E_INVALID_ARGUMENT", details={"field": "fields"}) from None
         persona, errors = validate_persona_text(new)

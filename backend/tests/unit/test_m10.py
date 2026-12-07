@@ -80,9 +80,11 @@ def test_calls_are_paced_about_four_seconds_apart():
 
 
 def test_persona_profile_and_structured_few_shot_reach_the_prompt():
-    p = persona()
+    p = persona().model_copy(update={"editor_prompt": ""})           # no editorial prompt = the legacy taste fields are shown
     block = ae.persona_block(p)
     assert "פרופיל העורך" in block and "דוגמה טובה" in block and "דוגמה רעה" in block and "למה נכשל" in block
+    shipped = ae.persona_block(persona())                              # the shipped persona carries the editor's own prompt (M15)
+    assert shipped.startswith("<role>") and "פרופיל העורך" not in shipped and "דוגמה טובה" in shipped and "דוגמה רעה" in shipped
     assert p.few_shot[0].is_good is True and p.few_shot[1].is_good is False and p.few_shot[1].why_it_failed
 
 

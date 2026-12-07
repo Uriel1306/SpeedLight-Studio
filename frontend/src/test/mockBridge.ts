@@ -9,10 +9,12 @@ export class MockBridge implements Bridge {
   natives: Record<string, (args?: Record<string, unknown>) => unknown> = {};
 
   failSends = false;
-  async send(line: string): Promise<void> {
+  /** Set by a test to simulate a health check; absent = the bridge cannot tell (like most tests). */
+  ping?: () => Promise<boolean>;
+  send = async (line: string): Promise<void> => {
     if (this.failSends) throw new Error("engine_not_running");
     this.sent.push(JSON.parse(line) as Record<string, unknown>);
-  }
+  };
   async onEvent(cb: (line: string) => void): Promise<() => void> {
     this.handlers.push(cb);
     return () => { this.handlers = this.handlers.filter((h) => h !== cb); };

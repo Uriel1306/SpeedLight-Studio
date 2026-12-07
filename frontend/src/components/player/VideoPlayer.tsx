@@ -85,7 +85,7 @@ export function VideoPlayer({ src, range = null, cues = [], markers = [], loopab
   const pct = (x: number) => `${clamp(((x - lo) / span) * 100, 0, 100)}%`;
   if (!src) return <p className="text-sm text-slate-400">בחרו קטע, קליפ או קובץ תוצר כדי לנגן אותו כאן.</p>;
   return (
-    <div data-testid="player" tabIndex={0} onKeyDown={onKey} aria-label={label} className="space-y-1.5 rounded-md border border-ink-700 bg-ink-900 p-2 outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+    <div data-testid="player" tabIndex={0} onKeyDown={onKey} aria-label={label} className="space-y-1.5 rounded-[4px] border border-ink-700 bg-ink-900 p-2 outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
       <video ref={ref} data-testid="review-player" src={src} className="w-full rounded bg-black" playsInline
              onTimeUpdate={onTime} onLoadedMetadata={(e) => setDur(e.currentTarget.duration)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={toggle}>
         {vtt && <track kind="subtitles" srcLang="he" label="עברית" src={vtt} default />}

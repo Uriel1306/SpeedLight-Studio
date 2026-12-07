@@ -13,6 +13,25 @@ export interface Bridge {
   invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T>;
   /** A URL the WebView can play for a local file (Tauri asset protocol, scoped to the workspace). */
   fileUrl(path: string): Promise<string>;
+  /** Is the engine really reachable right now? (`GET /health` in the browser, `engine_status` in Tauri.) Absent = cannot tell (tests). */
+  ping?(): Promise<boolean>;
+}
+
+/** A call that never reached the engine (server down, socket closed), as opposed to an engine-side error reply. */
+export class TransportError extends Error {
+  constructor(message = "engine unreachable") {
+    super(message);
+    this.name = "TransportError";
+  }
+}
+
+let onTransportError: (() => void) | null = null;
+/** The store registers here: any transport failure flips the status pill immediately (no waiting for the next poll). */
+export function setTransportErrorHandler(fn: (() => void) | null): void {
+  onTransportError = fn;
+}
+export function reportTransportError(): void {
+  onTransportError?.();
 }
 
 let bridge: Bridge | null = null;
@@ -36,7 +55,12 @@ export async function getBridge(): Promise<Bridge> {
 export async function send(cmd: Omit<Command, "id" | "v"> & { id?: string }): Promise<string> {
   const id = cmd.id ?? nextId();
   const line = JSON.stringify({ v: 1, ...cmd, id });
-  await (await getBridge()).send(line);
+  try {
+    await (await getBridge()).send(line);
+  } catch (e) {
+    if (e instanceof TransportError) reportTransportError();
+    throw e;
+  }
   return id;
 }
 
@@ -62,7 +86,22 @@ export async function onStatus(cb: (s: EngineStatus) => void): Promise<() => voi
 }
 
 export async function invokeNative<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  return (await getBridge()).invoke<T>(cmd, args);
+  try {
+    return await (await getBridge()).invoke<T>(cmd, args);
+  } catch (e) {
+    if (e instanceof TransportError) reportTransportError();
+    throw e;
+  }
+}
+
+/** Drop the chosen bridge so the next call probes again (the "התחבר מחדש" button). */
+export function resetBridge(): void {
+  bridge = null;
+}
+
+export async function ping(): Promise<boolean | null> {
+  const b = await getBridge();
+  return b.ping ? b.ping().catch(() => false) : null;
 }
 
 export async function fileUrl(path: string): Promise<string> {

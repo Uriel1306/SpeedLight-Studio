@@ -22,16 +22,16 @@ export function Hub() {
         <Button onClick={() => void actions.pickWorkspace()}>{workspace.path ? "החלפת תיקייה" : "בחירת תיקיית עבודה"}</Button>
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (manual.trim()) void actions.connect(manual.trim()); }}>
           <input aria-label="נתיב תיקיית עבודה" dir="ltr" value={manual} onChange={(e) => setManual(e.target.value)} placeholder={"C:\\Podcasts"}
-                 className="w-56 rounded-lg border border-ink-700 bg-ink-950 px-3 py-2 text-sm" />
+                 className="w-56 rounded-[4px] border border-ink-700 bg-ink-950 px-3 py-2 text-sm" />
           <Button variant="ghost" type="submit">חיבור</Button>
         </form>
       </Card>
       {lastCleaned && <p role="status" className="text-sm text-green-300">שוחררו <Bidi mono>{formatBytes(lastCleaned.freed)}</Bidi> של קבצי ביניים. התמלול והתוצרים נשמרו.</p>}
-      {workspace.cloudSync && <p role="alert" className="rounded-lg border border-yellow-700 bg-yellow-950 p-3 text-sm text-yellow-200">תיקיית העבודה נמצאת בתוך תיקייה מסונכרנת ({workspace.cloudSync}). סנכרון בזמן עיבוד עלול לפגום בקבצים גדולים. מומלץ לבחור תיקייה מקומית או להשהות את הסנכרון.</p>}
+      {workspace.cloudSync && <p role="alert" className="rounded-[4px] border border-yellow-700 bg-yellow-950 p-3 text-sm text-yellow-200">תיקיית העבודה נמצאת בתוך תיקייה מסונכרנת ({workspace.cloudSync}). סנכרון בזמן עיבוד עלול לפגום בקבצים גדולים. מומלץ לבחור תיקייה מקומית או להשהות את הסנכרון.</p>}
       {workspace.path && (
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { void actions.createProject(name.trim()); setName(""); } }}>
           <input aria-label="שם פרויקט חדש" value={name} onChange={(e) => setName(e.target.value)} placeholder="שם הפרק, למשל: פרק 81"
-                 className="flex-1 rounded-lg border border-ink-700 bg-ink-950 px-3 py-2" />
+                 className="flex-1 rounded-[4px] border border-ink-700 bg-ink-950 px-3 py-2" />
           <Button type="submit" disabled={!name.trim()}>פרויקט חדש</Button>
         </form>
       )}

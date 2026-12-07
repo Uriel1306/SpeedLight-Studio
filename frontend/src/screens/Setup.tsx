@@ -21,7 +21,7 @@ export function Setup() {
         <h1 className="text-2xl font-bold">הגדרות הרצה: <Bidi>{p?.display_name ?? ""}</Bidi></h1>
         <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
       </header>
-      {inheritedFrom && <p data-testid="inherited" className="rounded-lg bg-blue-900/40 px-3 py-2 text-sm text-blue-200">ההגדרות הועתקו מהפרויקט האחרון: «<Bidi>{inheritedFrom}</Bidi>». אפשר לשנות כל דבר.</p>}
+      {inheritedFrom && <p data-testid="inherited" className="rounded-[4px] bg-blue-900/40 px-3 py-2 text-sm text-blue-200">ההגדרות הועתקו מהפרויקט האחרון: «<Bidi>{inheritedFrom}</Bidi>». אפשר לשנות כל דבר.</p>}
 
       <Card className="space-y-2">
         <h2 className="font-semibold">קבצים בתיקיית input</h2>
@@ -84,7 +84,7 @@ export function Setup() {
         </Card>
       )}
 
-      <div className="sticky bottom-0 flex items-center justify-between gap-4 rounded-xl border border-ink-700 bg-ink-900 p-4">
+      <div className="sticky bottom-0 flex items-center justify-between gap-4 rounded-[4px] border border-ink-700 bg-ink-900 p-4">
         <p data-testid="readiness" aria-live="polite" className={light.ok ? "text-green-300" : "text-red-300"}>{light.message}</p>
         <Button disabled={!light.ok} onClick={() => void actions.start()}>התחלת עיבוד</Button>
       </div>

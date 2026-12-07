@@ -82,3 +82,10 @@ export function toRunSettings(c: SetupChoices): RunSettings {
   s.outputs = ["master", "srt_full", "transcript_txt", "xmeml", "fcpxml", "otio", "edl_markers", "report", ...(c.mode === "auto" && c.shortsOn ? ["shorts"] : [])];
   return s;
 }
+
+/** What the bottom status bar says about the AI: nothing leaves the machine when offline, the free auto-fallback, or the chosen model. */
+export function aiModeLabel(c: SetupChoices): { kind: "offline" | "free" | "model"; text: string } {
+  if (c.mode === "rough_cut" || !c.allowCloud) return { kind: "offline", text: "אופליין" };
+  if (c.autoFree) return { kind: "free", text: "AI חינמי אוטומטי" };
+  return { kind: "model", text: c.model ?? (c.provider === "gemini" ? "gemini" : "claude") };
+}
