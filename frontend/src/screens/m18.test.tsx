@@ -751,3 +751,26 @@ describe("duration badge + force metadata refresh", () => {
     expect(bridge.commands("sync_playlists")).toHaveLength(2);
   });
 });
+
+describe("live model badges + prices", () => {
+  it("shows generation, free/paid tier and the live per-1M price in ₪ and $ for the selected model, and the refresh button re-lists", async () => {
+    bridge.natives["api_key_status"] = () => ({ gemini: true, anthropic: false });
+    await boot();
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "models", provider: "gemini", items: [
+      { id: "gemini-4-hydrogen", display_name: "Gemini 4 Hydrogen", input_token_limit: 1000000, output_token_limit: 1000000, generation: 4, free_tier: true, input_usd: 1.5, output_usd: 7.5, input_ils: 5.55, output_ils: 27.75 },
+      { id: "gemini-4-carbon", display_name: "Gemini 4 Carbon", input_token_limit: 1000000, output_token_limit: 1000000, generation: 4, free_tier: false, input_usd: 4, output_usd: 20, input_ils: 14.8, output_ils: 74 }] });
+    const live = () => within(screen.getAllByTestId("model-live")[0]!);
+    expect(live().getByTestId("model-gen").textContent).toBe("דור 4");
+    expect(live().getByTestId("model-tier").textContent).toBe("חינמי");
+    expect(live().getByTestId("model-price").textContent).toBe("₪5.55 / ₪27.75 ל-1M טוקנים · $1.50 / $7.50");
+    const dd = screen.getAllByLabelText("מודל")[0] as HTMLSelectElement;
+    expect([...dd.options].map((o) => o.textContent)[0]).toContain("דור 4 · חינמי");
+    fireEvent.change(dd, { target: { value: "gemini-4-carbon" } });
+    expect(live().getByTestId("model-tier").textContent).toBe("בתשלום");
+    expect(live().getByTestId("model-price").textContent).toContain("₪14.80 / ₪74.00");
+    fireEvent.click(screen.getAllByRole("button", { name: "רענן מודלים ומחירים" })[0]!);
+    await flush();
+    expect(bridge.invoked.filter((i) => i.cmd === "list_models").pop()?.args).toMatchObject({ forceRefresh: true });
+  });
+});

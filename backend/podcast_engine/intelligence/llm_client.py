@@ -26,7 +26,6 @@ T = TypeVar("T", bound=BaseModel)
 
 MODEL_ID_RE = re.compile(r"^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
 QUICK_SWITCH_AFTER = 2
-FLASH_FALLBACKS = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
 MAX_RETRIES = 5
 BASE_DELAY = 1.0
 MAX_DELAY = 60.0
@@ -143,14 +142,15 @@ class LlmClient(ABC):
                 tech = technical(raw, e.status)
                 det = {"status": e.status, "provider": self.provider, "model": self.model, "type": type(raw).__name__, "technical": tech}
                 log("llm", f"{self.provider} call failed (attempt {attempt + 1})", level="ERROR", exc=raw, model=self.model, status=e.status, network=e.network)
+                if self.fallback_models and (e.status in (403, 404) or (e.status == 429 and re.search(r"limit:\s*0\b", str(raw)))          # not available / paid-only / zero quota: next model NOW
+                                             or (e.status in (503, 504) and attempt + 1 >= QUICK_SWITCH_AFTER)):                           # overloaded / timed out after quick retries
+                    nxt = self.fallback_models.pop(0)
+                    log("llm", f"{self.model} unusable (HTTP {e.status}); switching to the next live model {nxt}", level="WARN", model=self.model, to=nxt)
+                    self.model, attempt = nxt, 0
+                    continue
                 if e.status in (401, 403) or (e.status == 400 and re.search(r"api[ _-]?key", str(raw), re.I)
                                               and re.search(r"invalid|not valid|expired", str(raw), re.I)):
                     raise EngineError("E_API_AUTH", details=det) from None
-                if e.status in (503, 504) and attempt + 1 >= QUICK_SWITCH_AFTER and self.fallback_models:
-                    nxt = self.fallback_models.pop(0)
-                    log("llm", f"{self.model} stays unavailable (HTTP {e.status}); switching to fallback model {nxt}", level="WARN", model=self.model, to=nxt)
-                    self.model, attempt = nxt, 0
-                    continue
                 retryable = e.status in (429, 500, 502, 503, 504, 529) or e.network
                 if not retryable:
                     # Only an explicit block (see GeminiClient._check_block) is a "refusal". A rejected request is a bad request, anything else unexpected.
@@ -181,11 +181,10 @@ class LlmClient(ABC):
         """Text/reasoning models the key can use (embedding/image/video/audio/TTS excluded). Cached per session."""
         self._guard()
         ck = (self.provider, hashlib.sha256((self._key or "").encode()).hexdigest()[:12])      # the key itself is never stored
-        if not force_refresh and ck in _MODEL_CACHE:
-            return list(_MODEL_CACHE[ck])
-        out = filter_models(self.provider, self._retry(self._list_raw))
-        _MODEL_CACHE[ck] = out
-        return list(out)
+        if force_refresh or ck not in _MODEL_CACHE:
+            _MODEL_CACHE[ck] = filter_models(self.provider, self._retry(self._list_raw))
+        models = _MODEL_CACHE[ck]
+        return sort_models(enrich(models)) if self.provider == "gemini" else list(models)
 
     def _list_raw(self) -> list[dict]:
         raise EngineError("E_NOT_IMPLEMENTED", details={"provider": self.provider})
@@ -208,6 +207,40 @@ class ModelInfo(BaseModel):
     display_name: str
     input_token_limit: int | None = None
     output_token_limit: int | None = None
+    generation: float | None = None          # parsed from the id (`gemini-3.8-flash` -> 3.8); live, never from a list
+    free_tier: bool | None = None            # live pricing cache, else a name heuristic
+    input_usd: float | None = None           # USD per 1M tokens (live pricing cache, else the conservative fallback)
+    output_usd: float | None = None
+    input_ils: float | None = None
+    output_ils: float | None = None
+
+
+_GEN_RE = re.compile(r"gemini-(\d+(?:\.\d+)?)", re.I)
+_PAID_RE = re.compile(r"pro|ultra|opus|exp-|carbon|argon|neon", re.I)          # paid-only name hints while the pricing cache has not loaded
+
+
+def gen_of(model_id: str) -> float:
+    m = _GEN_RE.search(model_id or "")
+    return float(m.group(1)) if m else 0.0
+
+
+def enrich(models: list[ModelInfo]) -> list[ModelInfo]:
+    """Attach generation, free-tier flag and live per-1M prices (USD + ILS) to every model: one source for billing and the UI."""
+    from . import budget
+
+    rates = budget.get_all_model_rates([m.id for m in models])
+    out = []
+    for m in models:
+        r = rates[m.id]
+        free = r["has_free_tier"] if r["has_free_tier"] is not None else (not _PAID_RE.search(m.id) if m.id.lower().startswith("gemini") else None)
+        out.append(m.model_copy(update={"generation": gen_of(m.id) or None, "free_tier": free, "input_usd": r["input_usd"], "output_usd": r["output_usd"],
+                                        "input_ils": r["input_ils"], "output_ils": r["output_ils"]}))
+    return out
+
+
+def sort_models(models: list[ModelInfo], free_first: bool = False) -> list[ModelInfo]:
+    """Newest generation first; plain before `-lite` within a generation; optionally free-tier models ahead of paid ones."""
+    return sorted(models, key=lambda m: ((not m.free_tier) if free_first else 0, -gen_of(m.id), 1 if "lite" in m.id.lower() else 0, m.id))
 
 
 _MODEL_CACHE: dict[tuple[str, str], list[ModelInfo]] = {}
@@ -289,6 +322,8 @@ class GeminiClient(LlmClient):
             kw["system_instruction"] = system + "\n\nReply with ONLY a JSON object matching this JSON schema:\n" + json.dumps(schema.model_json_schema(), ensure_ascii=False)
         if self.max_output_tokens:
             kw["max_output_tokens"] = self.max_output_tokens
+        if gen_of(self.model) >= 4 and "thinking_level" in types.ThinkingConfig.model_fields:       # Gen-4: low thinking keeps structured JSON calls to seconds (no 504)
+            kw["thinking_config"] = types.ThinkingConfig(thinking_level="low")
         return types.GenerateContentConfig(**kw)
 
     @staticmethod
@@ -373,17 +408,14 @@ def make_client(provider: str, model: str, *, allow_cloud: bool, keys: dict[str,
 
 # ------------------------------------------------------------------------------------------------ Free AI (auto)
 FREE_PACING_SEC = 4.5
-_FREE_RE = re.compile(r"flash", re.I)
-_PAID_RE = re.compile(r"pro|ultra|opus|exp-", re.I)
-
-
 def free_tier_order(models: list[ModelInfo]) -> list[str]:
-    """Gemini Flash / Flash-Lite ids only (never Pro/Ultra), newest version first, plain Flash before Flash-Lite of the same version."""
-    def key(mid: str) -> tuple[float, int, str]:
-        m = re.search(r"(\d+(?:\.\d+)?)", mid)
-        return (-(float(m.group(1)) if m else 0.0), 1 if "lite" in mid.lower() else 0, mid)
+    """The live models with a free tier (pricing cache; name heuristic until it loads), newest generation first, plain before `-lite`. No fixed list."""
+    return [m.id for m in sort_models([m for m in enrich(models) if m.free_tier])]
 
-    return sorted((m.id for m in models if _FREE_RE.search(m.id) and not _PAID_RE.search(m.id)), key=key)
+
+def fallback_chain(models: list[ModelInfo], current: str) -> list[str]:
+    """Live fallback candidates after `current`: the free-tier models in preference order."""
+    return [i for i in free_tier_order(models) if i != current.removeprefix("models/")]
 
 
 class FreeAutoClient:
@@ -447,7 +479,9 @@ class FreeAutoClient:
             try:
                 out = inner.generate(system, user, schema, cache=cache)
             except EngineError as e:
-                if e.code in ("E_API_RATE_LIMIT", "E_API_MODEL_UNAVAILABLE", "E_API_OVERLOADED") and self._i + 1 < len(order):
+                skip = e.code in ("E_API_RATE_LIMIT", "E_API_MODEL_UNAVAILABLE", "E_API_OVERLOADED") or e.details.get("status") in (403, 404)       # 403 = paid-only on a free key
+                if skip and self._i + 1 < len(order):
+                    log("llm", f"free-auto: {model} failed ({e.code}); next live model", level="WARN", model=model)
                     last = e
                     self._i += 1
                     self._last = self._clock()

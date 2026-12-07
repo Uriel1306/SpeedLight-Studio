@@ -3,28 +3,26 @@
 `<app>/profiles/budget_ledger.json`: {cap_ils, spent_ils, usd_to_ils, calls[]}. `cap_ils` None/0 = unlimited. Gemini only (the paid API)."""
 from __future__ import annotations
 
+import html as _html
+import re
 import threading
+import time
+import urllib.request
 from collections.abc import Callable
 from datetime import datetime, timezone
 
 from ..core import paths
 from ..core.atomic import read_json, write_json_atomic
 from ..core.errors import EngineError
+from ..core.log import log
 
 DEFAULT_USD_TO_ILS = 3.7
 MAX_LOGGED_CALLS = 500
-# USD per 1M tokens: (input, output). Exact ids first, then by family keyword, then the conservative fallback.
-MODEL_PRICING_USD_PER_1M: dict[str, tuple[float, float]] = {
-    "gemini-2.5-pro": (1.25, 10.0),
-    "gemini-2.5-flash": (0.30, 2.50),
-    "gemini-2.5-flash-lite": (0.10, 0.40),
-    "gemini-2.0-flash": (0.10, 0.40),
-    "gemini-2.0-flash-lite": (0.075, 0.30),
-    "gemini-3-pro": (2.00, 12.00),
-    "gemini-3-flash": (0.50, 3.00),
-}
-FAMILY_PRICING_USD_PER_1M = (("lite", (0.10, 0.40)), ("flash", (0.50, 3.00)), ("pro", (2.00, 12.00)))
-FALLBACK_PRICING_USD_PER_1M = (2.00, 12.00)          # unknown / new ids: price like the dearest family, never under-count
+# No static price table: rates are scraped live from Google's pricing page and cached for 24 h (`profiles/pricing_cache.json`).
+PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing"
+PRICING_TTL_SEC = 24 * 3600
+FALLBACK_PRICING_USD_PER_1M = (1.50, 7.50)           # offline on the first run AND an unknown model id: a safe, conservative rate
+_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 _LOCK = threading.RLock()
 _listener: Callable[[], None] | None = None          # the engine pushes `budget_status` to the UI after every accounted call
 
@@ -34,18 +32,111 @@ def set_listener(fn: Callable[[], None] | None) -> None:
     _listener = fn
 
 
-def pricing(model: str) -> tuple[float, float]:
-    mid = (model or "").lower().removeprefix("models/")
-    if mid in MODEL_PRICING_USD_PER_1M:
-        return MODEL_PRICING_USD_PER_1M[mid]
-    for key, rate in FAMILY_PRICING_USD_PER_1M:
-        if key in mid:
-            return rate
-    return FALLBACK_PRICING_USD_PER_1M
+# ------------------------------------------------------------------------------------------------ live pricing
+_FIRST_USD = re.compile(r"\$\s*(\d+(?:\.\d+)?)")
+_MODEL_CODE = re.compile(r"`(gemini[\w.\-]*)`")
+
+
+def parse_pricing(page: str) -> dict[str, dict]:
+    """The pricing page (Markdoc embedded in HTML) -> {model_id: {input_usd_per_1m, output_usd_per_1m, has_free_tier}}.
+    Each `## <model>` section: the backticked model code(s) near its top, the first `Input price` / `Output price` rows of the
+    Standard table (columns: feature | free tier | paid $). `has_free_tier` = that input row's free-tier cell says "Free of charge"."""
+    text = _html.unescape(page)
+    out: dict[str, dict] = {}
+    for sec in re.split(r"\n## ", text)[1:]:
+        ids = list(dict.fromkeys(_MODEL_CODE.findall(sec[:900])))
+        ip = re.search(r"\*\s*Input price[^\n]*\n\s*\*\s*([^\n]*)\n\s*\*\s*([^\n]*)", sec)
+        op = re.search(r"\*\s*Output price[^\n]*\n\s*\*\s*([^\n]*)\n\s*\*\s*([^\n]*)", sec)
+        if not ids or not ip or not op:
+            continue
+        pin, pout = _FIRST_USD.search(ip.group(2)), _FIRST_USD.search(op.group(2))
+        if not pin or not pout:
+            continue
+        rec = {"input_usd_per_1m": float(pin.group(1)), "output_usd_per_1m": float(pout.group(1)), "has_free_tier": "free of charge" in ip.group(1).lower()}
+        for mid in ids:
+            out.setdefault(mid.lower(), rec)
+    return out
+
+
+def _fetch_pricing_page() -> str:
+    req = urllib.request.Request(PRICING_URL, headers={"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9"})
+    with urllib.request.urlopen(req, timeout=8) as r:                                  # noqa: S310 — a fixed https URL; follows the site's own redirect
+        return r.read(4_000_000).decode("utf-8", "replace")
+
+
+def _cache_file():
+    return paths.app_dirs().profiles / "pricing_cache.json"
+
+
+def _cache() -> dict:
+    f = _cache_file()
+    try:
+        d = read_json(f) if f.is_file() else {}
+    except EngineError:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def refresh_live_pricing(force: bool = False, fetch: Callable[[], str] | None = None) -> bool:
+    """Fetch + parse the live prices when the cache is older than 24 h (or `force`). Never raises: offline keeps the cache. -> whether it was updated."""
+    c = _cache()
+    if not force and isinstance(c.get("fetched_at"), (int, float)) and time.time() - c["fetched_at"] < PRICING_TTL_SEC and c.get("models"):
+        return False
+    try:
+        models = parse_pricing((fetch or _fetch_pricing_page)())
+    except Exception as e:                                                               # noqa: BLE001 — offline / blocked / layout change
+        log("pricing", "live pricing refresh failed, keeping the cache", level="WARN", error=f"{type(e).__name__}: {e}"[:200])
+        return False
+    if not models:
+        log("pricing", "pricing page parsed to nothing, keeping the cache", level="WARN")
+        return False
+    _file = _cache_file()
+    _file.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(_file, {"fetched_at": time.time(), "models": models}, indent=None)
+    return True
+
+
+def refresh_async(force: bool = False) -> None:
+    """Background refresh: an API call never waits for it."""
+    threading.Thread(target=lambda: refresh_live_pricing(force), name="pricing-refresh", daemon=True).start()
+
+
+def _lookup(model_id: str) -> dict | None:
+    """Exact id, else the longest cached id that is a prefix of it (or that it prefixes): `gemini-4-hydrogen-preview-0601` -> `gemini-4-hydrogen`."""
+    mid = (model_id or "").lower().removeprefix("models/")
+    models = _cache().get("models") or {}
+    if mid in models:
+        return models[mid]
+    near = [k for k in models if mid.startswith(k) or k.startswith(mid)]
+    return models[max(near, key=len)] if near and mid else None
+
+
+def get_model_pricing(model_id: str) -> tuple[float, float]:
+    """USD per 1M tokens (input, output): live/cached exact -> cached family prefix -> the conservative fallback."""
+    r = _lookup(model_id)
+    return (float(r["input_usd_per_1m"]), float(r["output_usd_per_1m"])) if r else FALLBACK_PRICING_USD_PER_1M
+
+
+def has_free_tier(model_id: str) -> bool | None:
+    """From the cache; None while it is unknown (the caller falls back to name heuristics)."""
+    r = _lookup(model_id)
+    return bool(r["has_free_tier"]) if r else None
+
+
+def get_all_model_rates(model_ids: list[str] | None = None, usd_to_ils: float | None = None) -> dict[str, dict]:
+    """{model_id: {input_usd, output_usd, input_ils, output_ils, has_free_tier}}: the one source for the engine AND the UI.
+    `model_ids` = the live-discovered models (resolved with the same rules as billing); omitted = everything cached."""
+    rate = usd_to_ils or read()["usd_to_ils"]
+    ids = model_ids if model_ids is not None else list((_cache().get("models") or {}))
+    out = {}
+    for mid in ids:
+        i, o = get_model_pricing(mid)
+        out[mid] = {"input_usd": i, "output_usd": o, "input_ils": round(i * rate, 2), "output_ils": round(o * rate, 2), "has_free_tier": has_free_tier(mid)}
+    return out
 
 
 def cost_ils(model: str, input_tokens: int, output_tokens: int, usd_to_ils: float = DEFAULT_USD_TO_ILS) -> float:
-    pin, pout = pricing(model)
+    pin, pout = get_model_pricing(model)
     return (max(0, input_tokens) * pin + max(0, output_tokens) * pout) / 1_000_000 * usd_to_ils
 
 

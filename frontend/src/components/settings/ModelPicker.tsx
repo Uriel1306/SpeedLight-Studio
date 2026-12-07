@@ -2,9 +2,14 @@ import { useEffect, useRef, useState } from "react";
 
 import { PROVIDER_HE } from "../../i18n/he";
 import { actions, useApp } from "../../stores/app";
-import { Bidi, Button, Loading, Skeleton } from "../common/ui";
+import { Badge, Bidi, Button, Loading, Skeleton } from "../common/ui";
 
 type Provider = "gemini" | "anthropic";
+interface Live { generation?: number | null; free_tier?: boolean | null; input_usd?: number | null; output_usd?: number | null; input_ils?: number | null; output_ils?: number | null }
+const gen = (m: Live) => (m.generation ? `דור ${m.generation}` : "");
+const tier = (m: Live) => (m.free_tier === true ? "חינמי" : m.free_tier === false ? "בתשלום" : "");
+const ils = (n: number) => `₪${n.toFixed(2)}`;
+const usd = (n: number) => `$${n.toFixed(2)}`;
 
 /** Provider + key + LIVE model list + custom id + a real structured-output test. Shared by Settings and the Setup drawer. */
 export function ModelPicker() {
@@ -15,6 +20,7 @@ export function ModelPicker() {
   const inList = list.some((m) => m.id === choices.model);
   const custom = choices.model && !inList ? choices.model : "";            // a model id that is not in the live list = a custom override
   const effective = choices.model || list[0]?.id || "";
+  const live = (list.find((m) => m.id === effective) ?? null) as (Live & { id: string }) | null;
   const test = modelTest[provider] ?? null;
   const attempted = useRef(new Set<string>());
 
@@ -71,18 +77,27 @@ export function ModelPicker() {
           <select aria-label="מודל" value={inList ? (choices.model ?? "") : ""} disabled={list.length === 0}
                   onChange={(e) => actions.setChoices({ model: e.target.value || null })}
                   className="w-full px-3 py-2">
-            {list.length === 0 && <option value="">לחצו על ״רענן רשימה״</option>}
+            {list.length === 0 && <option value="">לחצו על ״רענן מודלים ומחירים״</option>}
             {custom && <option value="">(מזהה מותאם אישית)</option>}
             {list.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.display_name} ({m.id}){m.input_token_limit ? ` · ${Math.round(m.input_token_limit / 1000)}K` : ""}
+                {m.display_name} ({m.id}){m.input_token_limit ? ` · ${Math.round(m.input_token_limit / 1000)}K` : ""}{[gen(m), tier(m)].filter(Boolean).map((x) => ` · ${x}`).join("")}
               </option>
             ))}
           </select>)}
         </label>
         <Button variant="ghost" disabled={modelsLoading[provider] || engine.health !== "ready"}
-                onClick={() => void actions.listModels(provider, true, typedKey.trim() || undefined)}>רענן רשימה</Button>
+                onClick={() => void actions.listModels(provider, true, typedKey.trim() || undefined)}>רענן מודלים ומחירים</Button>
       </div>
+      {live && (live.generation || live.free_tier != null || live.input_usd != null) && (
+        <div data-testid="model-live" className="flex flex-wrap items-center gap-2 text-[12px]">
+          {live.generation ? <Badge tone="info" testId="model-gen">{gen(live)}</Badge> : null}
+          {tier(live) && <Badge tone={live.free_tier ? "ok" : "warn"} testId="model-tier">{tier(live)}</Badge>}
+          {live.input_usd != null && live.output_usd != null && live.input_ils != null && live.output_ils != null && (
+            <span data-testid="model-price" className="text-slate-300"><Bidi mono>{ils(live.input_ils)} / {ils(live.output_ils)}</Bidi> ל-<Bidi mono>1M</Bidi> טוקנים · <Bidi mono>{usd(live.input_usd)} / {usd(live.output_usd)}</Bidi></span>
+          )}
+        </div>
+      )}
 
       <label className="block text-sm">
         <span className="mb-1 block text-slate-300">מזהה מודל מותאם (אופציונלי, גובר על הרשימה)</span>

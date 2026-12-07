@@ -242,7 +242,7 @@ describe("Live model discovery + real verification (UPGRADE-1)", () => {
     const dd = screen.getAllByLabelText("מודל")[0] as HTMLSelectElement;
     expect([...dd.options].map((o) => o.value)).toEqual(["gemini-3.8-flash", "gemini-3.8-pro"]);
     fireEvent.change(dd, { target: { value: "gemini-3.8-pro" } });
-    fireEvent.click(screen.getAllByRole("button", { name: "רענן רשימה" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "רענן מודלים ומחירים" })[0]!);
     await flush();
     expect(bridge.invoked.filter((i) => i.cmd === "list_models").pop()?.args).toMatchObject({ forceRefresh: true });
     fireEvent.click(screen.getAllByRole("button", { name: "בדוק מודל נבחר" })[0]!);

@@ -46,3 +46,14 @@ def hebrew_project(tmp_path, short_clip):
     pdir, meta = projects.create_project(root, "פרק בדיקה")
     shutil.copy(short_clip, pdir / "input" / "פרק.mp4")
     return pdir
+
+
+@pytest.fixture(autouse=True)
+def _no_live_pricing(monkeypatch):
+    """Tests never touch the network for model prices; they write `pricing_cache.json` themselves when they need rates."""
+    from podcast_engine.intelligence import budget
+
+    def offline() -> str:
+        raise OSError("pricing fetch disabled in tests")
+
+    monkeypatch.setattr(budget, "_fetch_pricing_page", offline)

@@ -287,9 +287,15 @@ export type Type15 = "model_download";
 export type V15 = number;
 export type Id18 = string | null;
 export type DisplayName2 = string;
+export type FreeTier = boolean | null;
+export type Generation = number | null;
 export type Id19 = string;
+export type InputIls = number | null;
 export type InputTokenLimit = number | null;
+export type InputUsd = number | null;
+export type OutputIls = number | null;
 export type OutputTokenLimit = number | null;
+export type OutputUsd = number | null;
 export type Items1 = ModelItem[];
 export type Job16 = string | null;
 export type Provider = string;
@@ -937,9 +943,15 @@ export interface ModelsEv {
 }
 export interface ModelItem {
   display_name: DisplayName2;
+  free_tier: FreeTier;
+  generation: Generation;
   id: Id19;
+  input_ils: InputIls;
   input_token_limit: InputTokenLimit;
+  input_usd: InputUsd;
+  output_ils: OutputIls;
   output_token_limit: OutputTokenLimit;
+  output_usd: OutputUsd;
 }
 export interface ModelTestEv {
   error_code: ErrorCode;

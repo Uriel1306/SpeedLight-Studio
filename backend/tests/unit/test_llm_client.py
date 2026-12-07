@@ -318,3 +318,71 @@ def test_503_after_two_quick_attempts_switches_to_the_next_flash_model():
     c.fallback_models = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
     assert c.generate("s", "u", Out, cache=False).n == 1
     assert c.model == "gemini-2.5-flash" and c.fallback_models == ["gemini-2.5-flash-lite"] and len(c.sleeps) == 1
+
+
+# --------------------------------------------------------------------------- M24: dynamic discovery, skipping fallback, thinking level
+def _models(*ids):
+    return [lc.ModelInfo(id=i, display_name=i) for i in ids]
+
+
+def test_live_models_sort_newest_generation_first_and_free_tier_order_has_no_fixed_list():
+    from tests.unit.test_budget import seed_pricing
+
+    seed_pricing({"gemini-4-hydrogen": (1.5, 7.5, True), "gemini-4-carbon": (4.0, 20.0, False), "gemini-3.8-flash": (0.75, 3.75, True),
+                  "gemini-3.5-flash-lite": (0.3, 2.5, True)})
+    live = _models("gemini-3.5-flash-lite", "gemini-3.8-flash-lite", "gemini-4-carbon", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-5-new-argon")
+    got = lc.sort_models(lc.enrich(live))
+    assert [m.generation for m in got] == [5.0, 4.0, 4.0, 3.8, 3.8, 3.5]                                         # Gen 5 > 4 > 3.8 > 3.5, parsed live
+    assert [m.id for m in got].index("gemini-3.8-flash") < [m.id for m in got].index("gemini-3.8-flash-lite")      # plain before -lite
+    by = {m.id: m for m in got}
+    assert by["gemini-4-hydrogen"].free_tier is True and by["gemini-4-carbon"].free_tier is False and by["gemini-5-new-argon"].free_tier is False   # argon: name hint
+    assert (by["gemini-4-hydrogen"].input_usd, by["gemini-4-hydrogen"].output_ils) == (1.5, 27.75)
+    assert lc.free_tier_order(live) == ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.5-flash-lite"]
+    assert lc.fallback_chain(live, "models/gemini-3.8-flash") == ["gemini-4-hydrogen", "gemini-3.8-flash-lite", "gemini-3.5-flash-lite"]
+    assert [m.id for m in lc.sort_models(lc.enrich(live), free_first=True)][:4] == ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.5-flash-lite"]
+
+
+def test_404_403_zero_quota_and_overload_each_skip_to_the_next_live_model():
+    def err(status, msg=""):
+        class E(Exception):
+            status_code = status
+
+        return E(msg or f"HTTP {status}")
+
+    c = Fake([err(404), err(403), err(429, "RESOURCE_EXHAUSTED quota limit: 0"), err(503), err(504), '{"n": 1}'])
+    c.fallback_models = ["m-a", "m-b", "m-c", "m-d"]
+    assert c.generate("s", "u", Out, cache=False).n == 1
+    assert c.model == "m-d" and c.fallback_models == [] and len(c.sleeps) == 1       # 404/403/limit:0 skip at once; the 1st 503 retries once, the 2nd overload switches
+    plain = Fake([err(429, "quota exceeded, retry in 4s"), '{"n": 1}'])             # a normal 429 is a retry, not a skip
+    plain.fallback_models = ["m-a"]
+    assert plain.generate("s", "u", Out, cache=False).n == 1 and plain.model == "m" and plain.fallback_models == ["m-a"]
+
+
+def test_free_auto_skips_a_403_paid_only_model():
+    class Inner:
+        def __init__(self, model):
+            self.model, self.calls, self.max_retries = model, 0, 5
+
+        def set_sleep(self, fn):
+            pass
+
+        def list_models(self, force_refresh=False):
+            return _models("gemini-4-hydrogen", "gemini-3.8-flash")
+
+        def generate(self, system, user, schema, *, cache=True):
+            if self.model == "gemini-4-hydrogen":
+                raise EngineError("E_API_AUTH", details={"status": 403})
+            self.calls = 1
+            return schema(n=1)
+
+    seen = []
+    c = lc.FreeAutoClient(lambda m: Inner(m), seed_model="gemini-3.8-flash", on_model=seen.append, pacing_sec=0)
+    c.set_sleep(lambda s: None)
+    assert c.generate("s", "u", Out).n == 1 and seen == ["gemini-4-hydrogen", "gemini-3.8-flash"]
+
+
+def test_generation_4_models_get_low_thinking_older_ones_do_not():
+    new = lc.GeminiClient(allow_cloud=True, api_key="K", model="models/gemini-4-hydrogen")._config("s", Out, True)
+    old = lc.GeminiClient(allow_cloud=True, api_key="K", model="gemini-3.8-flash")._config("s", Out, True)
+    assert new.thinking_config is not None and str(new.thinking_config.thinking_level).upper().endswith("LOW")
+    assert old.thinking_config is None

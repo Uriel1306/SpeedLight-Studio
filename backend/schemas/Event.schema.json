@@ -2463,9 +2463,45 @@
           "title": "Display Name",
           "type": "string"
         },
+        "free_tier": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Free Tier"
+        },
+        "generation": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Generation"
+        },
         "id": {
           "title": "Id",
           "type": "string"
+        },
+        "input_ils": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Ils"
         },
         "input_token_limit": {
           "anyOf": [
@@ -2479,6 +2515,30 @@
           "default": null,
           "title": "Input Token Limit"
         },
+        "input_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Usd"
+        },
+        "output_ils": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Ils"
+        },
         "output_token_limit": {
           "anyOf": [
             {
@@ -2490,6 +2550,18 @@
           ],
           "default": null,
           "title": "Output Token Limit"
+        },
+        "output_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Usd"
         }
       },
       "required": [

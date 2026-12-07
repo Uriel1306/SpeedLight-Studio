@@ -534,6 +534,12 @@ class ModelItem(Model):
     display_name: str
     input_token_limit: int | None = None
     output_token_limit: int | None = None
+    generation: float | None = None
+    free_tier: bool | None = None
+    input_usd: float | None = None
+    output_usd: float | None = None
+    input_ils: float | None = None
+    output_ils: float | None = None
 
 
 class ModelsEv(Ev):

@@ -13,12 +13,98 @@ from podcast_engine.intelligence import budget, channel as ch
 from podcast_engine.intelligence import llm_client as lc
 
 
+def seed_pricing(models: dict, fetched_at: float | None = None) -> None:
+    """Write `pricing_cache.json` the way the live fetch does (the engine has no static price table)."""
+    import time
+
+    f = paths.app_dirs().profiles / "pricing_cache.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"fetched_at": fetched_at or time.time(), "models": {k: {"input_usd_per_1m": i, "output_usd_per_1m": o, "has_free_tier": free}
+                                                                                for k, (i, o, free) in models.items()}}), encoding="utf-8")
+
+
+FLASH_RATES = {"gemini-2.5-flash": (0.30, 2.50, True), "gemini-2.5-flash-lite": (0.10, 0.40, True)}
+
+
+@pytest.fixture(autouse=True)
+def _rates():
+    seed_pricing(FLASH_RATES)
+
+
+# A trimmed copy of the real page's structure (Markdoc inside HTML, `&quot;` escaped).
+PAGE = """<html><body>
+## Gemini 4 Hydrogen  {% id=&quot;gemini-4-hydrogen&quot; %}
+*[`gemini-4-hydrogen`](/docs/models/gemini-4-hydrogen)*
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier, per 1M tokens in USD
+
+  ---
+
+  * Input price
+  * Free of charge
+  * $1.50
+
+  ---
+
+  * Output price (including thinking tokens)
+  * Free of charge
+  * $7.50
+
+  ---
+
+  * Context caching price
+  * Free of charge
+  * $0.075
+## Gemini 4 Carbon  {% id=&quot;gemini-4-carbon&quot; %}
+*[`gemini-4-carbon`](/docs/models/gemini-4-carbon)*
+  * Input price
+  * Not available
+  * $4.00 (text / image)
+
+  * Output price (including thinking tokens)
+  * Not available
+  * $20.00
+## Pricing for tools
+no model here
+</body></html>"""
+
+
+def test_pricing_page_parser_cache_ttl_and_offline_fallback(monkeypatch):
+    got = budget.parse_pricing(PAGE)
+    assert got == {"gemini-4-hydrogen": {"input_usd_per_1m": 1.5, "output_usd_per_1m": 7.5, "has_free_tier": True},
+                   "gemini-4-carbon": {"input_usd_per_1m": 4.0, "output_usd_per_1m": 20.0, "has_free_tier": False}}
+    (paths.app_dirs().profiles / "pricing_cache.json").unlink()
+    fetches = []
+    fetch = lambda: fetches.append(1) or PAGE                                           # noqa: E731
+    assert budget.refresh_live_pricing(fetch=fetch) is True and len(fetches) == 1
+    f = paths.app_dirs().profiles / "pricing_cache.json"
+    d = json.loads(f.read_text(encoding="utf-8"))
+    assert set(d["models"]) == {"gemini-4-hydrogen", "gemini-4-carbon"} and d["fetched_at"] > 0 and not list(f.parent.glob("*.tmp"))
+    assert budget.refresh_live_pricing(fetch=fetch) is False and len(fetches) == 1       # fresh (< 24 h): no request
+    assert budget.refresh_live_pricing(force=True, fetch=fetch) is True and len(fetches) == 2
+    d["fetched_at"] -= 25 * 3600
+    f.write_text(json.dumps(d), encoding="utf-8")
+    assert budget.refresh_live_pricing(fetch=fetch) is True and len(fetches) == 3        # older than the 24 h TTL
+    d["fetched_at"] -= 25 * 3600
+    f.write_text(json.dumps(d), encoding="utf-8")
+    assert budget.refresh_live_pricing(fetch=lambda: (_ for _ in ()).throw(OSError("offline"))) is False       # offline keeps the stale cache
+    assert budget.get_model_pricing("gemini-4-hydrogen") == (1.5, 7.5)
+    # resolution order: exact -> family prefix -> conservative fallback
+    assert budget.get_model_pricing("models/gemini-4-hydrogen-preview-0601") == (1.5, 7.5)
+    assert budget.get_model_pricing("gemini-9-unknown") == budget.FALLBACK_PRICING_USD_PER_1M == (1.50, 7.50)
+    f.unlink()
+    assert budget.get_model_pricing("gemini-4-hydrogen") == (1.50, 7.50) and budget.has_free_tier("gemini-4-hydrogen") is None      # first run, offline
+    rates = budget.get_all_model_rates(["gemini-9-unknown"], usd_to_ils=3.7)
+    assert rates == {"gemini-9-unknown": {"input_usd": 1.5, "output_usd": 7.5, "input_ils": 5.55, "output_ils": 27.75, "has_free_tier": None}}
+
+
 def test_token_to_ils_math_and_pricing_fallbacks():
     # 1M in + 1M out of gemini-2.5-flash = $0.30 + $2.50 = $2.80 = ₪10.36 at 3.7
     assert budget.cost_ils("gemini-2.5-flash", 1_000_000, 1_000_000, 3.7) == pytest.approx(10.36)
     assert budget.cost_ils("models/gemini-2.5-flash-lite", 1_000_000, 0, 3.7) == pytest.approx(0.37)
-    assert budget.pricing("gemini-9.9-flash") == (0.50, 3.00)          # a new flash id: family rate
-    assert budget.pricing("mystery-model") == budget.FALLBACK_PRICING_USD_PER_1M
+    assert budget.get_model_pricing("mystery-model") == budget.FALLBACK_PRICING_USD_PER_1M
     assert budget.cost_ils("x", -5, -5) == 0.0
 
 
