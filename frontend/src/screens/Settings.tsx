@@ -35,10 +35,10 @@ export function Settings() {
         <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה</Button>
       </header>
       <Card className="space-y-3"><h2 className="font-semibold">בינה מלאכותית</h2><ModelPicker /></Card>
+      <BudgetCard />
       <AppearanceCard />
       <EditorProfileForm />
       <ShortsLibrary />
-      <BudgetCard />
       <IntelligenceSection />
       <AssetsStatus />
       <Card className="text-sm text-slate-400" data-testid="about">

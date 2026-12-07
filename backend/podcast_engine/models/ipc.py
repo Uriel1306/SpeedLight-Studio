@@ -637,6 +637,7 @@ class BudgetStatusEv(Ev):
     spent_ils: float = 0.0
     usd_to_ils: float = 3.7
     calls: int = 0
+    active_model: str | None = None     # the model of the last Gemini call (live footer / pill)
 
 
 class IntelligenceProgress(Ev):

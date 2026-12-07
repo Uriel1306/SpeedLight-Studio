@@ -151,9 +151,9 @@ def read() -> dict:
     except EngineError:
         d = {}
     d = d if isinstance(d, dict) else {}
-    cap = d.get("cap_ils")
+    cap = d["cap_ils"] if "cap_ils" in d else 0.0            # default ₪0: free-tier models only
     rate = d.get("usd_to_ils")
-    return {"cap_ils": float(cap) if isinstance(cap, (int, float)) and cap > 0 else None,
+    return {"cap_ils": None if cap is None else (max(0.0, float(cap)) if isinstance(cap, (int, float)) and not isinstance(cap, bool) else 0.0),
             "spent_ils": float(d["spent_ils"]) if isinstance(d.get("spent_ils"), (int, float)) else 0.0,
             "usd_to_ils": float(rate) if isinstance(rate, (int, float)) and rate > 0 else DEFAULT_USD_TO_ILS,
             "calls": [c for c in d.get("calls", []) if isinstance(c, dict)][-MAX_LOGGED_CALLS:]}
@@ -166,13 +166,26 @@ def _write(d: dict) -> None:
 
 def status() -> dict:
     d = read()
-    return {"cap_ils": d["cap_ils"], "spent_ils": round(d["spent_ils"], 4), "usd_to_ils": d["usd_to_ils"], "calls": len(d["calls"])}
+    return {"cap_ils": d["cap_ils"], "spent_ils": round(d["spent_ils"], 4), "usd_to_ils": d["usd_to_ils"], "calls": len(d["calls"]),
+            "active_model": _ACTIVE_MODEL}
+
+
+_ACTIVE_MODEL: str | None = None                     # the model the last Gemini call used (shown live in the footer / pill)
+
+
+def set_active_model(model: str | None) -> None:
+    global _ACTIVE_MODEL
+    _ACTIVE_MODEL = model
+
+
+def active_model() -> str | None:
+    return _ACTIVE_MODEL
 
 
 def set_cap(cap_ils: float | None, usd_to_ils: float | None = None) -> dict:
     with _LOCK:
         d = read()
-        d["cap_ils"] = float(cap_ils) if cap_ils and cap_ils > 0 else None
+        d["cap_ils"] = None if cap_ils is None else max(0.0, float(cap_ils))      # None = unlimited (API only); 0 = free models only
         if usd_to_ils and usd_to_ils > 0:
             d["usd_to_ils"] = float(usd_to_ils)
         _write(d)
@@ -187,11 +200,14 @@ def reset() -> dict:
     return status()
 
 
-def check() -> None:
-    """Before every paid call: refuse (no network touched) once the cap is spent."""
+def check(model: str | None = None) -> None:
+    """Before every Gemini call (no network touched): cap None = unlimited; cap 0 = only models with a free tier; else refuse once spent."""
     d = read()
     cap = d["cap_ils"]
-    if cap is not None and d["spent_ils"] >= cap:
+    if cap == 0 and has_free_tier(model or "") is not True:
+        raise EngineError("E_BUDGET_CAP_REACHED", "תקרת התקציב היא ₪0: מותרים רק מודלים חינמיים. בחרו מודל חינמי או הגדילו את התקרה בהגדרות.",
+                          details={"spent_ils": d["spent_ils"], "cap_ils": cap, "model": model})
+    if cap is not None and cap > 0 and d["spent_ils"] >= cap:
         raise EngineError("E_BUDGET_CAP_REACHED", f"הגעת לתקרת התקציב שהגדרת (₪{d['spent_ils']:.2f} מתוך ₪{cap:.2f}). ניתן להגדיל או לאפס בהגדרות.",
                           details={"spent_ils": d["spent_ils"], "cap_ils": cap})
 
@@ -200,7 +216,7 @@ def record(model: str, input_tokens: int, output_tokens: int) -> float:
     """After a successful call: the exact cost from the response's usage metadata, appended atomically. -> the call's cost in ₪."""
     with _LOCK:
         d = read()
-        c = cost_ils(model, input_tokens, output_tokens, d["usd_to_ils"])
+        c = 0.0 if has_free_tier(model) is True else cost_ils(model, input_tokens, output_tokens, d["usd_to_ils"])      # free tier = ₪0
         d["spent_ils"] += c
         d["calls"].append({"timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": model, "input_tokens": int(input_tokens),
                            "output_tokens": int(output_tokens), "cost_ils": round(c, 6)})

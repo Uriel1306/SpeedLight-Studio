@@ -338,6 +338,18 @@
     "BudgetStatusEv": {
       "additionalProperties": false,
       "properties": {
+        "active_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Model"
+        },
         "calls": {
           "default": 0,
           "title": "Calls",

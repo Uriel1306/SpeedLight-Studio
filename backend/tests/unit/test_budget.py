@@ -23,7 +23,7 @@ def seed_pricing(models: dict, fetched_at: float | None = None) -> None:
                                                                                 for k, (i, o, free) in models.items()}}), encoding="utf-8")
 
 
-FLASH_RATES = {"gemini-2.5-flash": (0.30, 2.50, True), "gemini-2.5-flash-lite": (0.10, 0.40, True)}
+FLASH_RATES = {"gemini-2.5-flash": (0.30, 2.50, False), "gemini-2.5-flash-lite": (0.10, 0.40, False), "gemini-free-test": (1.5, 7.5, True)}
 
 
 @pytest.fixture(autouse=True)
@@ -109,7 +109,7 @@ def test_token_to_ils_math_and_pricing_fallbacks():
 
 
 def test_ledger_persists_atomically_accumulates_and_resets():
-    assert budget.status() == {"cap_ils": None, "spent_ils": 0.0, "usd_to_ils": 3.7, "calls": 0}
+    assert budget.status() == {"cap_ils": 0.0, "spent_ils": 0.0, "usd_to_ils": 3.7, "calls": 0, "active_model": None}     # default cap = ₪0
     budget.set_cap(35, 4.0)
     c = budget.record("gemini-2.5-flash", 100_000, 10_000)
     f = paths.app_dirs().profiles / "budget_ledger.json"
@@ -120,7 +120,14 @@ def test_ledger_persists_atomically_accumulates_and_resets():
     budget.record("gemini-2.5-flash", 100_000, 10_000)
     assert budget.status()["calls"] == 2 and budget.status()["spent_ils"] == pytest.approx(2 * c, abs=1e-3)
     assert budget.reset()["spent_ils"] == 0.0 and budget.status()["cap_ils"] == 35.0
-    assert budget.set_cap(0)["cap_ils"] is None                          # 0 = unlimited
+    assert budget.set_cap(0)["cap_ils"] == 0.0
+    budget.check("gemini-free-test")                                     # ₪0 cap: free-tier models still run
+    with pytest.raises(EngineError) as ei:
+        budget.check("gemini-2.5-flash")                                 # ₪0 cap: paid models are refused
+    assert ei.value.code == "E_BUDGET_CAP_REACHED"
+    assert budget.record("gemini-free-test", 1_000_000, 1_000_000) == 0.0          # free tier is charged ₪0
+    assert budget.set_cap(None)["cap_ils"] is None                       # None = unlimited (API)
+    budget.check("gemini-2.5-flash")
 
 
 class Out(BaseModel):

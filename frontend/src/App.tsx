@@ -79,14 +79,15 @@ function TopBar() {
 }
 
 function StatusBar() {
-  const { workspace, choices } = useApp();
+  const { workspace, choices, budget } = useApp();
   const ai = aiModeLabel(choices);
+  const active = budget?.active_model;
   return (
     <footer data-testid="app-footer" className="flex h-7 shrink-0 items-center justify-between gap-4 border-t border-white/[0.05] bg-ink-900 px-4 text-[11px] text-slate-500">
       <span className="flex min-w-0 items-center gap-1.5 truncate" data-testid="status-workspace">
         <span>תיקיית עבודה:</span>{workspace.path ? <Bidi mono>{workspace.path}</Bidi> : <span>לא נבחרה</span>}
       </span>
-      <span data-testid="status-ai" className="shrink-0">{ai.kind === "model" ? <>מודל: <Bidi mono>{ai.text}</Bidi></> : ai.text}</span>
+      <span data-testid="status-ai" className="shrink-0">{ai.kind === "model" ? <>מודל: <Bidi mono>{ai.text}</Bidi></> : <>{ai.text}{ai.kind === "free" && active && <> · <Bidi mono>{active}</Bidi></>}</>}</span>
       <span className="shrink-0">{COPYRIGHT}</span>
     </footer>
   );

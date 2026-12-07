@@ -173,7 +173,10 @@ def rate_catalog(client, progress: Callable[[str], None] | None = None, batch: i
     done = 0
     for k in range(0, len(todo), batch):
         chunk = todo[k:k + batch]
-        say(f"מדרג ומנתח עם AI ({done}/{len(todo)})...")
+        from . import budget
+
+        am = budget.active_model()
+        say(f"מדרג ומנתח עם AI ({done}/{len(todo)})" + (f" · {am}" if am else "") + "...")
         out = client.generate(RATE_SYSTEM, "\n\n".join(_rate_row(i) for i in chunk), RatingBatch)
         by = {(i["platform"], i["id"]) for i in chunk}
         plat_of = {i["id"]: i["platform"] for i in chunk}

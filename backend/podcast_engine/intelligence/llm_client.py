@@ -238,6 +238,16 @@ def enrich(models: list[ModelInfo]) -> list[ModelInfo]:
     return out
 
 
+def resolve_model(model: str | None, client) -> str:
+    """An unset model = the highest-ranked live model (`list_models()[0]`), never a hard-coded id."""
+    if model:
+        return model
+    live = client.list_models()
+    if not live:
+        raise EngineError("E_API_MODEL_UNAVAILABLE", details={"provider": getattr(client, "provider", "")})
+    return live[0].id
+
+
 def sort_models(models: list[ModelInfo], free_first: bool = False) -> list[ModelInfo]:
     """Newest generation first; plain before `-lite` within a generation; optionally free-tier models ahead of paid ones."""
     return sorted(models, key=lambda m: ((not m.free_tier) if free_first else 0, -gen_of(m.id), 1 if "lite" in m.id.lower() else 0, m.id))
@@ -354,7 +364,8 @@ class GeminiClient(LlmClient):
         model = self.model.removeprefix("models/")               # the SDK takes bare ids; the model list returns `models/<id>`
         from . import budget
 
-        budget.check()                                           # hard ₪ cap: refuse BEFORE any socket is opened
+        budget.check(model)                                      # hard ₪ cap: refuse BEFORE any socket is opened
+        budget.set_active_model(model)
         client = self._client()
         log("llm", "gemini request", model=model, call=self.calls, schema=schema.__name__)
         try:

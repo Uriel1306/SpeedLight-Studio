@@ -465,6 +465,7 @@ export type Ts31 = string | null;
 export type Type31 = "learning_catalog";
 export type V31 = number;
 export type Youtube = number;
+export type ActiveModel = string | null;
 export type Calls = number;
 export type CapIls = number | null;
 export type Id35 = string | null;
@@ -1139,6 +1140,7 @@ export interface LearningCatalogEv {
   youtube: Youtube;
 }
 export interface BudgetStatusEv {
+  active_model: ActiveModel;
   calls: Calls;
   cap_ils: CapIls;
   id: Id35;

@@ -116,7 +116,7 @@ export const learning = {
 export const budget = {
   get: () => engine.send({ type: "get_budget" } as never),
   set: (cap_ils: number | null) => engine.send({ type: "set_budget", cap_ils } as never),
-  reset: () => engine.send({ type: "set_budget", cap_ils: useApp.getState().budget?.cap_ils ?? null, reset: true } as never),
+  reset: () => engine.send({ type: "set_budget", cap_ils: useApp.getState().budget?.cap_ils ?? 0, reset: true } as never),
 };
 
 export const intelligence = {

@@ -539,15 +539,16 @@ class Engine:
 
     def _intel_client(self):
         """The Gemini client for the synthesis (None + a warning when no key is set: the catalogs still sync)."""
-        from ..intelligence.llm_client import fallback_chain, make_client
+        from ..intelligence.llm_client import fallback_chain, make_client, resolve_model
 
         persona, _ = validate_persona_text(self._read_profile("app", PERSONA_FILE)[0])
-        model = persona.llm.gemini.model if persona else "gemini-3.8-flash"
+        model = persona.llm.gemini.model if persona else ""                       # unset -> the highest-ranked live model (resolve_model)
         if not self.keys.get("gemini"):
             self.emit("warning", code="W_AI_SKIPPED_NO_KEY", args={"provider": "gemini"}, severity="low")
             return None
         client = make_client("gemini", model, allow_cloud=True, keys=dict(self.keys), cache_dir=None)
         try:                                                # the chain comes from the key's LIVE model list (cached per session), never from a fixed list
+            model = client.model = resolve_model(model, client)
             client.fallback_models = fallback_chain(client.list_models(), model)
         except EngineError as e:
             log("intelligence", f"no live fallback chain: {e.code}", level="WARN")
@@ -638,11 +639,15 @@ class Engine:
 
         persona, _ = validate_persona_text(self._read_profile("app", PERSONA_FILE)[0])
         prov = persona.llm.provider if persona else "gemini"
-        model = (persona.llm.gemini.model if prov == "gemini" else persona.llm.anthropic.model) if persona else "gemini-3.8-flash"
+        model = (persona.llm.gemini.model if prov == "gemini" else persona.llm.anthropic.model) if persona else ""
         if not self.keys.get(prov):
             self.emit("warning", code="W_AI_SKIPPED_NO_KEY", args={"provider": prov}, severity="low")
             return None
         client = make_client(prov, model, allow_cloud=True, keys=dict(self.keys), cache_dir=None)
+        try:
+            client.model = resolve_model(model, client)
+        except EngineError as e:
+            log("ipc", f"no live model for the Shorts library: {e.code}", level="WARN")
 
         def ai(text: str, good: bool, note: str):
             try:
