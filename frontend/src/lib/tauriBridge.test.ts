@@ -39,3 +39,30 @@ describe("dev bridge (no Tauri)", () => {
     expect(JSON.parse(lines[0]!).type).toBe("hello");
   });
 });
+
+describe("http dev bridge (loopback only)", () => {
+  it("refuses any non-127.0.0.1 base and builds Range-able media urls", async () => {
+    const { createHttpBridge } = await import("./tauriBridge");
+    expect(() => createHttpBridge("http://0.0.0.0:8765")).toThrow();
+    expect(() => createHttpBridge("http://example.com:8765")).toThrow();
+    expect(() => createHttpBridge("http://localhost:8765")).toThrow();
+    expect(await createHttpBridge("http://127.0.0.1:8765").fileUrl("C:/ws/פרק/v.mp4")).toBe("http://127.0.0.1:8765/media?path=" + encodeURIComponent("C:/ws/פרק/v.mp4"));
+  });
+  it("posts commands and invokes to the dev server", async () => {
+    const { createHttpBridge } = await import("./tauriBridge");
+    const calls: { url: string; body: unknown }[] = [];
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      calls.push({ url, body: JSON.parse(init.body as string) });
+      return new Response(JSON.stringify({ ok: true, result: { gemini: true } }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const b = createHttpBridge();
+      await b.send(JSON.stringify({ type: "ping", id: "1" }));
+      expect(await b.invoke("api_key_status")).toEqual({ gemini: true });
+    } finally {
+      globalThis.fetch = orig;
+    }
+    expect(calls.map((c) => c.url)).toEqual(["http://127.0.0.1:8765/send", "http://127.0.0.1:8765/invoke"]);
+  });
+});

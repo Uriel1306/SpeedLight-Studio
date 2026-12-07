@@ -5,7 +5,7 @@
 Audio is read with soundfile as float32 and handed to faster-whisper as a numpy array — faster-whisper's own
 PyAV decoder is never used (smartcut pins av==16.0.1). Every finished chunk is written atomically as
 chunk_NNN.json; chunks already present are skipped, which is what makes resume cheap.
-stdout protocol: `POS <abs_sec>` while decoding, `DONE <idx>` after each chunk, `FIN` at the very end.
+stdout protocol: `POS <abs_sec>` and `TXT <json sentence>` while decoding, `DONE <idx>` after each chunk, `FIN` at the very end.
 """
 from __future__ import annotations
 
@@ -79,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
                                   "end": round(c["dec_start"] + w.end, 3),
                                   "prob": round(float(w.probability), 3) if w.probability is not None else None})
                 _say(f"POS {c['dec_start'] + seg.end:.2f}")
+                if seg.text.strip():
+                    _say("TXT " + json.dumps(seg.text.strip()[:160], ensure_ascii=False))
             words = [w for w in words if w["text"]]
             write_json_atomic(chunk_path(out, c["idx"]), {"idx": c["idx"], "key": c["key"], "words": words}, keep_bak=False)
             _say(f"DONE {c['idx']}")

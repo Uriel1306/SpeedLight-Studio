@@ -71,8 +71,55 @@ export function createDevBridge(): Bridge {
   };
 }
 
+export type BridgeMode = "tauri" | "http" | "mock" | "injected";
+let mode: BridgeMode = "injected";
+export const bridgeMode = (): BridgeMode => mode;
+
+/** The loopback dev server (`python -m podcast_engine dev-server`). Only 127.0.0.1 is ever accepted as a base URL. */
+export const DEV_BRIDGE_URL = "http://127.0.0.1:8765";
+const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d{2,5}$/;
+
+export function createHttpBridge(base: string = DEV_BRIDGE_URL): Bridge {
+  if (!LOOPBACK.test(base)) throw new Error("the dev bridge is loopback only");
+  const post = async (path: string, body: unknown) => {
+    const r = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(`dev-server ${r.status}`);
+    return (await r.json()) as { ok: boolean; result?: unknown };
+  };
+  return {
+    send: async (line) => void (await post("/send", JSON.parse(line))),
+    onEvent: async (cb) => {
+      const es = new EventSource(base + "/events");
+      es.onmessage = (m) => cb(m.data as string);
+      return () => es.close();
+    },
+    onStatus: async () => () => undefined,
+    invoke: async <T,>(cmd: string, args?: Record<string, unknown>) => (await post("/invoke", { cmd, args: args ?? {} })).result as T,
+    fileUrl: async (path) => `${base}/media?path=${encodeURIComponent(path)}`,
+  };
+}
+
+async function serverUp(base: string): Promise<boolean> {
+  try {
+    const r = await fetch(base + "/health", { signal: AbortSignal.timeout(1500) });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Desktop: Tauri. Browser (`npm run dev`): the loopback dev server when it answers, else the offline mock. */
 export async function createBridge(): Promise<Bridge> {
-  return isTauri() ? createTauriBridge() : createDevBridge();
+  if (isTauri()) {
+    mode = "tauri";
+    return createTauriBridge();
+  }
+  if (await serverUp(DEV_BRIDGE_URL)) {
+    mode = "http";
+    return createHttpBridge();
+  }
+  mode = "mock";
+  return createDevBridge();
 }
 
 /** Typed call helper over any bridge. */

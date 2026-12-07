@@ -45,3 +45,21 @@ Legend: `[x]` done and Critic-approved. Workflow: Builder -> Critic -> tests -> 
 ## M8 — Packaging
 - [x] 23. `bundle_sidecar.py` (PyInstaller onedir), `fetch_ffmpeg.py` (LGPL FFmpeg kept separate), first-run model download (resumable, sha256).
 - [x] 24. Installer config, size check <= 450 MB, release checklist, clean-machine verification script, final full integration run.
+
+## M9 — Pre-Rust closeout pass (user request 2: Review edit, beam, LGPL)
+- [x] 25. Editorial Review: ±1-word nudgers, alternatives dropdown, editable Short titles, persisted via `submit_review` (`review_overrides.json` v2) and honoured by optimize/export. Critic findings fixed (unchanged/empty titles, `auto_approved` flag, memo).
+- [x] 26. `asr.beam_size` (default 5, 1..10) in persona -> `transcribe.py` -> `asr_worker.py --beam`; cache key includes it.
+- [x] 27. LGPL FFmpeg locked (`fetch_ffmpeg.py` default `lgpl`; `core/encoders.py` H.264 fallback chain); no code signing in `tauri.conf.json` (test-enforced); SmartScreen bypass documented.
+- Explicitly deferred (do NOT build): pre-warmed ASR worker, parallel Shorts rendering, Gemini context caching.
+
+## M10 — Branding, dev bridge, player, live thoughts, free-AI, persona (user request 3)
+- [x] 28. **Hebrew branding + i18n:** app name "סטודיו במהירות האור" (header, `<title>`, empty states, settings/about, `tauri.conf.json`), footer "© גוגיאל — כל הזכויות שמורות", audit every fixed UI string to Hebrew (technical ids in `<bdi dir="ltr">`), static test that fails on untranslated English labels.
+- [x] 29. **Localhost dev bridge:** `python -m podcast_engine dev-server --port 8765` bound only to `127.0.0.1`; JSON commands + SSE events into `ipc/handlers.py`; keys in memory only; `/media` with HTTP Byte-Range (206); `tauriBridge.ts` auto-routes to it without `__TAURI_INTERNALS__` (Hebrew banner, mock fallback offline).
+- [x] 30. **Video player:** click Short/rough-cut/output loads and seeks `[start,end]`; auto-stop + loop; client-side WebVTT subtitles from `transcript.json`; speed 1/1.25/1.5/2, ±5s, volume, Space/Arrows, cut markers on the bar (Review + Project Hub; `convertFileSrc` in desktop mode).
+- [x] 31. **`live_thought` events:** throttled (<=1-2/s) Hebrew status during transcribe and decide windows; muted pulsing line in the Processing screen.
+- [x] 32. **Free AI (Auto):** `auto_free` setting + toggle in Settings/Setup; Flash/Flash-Lite only (never Pro/Ultra), fall back on 429/404, 4-5 s window pacing, active model shown in the X-Ray drawer.
+- [x] 33. **>=80% overlap dedup** of Short candidates in the window merge (`|A∩B|/min(|A|,|B|)`, keep higher score, tie -> nearer window centre) + tests (near-identical, 45 s inside 65 s).
+- [x] 34. **Persona:** `editor_profile` (pacing, humor, tangents, hook style, conventions) + structured `shorts.few_shot` (`is_good` true/false, title, duration_sec, hook, transcript_excerpt, why_it_worked/why_it_failed) injected into the Shorts Hunter prompt; `scripts/extract_shorts_examples.py --input-dir --output`.
+- [ ] 35. Critic on all of the above (127.0.0.1 binding, Range safety, no key leaks, Hebrew coverage), full suites, HANDOFF with dev-server instructions + Rust/PyInstaller steps, commit.
+
+Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYRIGHT`); `productName`/`identifier` in `tauri.conf.json` stay ASCII (installer paths + app data dir), only the window title is Hebrew. The 100% Hebrew audit is `frontend/src/i18n/hebrewUi.test.ts` (TypeScript-AST scan of JSX text + label attributes; technical ids belong in `<Bidi>`). Dev bridge: `python -m podcast_engine dev-server` + `npm run dev`.

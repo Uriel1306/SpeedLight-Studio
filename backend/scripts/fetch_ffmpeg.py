@@ -139,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--url")
     ap.add_argument("--from-zip")
     ap.add_argument("--sha256", required=True)
-    ap.add_argument("--variant", choices=("gpl", "lgpl"), default="gpl")
+    ap.add_argument("--variant", choices=("gpl", "lgpl"), default="lgpl")      # decision: ship an LGPL FFmpeg (no --enable-gpl)
     ap.add_argument("--dest", default=str(DEFAULT_DEST))
     try:
         d = run(ap.parse_args(argv))

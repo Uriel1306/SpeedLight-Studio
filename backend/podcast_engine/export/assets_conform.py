@@ -17,6 +17,7 @@ import soundfile as sf
 
 from ..core import timebase as tb
 from ..core.atomic import write_json_atomic
+from ..core.encoders import h264_args
 from ..core.procs import CancelToken, ffprobe_json, run_ffmpeg
 
 MAX_LOUDNESS_GAIN_DB = 12.0
@@ -95,7 +96,7 @@ def conform_asset(src: Path, out_dir: Path, t: Target, cancel: CancelToken, room
     tmp_v = out_dir / f"{key}.part.mp4"
     run_ffmpeg(["-i", str(src), "-map", "0:v:0", "-an", "-vf",
                 f"scale={t.width}:{t.height}:force_original_aspect_ratio=decrease,pad={t.width}:{t.height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}",
-                "-frames:v", str(frames), "-c:v", "libx264", "-profile:v", t.profile, "-preset", "veryfast", "-crf", "14",
+                "-frames:v", str(frames), *h264_args("master"), "-profile:v", t.profile,
                 "-pix_fmt", "yuv420p", "-g", str(max(1, round(t.rate.num / t.rate.den))), "-sc_threshold", "0", str(tmp_v)],
                cancel=cancel, stage="optimize")
     has_audio = any(s["codec_type"] == "audio" for s in info.get("streams", []))

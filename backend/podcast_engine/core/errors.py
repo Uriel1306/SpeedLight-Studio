@@ -43,6 +43,7 @@ CATALOG: dict[str, tuple[str, bool]] = {
     "E_PATH_POLICY": ("הנתיב אינו מותר", False),
     "E_PROJECT_LOCKED": ("הפרויקט פתוח בתהליך אחר", True),
     "E_STATE_CORRUPT": ("קובץ מצב הפרויקט פגום", False),
+    "E_ENCODER_MISSING": ("ל-FFmpeg המצורף אין מקודד H.264 זמין", False),
     "E_RENDER_FAILED": ("יצירת הסרטון נכשלה", True),
     "E_SMARTCUT_FALLBACK": ("חיתוך חכם לא זמין, נעשה קידוד מלא", True),
     "E_OUTPUT_LOCKED": ("קובץ התוצר נעול על ידי תוכנה אחרת", True),

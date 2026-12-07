@@ -1279,6 +1279,85 @@
       "title": "JobDone",
       "type": "object"
     },
+    "LiveThought": {
+      "additionalProperties": false,
+      "description": "A throttled, human-readable Hebrew sentence about what the engine is doing right now (grey status line).",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "stage": {
+          "title": "Stage",
+          "type": "string"
+        },
+        "text_he": {
+          "title": "Text He",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "live_thought",
+          "default": "live_thought",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stage",
+        "text_he"
+      ],
+      "title": "LiveThought",
+      "type": "object"
+    },
     "Log": {
       "additionalProperties": false,
       "properties": {
@@ -2757,6 +2836,44 @@
       "title": "Projects",
       "type": "object"
     },
+    "ReviewAlt": {
+      "additionalProperties": false,
+      "properties": {
+        "current": {
+          "title": "Current",
+          "type": "boolean"
+        },
+        "edge": {
+          "enum": [
+            "start",
+            "end"
+          ],
+          "title": "Edge",
+          "type": "string"
+        },
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "t": {
+          "title": "T",
+          "type": "number"
+        },
+        "w": {
+          "title": "W",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "edge",
+        "w",
+        "t",
+        "score",
+        "current"
+      ],
+      "title": "ReviewAlt",
+      "type": "object"
+    },
     "ReviewChapter": {
       "additionalProperties": false,
       "properties": {
@@ -2776,6 +2893,30 @@
       "title": "ReviewChapter",
       "type": "object"
     },
+    "ReviewCue": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "title": "End",
+          "type": "number"
+        },
+        "start": {
+          "title": "Start",
+          "type": "number"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "text"
+      ],
+      "title": "ReviewCue",
+      "type": "object"
+    },
     "ReviewDataEv": {
       "additionalProperties": false,
       "properties": {
@@ -2786,9 +2927,31 @@
           "title": "Chapters",
           "type": "array"
         },
+        "cues": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ReviewCue"
+          },
+          "title": "Cues",
+          "type": "array"
+        },
         "drift_sec": {
           "title": "Drift Sec",
           "type": "number"
+        },
+        "drop_keeps": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Drop Keeps",
+          "type": "array"
+        },
+        "drop_shorts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Drop Shorts",
+          "type": "array"
         },
         "id": {
           "anyOf": [
@@ -2893,6 +3056,8 @@
       "required": [
         "project_dir",
         "keeps",
+        "drop_keeps",
+        "drop_shorts",
         "shorts",
         "chapters",
         "markers",
@@ -2907,6 +3072,13 @@
     "ReviewKeep": {
       "additionalProperties": false,
       "properties": {
+        "alternatives": {
+          "items": {
+            "$ref": "#/$defs/ReviewAlt"
+          },
+          "title": "Alternatives",
+          "type": "array"
+        },
         "confidence": {
           "enum": [
             "green",
@@ -2916,6 +3088,13 @@
           "title": "Confidence",
           "type": "string"
         },
+        "end_opts": {
+          "items": {
+            "$ref": "#/$defs/WordOpt"
+          },
+          "title": "End Opts",
+          "type": "array"
+        },
         "end_sec": {
           "title": "End Sec",
           "type": "number"
@@ -2923,6 +3102,13 @@
         "id": {
           "title": "Id",
           "type": "string"
+        },
+        "start_opts": {
+          "items": {
+            "$ref": "#/$defs/WordOpt"
+          },
+          "title": "Start Opts",
+          "type": "array"
         },
         "start_sec": {
           "title": "Start Sec",
@@ -2934,6 +3120,14 @@
           },
           "title": "Tags",
           "type": "array"
+        },
+        "w_end": {
+          "title": "W End",
+          "type": "integer"
+        },
+        "w_start": {
+          "title": "W Start",
+          "type": "integer"
         }
       },
       "required": [
@@ -2941,7 +3135,12 @@
         "start_sec",
         "end_sec",
         "confidence",
-        "tags"
+        "tags",
+        "w_start",
+        "w_end",
+        "start_opts",
+        "end_opts",
+        "alternatives"
       ],
       "title": "ReviewKeep",
       "type": "object"
@@ -3329,6 +3528,25 @@
       "title": "Warning_",
       "type": "object"
     },
+    "WordOpt": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "title": "T",
+          "type": "number"
+        },
+        "w": {
+          "title": "W",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "w",
+        "t"
+      ],
+      "title": "WordOpt",
+      "type": "object"
+    },
     "WorkspaceFound": {
       "additionalProperties": false,
       "properties": {
@@ -3604,6 +3822,7 @@
       "job_accepted": "#/$defs/JobAccepted",
       "job_cancelled": "#/$defs/JobCancelled",
       "job_done": "#/$defs/JobDone",
+      "live_thought": "#/$defs/LiveThought",
       "log": "#/$defs/Log",
       "model_download": "#/$defs/ModelDownloadEv",
       "model_test": "#/$defs/ModelTestEv",
@@ -3712,6 +3931,9 @@
     },
     {
       "$ref": "#/$defs/Progress"
+    },
+    {
+      "$ref": "#/$defs/LiveThought"
     },
     {
       "$ref": "#/$defs/Log"

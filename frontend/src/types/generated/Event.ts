@@ -20,7 +20,7 @@ export type Event =
   | ModelsEv
   | ModelTestEv
   | InputsSelected
-  | Text
+  | Text1
   | PersonaEv
   | PersonaValidation
   | PersonaSaved
@@ -29,6 +29,7 @@ export type Event =
   | JobAccepted
   | StageEv
   | Progress
+  | LiveThought
   | Log
   | Warning_
   | Artifact
@@ -193,14 +194,32 @@ export type V12 = number;
 export type AtSec = number;
 export type TitleHe = string;
 export type Chapters = ReviewChapter[];
+export type End = number;
+export type Start = number;
+export type Text = string;
+export type Cues = ReviewCue[];
 export type DriftSec = number;
+export type DropKeeps = string[];
+export type DropShorts = string[];
 export type Id13 = string | null;
 export type Job13 = string | null;
+export type Current = boolean;
+export type Edge = "start" | "end";
+export type Score = number;
+export type T = number;
+export type W = number;
+export type Alternatives = ReviewAlt[];
 export type Confidence = "green" | "yellow" | "red";
+export type T1 = number;
+export type W1 = number;
+export type EndOpts = WordOpt[];
 export type EndSec = number;
 export type Id14 = string;
+export type StartOpts = WordOpt[];
 export type StartSec = number;
 export type Tags = string[];
+export type WEnd = number;
+export type WStart = number;
 export type Keeps = ReviewKeep[];
 export type AtSec1 = number;
 export type Category = string;
@@ -373,65 +392,73 @@ export type Stage2 = string;
 export type Ts27 = string | null;
 export type Type27 = "progress";
 export type V27 = number;
-export type Code = string;
 export type Id31 = string | null;
 export type Job28 = string | null;
-export type Level = "info" | "warn";
 export type Re28 = string | null;
+export type Stage3 = string;
+export type TextHe = string;
 export type Ts28 = string | null;
-export type Type28 = "log";
+export type Type28 = "live_thought";
 export type V28 = number;
-export type Code1 = string;
+export type Code = string;
 export type Id32 = string | null;
 export type Job29 = string | null;
+export type Level = "info" | "warn";
 export type Re29 = string | null;
-export type Severity = "low" | "high";
 export type Ts29 = string | null;
-export type Type29 = "warning";
+export type Type29 = "log";
 export type V29 = number;
+export type Code1 = string;
 export type Id33 = string | null;
 export type Job30 = string | null;
-export type Kind2 = string;
-export type Path8 = string;
 export type Re30 = string | null;
+export type Severity = "low" | "high";
 export type Ts30 = string | null;
-export type Type30 = "artifact";
+export type Type30 = "warning";
 export type V30 = number;
-export type DurationSec = number;
 export type Id34 = string | null;
 export type Job31 = string | null;
+export type Kind2 = string;
+export type Path8 = string;
+export type Re31 = string | null;
+export type Ts31 = string | null;
+export type Type31 = "artifact";
+export type V31 = number;
+export type DurationSec = number;
+export type Id35 = string | null;
+export type Job32 = string | null;
 export type LlmCostUsd = number | null;
 export type Outputs1 = {
   [k: string]: unknown;
 }[];
-export type Re31 = string | null;
-export type Ts31 = string | null;
-export type Type31 = "job_done";
-export type V31 = number;
-export type Id35 = string | null;
-export type Job32 = string | null;
 export type Re32 = string | null;
-export type Stage3 = string | null;
 export type Ts32 = string | null;
-export type Type32 = "job_cancelled";
+export type Type32 = "job_done";
 export type V32 = number;
-export type Code2 = string;
-export type HeMessage = string;
 export type Id36 = string | null;
 export type Job33 = string | null;
 export type Re33 = string | null;
-export type Retryable = boolean;
 export type Stage4 = string | null;
 export type Ts33 = string | null;
-export type Type33 = "error";
+export type Type33 = "job_cancelled";
 export type V33 = number;
+export type Code2 = string;
+export type HeMessage = string;
 export type Id37 = string | null;
 export type Job34 = string | null;
 export type Re34 = string | null;
-export type RssMb1 = number;
+export type Retryable = boolean;
+export type Stage5 = string | null;
 export type Ts34 = string | null;
-export type Type34 = "heartbeat";
+export type Type34 = "error";
 export type V34 = number;
+export type Id38 = string | null;
+export type Job35 = string | null;
+export type Re35 = string | null;
+export type RssMb1 = number;
+export type Ts35 = string | null;
+export type Type35 = "heartbeat";
+export type V35 = number;
 
 export interface Hello {
   capabilities: Capabilities;
@@ -616,7 +643,10 @@ export interface EpisodeMetricsEv {
 }
 export interface ReviewDataEv {
   chapters: Chapters;
+  cues: Cues;
   drift_sec: DriftSec;
+  drop_keeps: DropKeeps;
+  drop_shorts: DropShorts;
   id: Id13;
   job: Job13;
   keeps: Keeps;
@@ -635,12 +665,33 @@ export interface ReviewChapter {
   at_sec: AtSec;
   title_he: TitleHe;
 }
+export interface ReviewCue {
+  end: End;
+  start: Start;
+  text: Text;
+}
 export interface ReviewKeep {
+  alternatives: Alternatives;
   confidence: Confidence;
+  end_opts: EndOpts;
   end_sec: EndSec;
   id: Id14;
+  start_opts: StartOpts;
   start_sec: StartSec;
   tags: Tags;
+  w_end: WEnd;
+  w_start: WStart;
+}
+export interface ReviewAlt {
+  current: Current;
+  edge: Edge;
+  score: Score;
+  t: T;
+  w: W;
+}
+export interface WordOpt {
+  t: T1;
+  w: W1;
 }
 export interface ReviewMarker {
   at_sec: AtSec1;
@@ -733,7 +784,7 @@ export interface Selection {
   schema_version: SchemaVersion1;
   video: Video;
 }
-export interface Text {
+export interface Text1 {
   content: Content;
   id: Id22;
   job: Job19;
@@ -841,16 +892,29 @@ export interface Progress {
 export interface DetailArgs {
   [k: string]: unknown;
 }
-export interface Log {
-  args: Args;
-  code: Code;
+/**
+ * A throttled, human-readable Hebrew sentence about what the engine is doing right now (grey status line).
+ */
+export interface LiveThought {
   id: Id31;
   job: Job28;
-  level: Level;
   re: Re28;
+  stage: Stage3;
+  text_he: TextHe;
   ts: Ts28;
   type: Type28;
   v: V28;
+}
+export interface Log {
+  args: Args;
+  code: Code;
+  id: Id32;
+  job: Job29;
+  level: Level;
+  re: Re29;
+  ts: Ts29;
+  type: Type29;
+  v: V29;
 }
 export interface Args {
   [k: string]: unknown;
@@ -858,69 +922,69 @@ export interface Args {
 export interface Warning_ {
   args: Args1;
   code: Code1;
-  id: Id32;
-  job: Job29;
-  re: Re29;
+  id: Id33;
+  job: Job30;
+  re: Re30;
   severity: Severity;
-  ts: Ts29;
-  type: Type29;
-  v: V29;
+  ts: Ts30;
+  type: Type30;
+  v: V30;
 }
 export interface Args1 {
   [k: string]: unknown;
 }
 export interface Artifact {
-  id: Id33;
-  job: Job30;
-  kind: Kind2;
-  path: Path8;
-  re: Re30;
-  ts: Ts30;
-  type: Type30;
-  v: V30;
-}
-export interface JobDone {
-  duration_sec: DurationSec;
   id: Id34;
   job: Job31;
-  llm_cost_usd: LlmCostUsd;
-  outputs: Outputs1;
+  kind: Kind2;
+  path: Path8;
   re: Re31;
   ts: Ts31;
   type: Type31;
   v: V31;
 }
-export interface JobCancelled {
+export interface JobDone {
+  duration_sec: DurationSec;
   id: Id35;
   job: Job32;
+  llm_cost_usd: LlmCostUsd;
+  outputs: Outputs1;
   re: Re32;
-  stage: Stage3;
   ts: Ts32;
   type: Type32;
   v: V32;
 }
-export interface ErrorEv {
-  code: Code2;
-  details: Details;
-  he_message: HeMessage;
+export interface JobCancelled {
   id: Id36;
   job: Job33;
   re: Re33;
-  retryable: Retryable;
   stage: Stage4;
   ts: Ts33;
   type: Type33;
   v: V33;
 }
+export interface ErrorEv {
+  code: Code2;
+  details: Details;
+  he_message: HeMessage;
+  id: Id37;
+  job: Job34;
+  re: Re34;
+  retryable: Retryable;
+  stage: Stage5;
+  ts: Ts34;
+  type: Type34;
+  v: V34;
+}
 export interface Details {
   [k: string]: unknown;
 }
 export interface Heartbeat {
-  id: Id37;
-  job: Job34;
-  re: Re34;
+  id: Id38;
+  job: Job35;
+  re: Re35;
   rss_mb: RssMb1;
-  ts: Ts34;
-  type: Type34;
-  v: V34;
+  ts: Ts35;
+  type: Type35;
+  v: V35;
 }

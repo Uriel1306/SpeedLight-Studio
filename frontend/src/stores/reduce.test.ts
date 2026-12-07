@@ -75,3 +75,16 @@ describe("event reducer", () => {
     expect(s.rawEvents).toBe(1);
   });
 });
+
+describe("live thoughts and the auto model", () => {
+  it("keeps the latest thought and the active free model", () => {
+    const s = run([
+      { type: "job_accepted", job: "j", stages: [], memory_tier: "standard", warnings: [] },
+      { type: "live_thought", job: "j", stage: "transcribe", text_he: "מתמלל (חתיכה 4/12): ״שלום״" },
+      { type: "live_thought", job: "j", stage: "decide", text_he: "סורק חלון 3/12 (18:00–36:00)" },
+      { type: "log", job: "j", level: "info", code: "I_AUTO_MODEL", args: { model: "gemini-3.8-flash" } },
+    ]);
+    expect(s.job.thought).toBe("סורק חלון 3/12 (18:00–36:00)");
+    expect(s.job.autoModel).toBe("gemini-3.8-flash");
+  });
+});

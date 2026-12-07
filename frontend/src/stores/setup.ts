@@ -10,11 +10,12 @@ export interface SetupChoices {
   provider: "gemini" | "anthropic";
   model: string | null;
   pauseForReview: boolean;
+  autoFree: boolean;          // Free AI (auto): Gemini Flash / Flash-Lite only, automatic fallback
 }
 
 export const DEFAULT_CHOICES: SetupChoices = {
   mode: "rough_cut", allowCloud: true, shorts: { min_count: 3, max_count: 8, min_duration_sec: 30, max_duration_sec: 60 }, shortsOn: true,
-  provider: "gemini", model: null, pauseForReview: false,
+  provider: "gemini", model: null, pauseForReview: false, autoFree: false,
 };
 
 export interface StorageLike {
@@ -50,6 +51,7 @@ export function loadChoices(store: StorageLike, dir: string): Loaded {
       if (merged.provider !== "gemini" && merged.provider !== "anthropic") merged.provider = DEFAULT_CHOICES.provider;
       if (merged.mode !== "auto" && merged.mode !== "rough_cut") merged.mode = DEFAULT_CHOICES.mode;
       if (typeof merged.model !== "string") merged.model = null;
+      merged.autoFree = merged.autoFree === true;
       return merged;
     } catch {
       return null;
@@ -74,7 +76,8 @@ export function toRunSettings(c: SetupChoices): RunSettings {
   const s: RunSettings = {};
   if (c.mode === "auto") {
     s.shorts = c.shortsOn ? c.shorts : { ...c.shorts, min_count: 0, max_count: 0 };
-    s.llm = { provider: c.provider, model: c.model };               // the provider is ALWAYS sent: a null model means "that provider's default", never "the persona's provider"
+    s.llm = c.autoFree ? { provider: "gemini", model: null } : { provider: c.provider, model: c.model };
+    if (c.autoFree) s.auto_free = true;               // the provider is ALWAYS sent: a null model means "that provider's default", never "the persona's provider"
   }
   s.outputs = ["master", "srt_full", "transcript_txt", "xmeml", "fcpxml", "otio", "edl_markers", "report", ...(c.mode === "auto" && c.shortsOn ? ["shorts"] : [])];
   return s;

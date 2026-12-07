@@ -144,10 +144,19 @@ def hotwords_of(ctx: jobs.JobContext) -> list[str]:
     return [w.strip() for w in words if isinstance(w, str) and w.strip()][:MAX_HOTWORDS]
 
 
+def beam_size_of(ctx: jobs.JobContext) -> int:
+    from ..workspace import profiles
+
+    try:
+        return int(profiles.load_persona(ctx.project_dir, ctx.state.settings.persona_path).persona.asr.beam_size)
+    except EngineError:
+        return 5
+
+
 def cache_key(ctx: jobs.JobContext) -> str:
     ing = ctx.state.stages["ingest"]
     return jobs.sha("transcribe", VERSION, ing.cache_key, paths.MODEL_NAME, paths.MODEL_REVISION,
-                    hardware.profile().compute_type, hotwords_of(ctx))
+                    hardware.profile().compute_type, hotwords_of(ctx), beam_size_of(ctx))
 
 
 def _chunk_key(stage_key: str, c: Chunk) -> str:
@@ -228,7 +237,14 @@ def run_transcribe(ctx: jobs.JobContext) -> dict[str, str]:
     state = {"pos": base_sec}
 
     def on_line(line: str) -> None:
-        if line.startswith("POS "):
+        if line.startswith("TXT "):
+            try:
+                text = json.loads(line[4:])
+            except ValueError:
+                return
+            cur = min(len(plan.chunks), 1 + sum(1 for c in plan.chunks if c.core_end <= state["pos"]))
+            ctx.thought(stage, f"מתמלל (חתיכה {cur}/{len(plan.chunks)}): ״{text}״")
+        elif line.startswith("POS "):
             try:
                 state["pos"] = max(state["pos"], float(line[4:]))
             except ValueError:
@@ -245,7 +261,7 @@ def run_transcribe(ctx: jobs.JobContext) -> dict[str, str]:
         plan_file = asr_dir / "plan.json"
         cmd = [sys.executable, *(["asr-worker"] if getattr(sys, "frozen", False) else ["-m", "podcast_engine.pipeline.asr_worker"]), "--model", str(ctx.asr_model),
                "--wav", str(wav16), "--plan", str(plan_file), "--out", str(asr_dir), "--threads", str(ctx.plan.cpu_threads),
-               "--compute-type", prof.compute_type, "--device", prof.device]
+               "--compute-type", prof.compute_type, "--device", prof.device, "--beam", str(beam_size_of(ctx))]
         hot = hotwords_of(ctx)
         if hot:
             hot_file = asr_dir / "hotwords.json"

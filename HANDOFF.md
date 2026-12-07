@@ -1,7 +1,7 @@
 # HANDOFF.md
 
 ## State (2026-12-07)
-- **M0-M5 backend done** (Critic-approved, then audited). Final counts: Python unit 309 + integration 50 passed; frontend tsc clean, 122 vitest, vite build OK; Rust static tests included in unit (IPC, E2E rough-cut, mocked-LLM auto+Shorts E2E with a Hebrew workspace, `E_LOCAL_ONLY`). `gen_schemas.py --check` clean (also writes `frontend/src/types/generated/errorCatalog.json`).
+- **M0-M5 backend done** (Critic-approved, then audited). Final counts: Python unit 338 + integration 50 passed (one VFR e2e test failed once while unit suites ran concurrently — the known RAM-tier/thread drift — and passes alone; run the integration suite on an idle machine); frontend tsc clean, 159 vitest, vite build OK; Rust static tests included in unit (IPC, E2E rough-cut, mocked-LLM auto+Shorts E2E with a Hebrew workspace, `E_LOCAL_ONLY`). `gen_schemas.py --check` clean (also writes `frontend/src/types/generated/errorCatalog.json`).
 - M5 delivered: provider-neutral `LlmClient` (Gemini default, Anthropic), live `list_models`/`test_model`, sliding-window map-reduce (`intelligence/windows.py`, `auto_edit.py`), deterministic `guardrails.py` (sentence snapping, duration fitting on the cleaned duration, Sponsor Shield, count bounds, LLM removal cap 50 %), Shorts render, `Shorts_Rationale.md`, `Episode_Metrics.json`, cache cleanup, review overrides (drop-only) + pause-for-review flow, resumable SHA256 ASR model downloader.
 - **M7 frontend done**: tsc clean, 118 vitest tests, `vite build` OK. `src/lib/tauriBridge.ts` is the single typed seam (dev bridge outside Tauri).
 - **M6 Rust code-complete, NOT compiled** (no cargo here). Static guarantees are tested by `backend/tests/unit/test_rust_shell_static.py`. M8 packaging scripts written and unit-tested with a mocked PyInstaller.
@@ -33,19 +33,35 @@
 
 ## Known gaps NOT fixed (need a product decision or are larger features)
 - NLE J-cut keeps the previous clip's audio on its own track through the lead frames (editor-friendly overlap; the master crossfades). Not a drift bug.
-- Review is "pause + drop-only overrides"; no alternatives dropdown, +-1-word nudges or Short title edits (M7 exit criterion "change one alternative" is unmet).
-- ASR beam is 5 (spec says 1: a speed/quality trade-off to decide with a real Hebrew sample), VAD off in chunks, no warm worker in Tier 3.
-- LLM: no Gemini context caching, Anthropic cache 5 min, no `gemini_tier` setting (free-tier warning shows for every Gemini run). Shorts render sequentially with a fixed centre 9:16 crop. `encoders.yaml` / `models/llm.py` not split out. No code signing; LGPL-vs-GPL FFmpeg decision open.
+- Explicitly DEFERRED by the product owner (do not build yet): pre-warmed ASR worker, parallel Shorts rendering, Gemini context caching.
+- No `gemini_tier` setting (free-tier warning shows for every Gemini run). Shorts render sequentially with a fixed centre 9:16 crop. `encoders.yaml` / `models/llm.py` not split out. VAD off in chunks.
+- Free-AI client never steps back to a better model after a transient 429 (one-way fallback per run). Dev-server SSE drops events for a stalled tab instead of closing it. The Hebrew UI audit test covers `.tsx` only.
 
 ## Documented deviations
 - `list_models`/`test_model` without `project_dir` skip the `allow_cloud` check (they are explicit user actions in Settings); free-tier warning shows for any Gemini run; Shorts render sequentially; Anthropic prompt cache is 5 min; CLI `run --mode auto` passes no keys; `uv.lock` not regenerated after adding google-genai/anthropic.
 - UI leftovers (minor, from Critic): confidence dots rely on colour+label only, Modal has no focus trap, a few dead helpers (`setupLoadedFor`, `isRetryable`, `native()`).
 
+## Pre-Rust pass (this commit): Review editing, beam, LGPL, branding, dev bridge, player, live thoughts, Free AI, persona
+- **Review**: +-1-word nudgers (start/end), alternatives dropdown, editable Short titles -> `submit_review` -> `review_overrides.json` v2 -> optimize/export/metrics. `asr.beam_size` (default 5) in persona -> `asr_worker --beam`, in the transcribe cache key.
+- **LGPL FFmpeg locked**: `fetch_ffmpeg.py --variant lgpl` is the default; the LGPL build has no libx264, so `core/encoders.py` picks libx264 -> libopenh264 -> nvenc/qsv/amf -> h264_mf (bitrate mode). UNVERIFIED on a real LGPL build: check encoder choice, quality and frame counts. **No code signing** (`tauri.conf.json` has none, test-enforced). Beta users: Windows SmartScreen -> "More info" -> "Run anyway".
+- **Branding**: "סטודיו במהירות האור", footer "© גוגיאל — כל הזכויות שמורות" (`i18n/he.ts`); `productName`/`identifier` stay ASCII on purpose. `hebrewUi.test.ts` fails on untranslated fixed UI strings.
+- **Dev bridge**: `python -m podcast_engine dev-server --port 8765 [--workspace <dir>]` (127.0.0.1 only, Host/Origin guards, UI origins 5173/4173/1420 only, keys memory-only, `/media` with Range/206 inside the connected workspace). `npm run dev` auto-uses it (banner), else a mock.
+- **Player** (Review + Hub outputs): click a Short/keep row to preview and play, auto-stop/loop, Hebrew WebVTT from `review_data.cues` or the `.srt`, speed, +-5 s, volume, Space/Arrows, cut markers.
+- **`live_thought`** (transcribe + decide windows, throttled) shown as a grey pulsing line; **Free AI (auto)** toggle (`RunSettings.auto_free`: Flash/Flash-Lite only, fallback on 429/404/overload, 4.5 s pacing, active model in the X-Ray drawer); **>=80 % overlap dedup** of Short candidates; persona `editor_profile` + structured `few_shot` (+ `scripts/extract_shorts_examples.py`).
+
+## Run the live localhost preview
+```powershell
+cd backend; .venv\Scripts\python -m podcast_engine dev-server --port 8765 --workspace C:\Podcasts
+cd frontend; npm run dev        # open the printed http://localhost:5173 (banner confirms the bridge)
+```
+Hub: connect the workspace, open a project; add your Gemini key in Settings (kept in the dev-server's memory only).
+
 ## Tomorrow: after installing Rust (MSVC) + PyInstaller
-0. `git pull`-clean check: `git status` must be empty; `cargo` was never run on the Rust shell.
-1. `cd frontend/src-tauri; cargo test; cargo clippy --all-targets -- -D warnings` (fix whatever the compiler finds; the code was only reviewed by reading).
-2. `python backend/scripts/fetch_ffmpeg.py` then `python backend/scripts/bundle_sidecar.py` (<= 380 MB) then `cd frontend; npm run tauri build`.
+0. `git status` must be empty; `cargo` was never run on the Rust shell.
+1. `cd frontend/src-tauri; cargo test; cargo clippy --all-targets -- -D warnings` (fix whatever the compiler finds).
+2. `python backend/scripts/fetch_ffmpeg.py --url <pinned LGPL zip> --sha256 <hash>`, `python backend/scripts/bundle_sidecar.py` (<= 380 MB), `cd frontend; npm run tauri build`.
 3. `python backend/scripts/verify_release.py --smoke`.
+4. Human checks: VLC SRT; Premiere/Resolve imports; real Episode 81 with a live Gemini key (incl. `models.list`, Free AI auto); Process Explorer Job Object; 30-min no-sleep; clean-VM install; LGPL encoder quality; the player on a real multi-GB file.
 
 ## Added scope (5 KISS features, now in TASKS.md)
 1 cache cleanup (`clean_project_cache` + storage breakdown; Hub footer), 2 `Shorts_Rationale.md` + 1-line card rationale, 3 'Quiet X-Ray' processing view, 4 `Episode_Metrics.json` + 4-number strip, 5 inherit last project settings + pre-flight readiness light.

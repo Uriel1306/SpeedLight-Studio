@@ -49,7 +49,7 @@ def test_apply_drops_keeps_and_shorts_and_reanchors_inserts():
 def test_submission_is_validated_and_never_empties_the_timeline(tmp_path):
     st = tmp_path / ".studio"
     st.mkdir()
-    assert rd.write_overrides(st, {"drop_keeps": ["K2", "K2"], "drop_shorts": []}, decisions()) == {"drop_keeps": ["K2"], "drop_shorts": []}
+    assert rd.write_overrides(st, {"drop_keeps": ["K2", "K2"], "drop_shorts": []}, decisions()) == {"drop_keeps": ["K2"], "drop_shorts": [], "edges": {}, "short_titles": {}}
     assert rd.read_overrides(st)["drop_keeps"] == ["K2"]
     for bad in ({"drop_keeps": ["K9"]}, {"drop_keeps": "K1"}, {"drop_shorts": [1]}):
         with pytest.raises(EngineError) as e:
@@ -63,7 +63,7 @@ def test_submission_is_validated_and_never_empties_the_timeline(tmp_path):
 
 def test_corrupt_overrides_file_means_no_overrides(tmp_path):
     (tmp_path / rd.OVERRIDES).write_text("{not json", encoding="utf-8")
-    assert rd.read_overrides(tmp_path) == {"drop_keeps": [], "drop_shorts": []}
+    assert rd.read_overrides(tmp_path) == {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}}
 
 
 def project(tmp_path):
@@ -172,7 +172,7 @@ def test_overrides_belong_to_one_decisions_file(tmp_path):
     st.mkdir()
     rd.write_overrides(st, {"drop_keeps": ["K2"]}, decisions(), "key-A")
     assert rd.read_overrides(st, "key-A")["drop_keeps"] == ["K2"]
-    assert rd.read_overrides(st, "key-B") == {"drop_keeps": [], "drop_shorts": []}          # decide re-ran: ids mean something else now
+    assert rd.read_overrides(st, "key-B") == {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}}          # decide re-ran: ids mean something else now
     assert rd.has_stale_overrides(st, "key-B") and not rd.has_stale_overrides(st, "key-A")
     dec = rd.load_decisions(st, _write(tmp_path), "key-B")
     assert len(dec.keeps) == 3
@@ -252,3 +252,74 @@ def test_concurrent_previews_of_the_same_clip_render_once(tmp_path, monkeypatch)
     with ThreadPoolExecutor(4) as ex:
         res = list(ex.map(lambda _: preview.preview_clip(pdir, 1, 5)[0], range(4)))
     assert len(set(res)) == 1 and len(calls) == 1 and not list(res[0].parent.glob("*.part"))
+
+
+# ------------------------------------------------------------------ boundary nudges, alternatives, Short titles
+from podcast_engine.models.timeline import SnapRecord  # noqa: E402
+
+
+def with_alts() -> Decisions:
+    d = decisions()
+    return d.model_copy(update={"snaps": [
+        SnapRecord(anchor="L1.in", quote="q", word=150, time=1.0, score=88, margin=2, dt=0, confidence="yellow",
+                   alternatives=[{"w_start": 200, "w_end": 210, "time": 9.0, "score": 80}]),
+        SnapRecord(anchor="L1.out", quote="q", word=299, time=2.0, score=90, margin=20, dt=0, confidence="green")]})
+
+
+def test_edges_nudge_boundaries_and_titles_rename_shorts(tmp_path):
+    st = tmp_path / ".studio"
+    st.mkdir()
+    ov = rd.write_overrides(st, {"edges": {"K2": {"start": 151, "end": 298}}, "short_titles": {"Short_01": "  כותרת   חדשה "}}, with_alts(), "k", 600)
+    assert ov["edges"] == {"K2": {"start": 151, "end": 298}} and ov["short_titles"] == {"Short_01": "כותרת חדשה"}
+    dec = rd.load_decisions(st, _write(tmp_path), "k")
+    k2 = next(k for k in dec.keeps if k.id == "K2")
+    assert (k2.w_start, k2.w_end) == (151, 298) and dec.shorts[0]["title_he"] == "כותרת חדשה"
+    assert rd.read_overrides(st, "other")["edges"] == {}                       # tied to the decisions file like the drops
+
+
+def test_edge_edits_are_validated(tmp_path):
+    st = tmp_path / ".studio"
+    st.mkdir()
+    bad = [{"edges": {"K9": {"start": 1}}}, {"edges": {"K2": {"start": 700}}}, {"edges": {"K2": {"start": True}}},
+           {"edges": {"K2": {"start": 299, "end": 160}}},                       # start after end
+           {"edges": {"K2": {"start": 100}}},                                   # overlaps K1 (0..99)
+           {"edges": {"K2": {"end": 351}}},                                     # overlaps K3
+           {"edges": {"K2": {"start": 250 + 31}}},                              # too far from the engine's choice and not an alternative
+           {"edges": []}, {"short_titles": {"Nope": "x"}}, {"short_titles": {"Short_01": "  "}},
+           {"short_titles": {"Short_01": "x" * 81}}, {"short_titles": {"Short_01": "ab"}}]
+    for b in bad:
+        with pytest.raises(EngineError) as e:
+            rd.write_overrides(st, b, with_alts(), "k", 600)
+        assert e.value.code == "E_INVALID_ARGUMENT", b
+
+
+def test_an_offered_alternative_may_be_far_away_and_unchanged_edges_are_dropped(tmp_path):
+    st = tmp_path / ".studio"
+    st.mkdir()
+    d = with_alts().model_copy(update={"keeps": [Keep(id="K1", w_start=0, w_end=99, confidence="green"), Keep(id="K2", w_start=150, w_end=299, confidence="yellow"),
+                                                  Keep(id="K3", w_start=350, w_end=599, confidence="green")]})
+    ov = rd.write_overrides(st, {"edges": {"K2": {"start": 200, "end": 299}, "K1": {"start": 0}}}, d, "k", 600)
+    assert ov["edges"] == {"K2": {"start": 200}}                                # 200 is the engine's own alternative; end/K1 unchanged -> no-op
+
+
+def test_build_exposes_word_options_alternatives_and_the_dropped_ids():
+    tr = transcript()
+    ov = {"drop_keeps": ["K3"], "drop_shorts": [], "edges": {}, "short_titles": {}}
+    b = rd.build(rd.apply(with_alts(), ov, drops=False), tr, with_alts(), ov)
+    k2 = b["keeps"][1]
+    assert [o["w"] for o in k2["start_opts"]] == list(range(145, 156)) and k2["start_opts"][5]["t"] == tr.words[150].start
+    assert k2["end_opts"][5]["t"] == tr.words[299].end                          # an end edge uses the word's END time
+    assert [(a["edge"], a["w"], a["current"]) for a in k2["alternatives"]] == [("start", 150, True), ("start", 200, False)]
+    assert b["drop_keeps"] == ["K3"] and len(b["keeps"]) == 3                    # dropped keeps stay visible (and restorable)
+
+
+def test_review_key_changes_with_edges_and_titles(tmp_path):
+    from podcast_engine.pipeline import jobs
+
+    st = tmp_path / ".studio"
+    st.mkdir()
+    a = jobs.sha("review", rd.read_overrides(st, "k"))
+    rd.write_overrides(st, {"edges": {"K2": {"start": 151}}}, with_alts(), "k", 600)
+    b = jobs.sha("review", rd.read_overrides(st, "k"))
+    rd.write_overrides(st, {"short_titles": {"Short_01": "חדש"}}, with_alts(), "k", 600)
+    assert len({a, b, jobs.sha("review", rd.read_overrides(st, "k"))}) == 3

@@ -9,6 +9,7 @@ import numpy as np
 import soundfile as sf
 
 from ..core.atomic import write_json_atomic
+from ..core.encoders import h264_args
 from ..core.errors import EngineError
 from ..core.procs import ffprobe_json, find_tool, run, run_ffmpeg, vsync_flag
 from ..models.media import AudioStream, MediaInfo, VideoStream
@@ -143,7 +144,7 @@ def conform_cfr(src: Path, video: VideoStream, dst: Path, duration: float, ctx: 
     gop = max(1, round(num / den))
     tmp = dst.with_suffix(".part.mp4")
     run_ffmpeg(["-i", str(src), "-map", "0:v:0", "-an", "-vf", f"setpts=PTS-STARTPTS,fps={num}/{den}:round=near",
-                vsync_flag(), "cfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p",
+                vsync_flag(), "cfr", *h264_args("master"), "-pix_fmt", "yuv420p",
                 "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0", "-movflags", "+faststart", str(tmp)],
                duration_sec=duration, cancel=ctx.cancel, stage="ingest",
                on_progress=lambda f: ctx.progress("ingest", 5 + 25 * f))

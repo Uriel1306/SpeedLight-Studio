@@ -64,6 +64,10 @@
    "he": "אין מספיק מקום פנוי בדיסק",
    "retryable": false
   },
+  "E_ENCODER_MISSING": {
+   "he": "ל-FFmpeg המצורף אין מקודד H.264 זמין",
+   "retryable": false
+  },
   "E_FFPROBE": {
    "he": "קריאת פרטי המדיה נכשלה",
    "retryable": false

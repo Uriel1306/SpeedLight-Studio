@@ -222,3 +222,62 @@ def test_cloud_sync_folders_are_recognised():
     assert c("C:/Users/אורי/OneDrive - Contoso/x") == "OneDrive"
     assert c("D:/Dropbox/ep") == "Dropbox"
     assert c("C:/Users/אורי/Documents/boxing") is None and c("D:/podcasts") is None
+
+
+def test_beam_size_is_configurable_validated_and_part_of_the_cache_key(tmp_path):
+    from types import SimpleNamespace
+
+    from podcast_engine.models.persona import Persona
+    from podcast_engine.pipeline import transcribe
+
+    assert Persona.model_validate({"schema_version": 1, "show": {"name": "x", "language": "he", "hosts": []}}).asr.beam_size == 5
+    for bad in (0, 11):
+        with pytest.raises(Exception):
+            Persona.model_validate({"schema_version": 1, "show": {"name": "x", "language": "he", "hosts": []}, "asr": {"beam_size": bad}})
+    pdir = tmp_path / "p"
+    (pdir / ".studio").mkdir(parents=True)
+    src = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+    f = pdir / ".studio" / "editorial_persona.yaml"
+    f.write_text(src, encoding="utf-8")
+    ctx = SimpleNamespace(project_dir=pdir, state=SimpleNamespace(settings=SimpleNamespace(persona_path=None)))
+    assert transcribe.beam_size_of(ctx) == 5
+    f.write_text(src.replace("beam_size: 5", "beam_size: 1"), encoding="utf-8")
+    assert transcribe.beam_size_of(ctx) == 1
+    assert '"--beam", str(beam_size_of(ctx))' in Path(transcribe.__file__).read_text(encoding="utf-8")
+
+
+def test_every_concat_list_goes_through_the_escaping_helper():
+    src = (Path(__file__).resolve().parents[2] / "podcast_engine" / "export" / "master_render.py").read_text(encoding="utf-8")
+    assert "file '{" not in src and src.count("concat_line(p)") == 2
+
+
+ENCODERS = """ Encoders:
+ V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC (codec h264)
+ V....D libopenh264          OpenH264 H.264 / AVC (codec h264)
+ V....D h264_mf              H264 via MediaFoundation (codec h264)
+ A....D aac                  AAC
+"""
+
+
+def test_h264_encoder_selection_for_gpl_and_lgpl_builds(monkeypatch):
+    from podcast_engine.core import encoders as enc
+
+    monkeypatch.delenv("PODCASTSTUDIO_H264_ENCODER", raising=False)
+    have = enc.parse_encoders(ENCODERS)
+    assert have == {"libx264", "libopenh264", "h264_mf"}                      # audio encoders are not video encoders
+    assert enc.pick(have) == "libx264"
+    assert enc.pick(have - {"libx264"}) == "libopenh264"                      # the shipped LGPL build has no libx264
+    assert enc.pick({"h264_mf"}) == "h264_mf"
+    with pytest.raises(EngineError) as e:
+        enc.pick({"mpeg4"})
+    assert e.value.code == "E_ENCODER_MISSING"
+    assert enc.h264_args("master", encoder="libx264") == ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14"]
+    assert enc.h264_args("preview", encoder="libopenh264") == ["-c:v", "libopenh264", "-b:v", "2M"]
+    monkeypatch.setenv("PODCASTSTUDIO_H264_ENCODER", "h264_mf")
+    assert enc.pick(set()) == "h264_mf"
+
+
+def test_no_module_hardcodes_libx264_any_more():
+    base = Path(__file__).resolve().parents[2] / "podcast_engine"
+    bad = [str(p.relative_to(base)) for p in base.rglob("*.py") if p.name != "encoders.py" and "libx264" in p.read_text(encoding="utf-8")]
+    assert bad == []

@@ -47,7 +47,7 @@ def cache_key(ctx: jobs.JobContext) -> str:
 
         ep = auto_edit.effective(profiles.load_persona(ctx.project_dir, s.persona_path).persona, s)
         p = ep.llm
-        llm = [s.allow_cloud, p.provider, p.gemini.model if p.provider == "gemini" else p.anthropic.model, ep.shorts.model_dump()]
+        llm = [s.allow_cloud, p.provider, p.gemini.model if p.provider == "gemini" else p.anthropic.model, ep.shorts.model_dump(), s.auto_free]
     return jobs.sha("decide", VERSION, st.mode, ctx.state.stages["transcribe"].cache_key,
                     _fsha(ctx.abs(rep.path)) if rep and st.mode == "rough_cut" else None, _fsha(persona), _fsha(assets), llm)
 
@@ -164,7 +164,8 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
     persona = auto_edit.effective(loaded.persona, ctx.state.settings)
     ctx.progress("decide", 20)
     client = auto_edit.client_for(ctx, persona)
-    dec, warns = auto_edit.run(tr, persona, client, progress=lambda f: ctx.progress("decide", 20 + 65 * f), check=ctx.check_cancel)
+    dec, warns = auto_edit.run(tr, persona, client, progress=lambda f: ctx.progress("decide", 20 + 65 * f), check=ctx.check_cancel,
+                           thought=lambda t: ctx.thought("decide", t, every=0))
     if not dec.keeps:
         raise EngineError("E_TIMELINE_EMPTY")
     ctx.progress("decide", 90)
@@ -198,7 +199,7 @@ def run_review(ctx: jobs.JobContext) -> dict[str, str]:
     ov = review_data.read_overrides(ctx.studio, dk)
     if review_data.has_stale_overrides(ctx.studio, dk):
         ctx.warn("W_REVIEW_OVERRIDES_STALE")
-    human = bool(ov["drop_keeps"] or ov["drop_shorts"])
+    human = any(ov[k] for k in ("drop_keeps", "drop_shorts", "edges", "short_titles"))
     write_json_atomic(out, {"schema_version": 1, "auto_approved": not human, "overrides": ov}, keep_bak=False)
     if not human:
         ctx.state.stages["review"].warnings.append("W_REVIEW_AUTO_APPROVED")

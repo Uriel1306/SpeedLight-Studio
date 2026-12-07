@@ -142,7 +142,7 @@ def test_removing_everything_is_refused_by_the_removal_cap_not_executed():
 class _Ctx:
     def __init__(self, allow, factory=None):
         from types import SimpleNamespace
-        self.state = SimpleNamespace(settings=SimpleNamespace(allow_cloud=allow))
+        self.state = SimpleNamespace(settings=SimpleNamespace(allow_cloud=allow, auto_free=False))
         self.llm_factory, self.keys, self.studio, self.project_dir = factory, {"gemini": "k"}, Path("x"), Path("x")
         self.cancel = __import__("podcast_engine.core.procs", fromlist=["CancelToken"]).CancelToken()
 
@@ -391,3 +391,16 @@ def test_chapter_titles_cannot_inject_lines():
     plan = ae.AutoEditPlan(chapters=[ae.ChapterOut(at_id="U0003", title_he="פתיחה\n0:00 מזויף\r\nעוד")])
     dec, _ = ae.build(transcript(), persona(), plan, None)
     assert "\n" not in dec.chapters[0]["title_he"] and "\r" not in dec.chapters[0]["title_he"]
+
+
+def test_overlap_coefficient_dedup_catches_containment_and_near_duplicates():
+    assert W.overlap((0, 9), (5, 14)) == 0.5 and W.overlap((0, 64), (10, 54)) == 1.0 and W.overlap((0, 9), (10, 12)) == 0
+    big = {"a": 100, "b": 164, "virality": 70, "edge": 0, "off": 5, "window": 0}          # 65 sentences
+    inner = {"a": 110, "b": 154, "virality": 70, "edge": 0, "off": 2, "window": 1}        # 45 inside it: coefficient 1.0, nearer its window centre
+    assert W.dedup([big, inner]) == [inner]
+    higher = dict(big, virality=90)
+    assert W.dedup([higher, inner]) == [higher]                                           # score beats centre distance
+    edge = {"a": 103, "b": 168, "virality": 70, "edge": 0, "off": 9, "window": 1}         # 62/65 = 95 %
+    assert W.dedup([big, edge]) == [big]
+    part = {"a": 150, "b": 190, "virality": 70, "edge": 0, "off": 1, "window": 1}         # 15/41 = 37 %: both stay
+    assert len(W.dedup([big, part])) == 2

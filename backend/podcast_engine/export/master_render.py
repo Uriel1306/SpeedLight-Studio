@@ -19,6 +19,7 @@ import soundfile as sf
 
 from ..core import offsets as off
 from ..core import timebase as tb
+from ..core.encoders import h264_args
 from ..core.errors import Cancelled, EngineError
 from ..core.procs import CancelToken, ffprobe_json, run_ffmpeg, vsync_flag
 from ..models.timeline import OffsetMap, Segment
@@ -72,7 +73,7 @@ def reencode_frames(src: Path, ranges: list[tuple[int, int]], out: Path, rate: t
     """Fallback: select frames by number and re-encode (slow, always works)."""
     sel = "+".join(f"between(n\\,{a}\\,{b - 1})" for a, b in ranges)
     run_ffmpeg(["-i", str(src), "-an", "-vf", f"select='{sel}',setpts=N/({rate.num}/{rate.den})/TB", vsync_flag(), "passthrough",
-                "-r", f"{rate.num}/{rate.den}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p",
+                "-r", f"{rate.num}/{rate.den}", *h264_args("master"), "-pix_fmt", "yuv420p",
                 str(out)], duration_sec=duration, cancel=cancel, stage="export", on_progress=on_progress)
 
 
@@ -131,8 +132,8 @@ def render_video(omap: OffsetMap, project_dir: Path, work: Path, cancel: CancelT
     if not join_copy(files, out, expected, cancel):
         warn("W_JOIN_REENCODED")
         lst = work / "concat.txt"
-        lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in files), encoding="utf-8")
-        run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
+        lst.write_text("".join(concat_line(p) for p in files), encoding="utf-8")
+        run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(lst), *h264_args("master"),
                     "-pix_fmt", "yuv420p", "-r", f"{rate.num}/{rate.den}", str(out)], cancel=cancel, stage="export")
     return out
 
@@ -189,7 +190,7 @@ def join_copy(files: list[Path], out: Path, expected_frames: int, cancel: Cancel
             run_ffmpeg(["-i", str(f), "-map", "0:v:0", "-c", "copy", "-bsf:v", bsf, "-f", "mpegts", str(ts)], cancel=cancel, stage="export")
             tss.append(ts)
         lst = out.parent / "join.txt"
-        lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in tss), encoding="utf-8")
+        lst.write_text("".join(concat_line(p) for p in tss), encoding="utf-8")
         run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", "-bsf:a", "aac_adtstoasc", str(out)], cancel=cancel, stage="export")
         return count_frames(out) == expected_frames
     except Cancelled:

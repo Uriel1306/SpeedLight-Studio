@@ -50,6 +50,7 @@ class JobContext:
     cached_stages: list = field(default_factory=list)
     _last_save: float = 0.0
     _last_progress: float = 0.0
+    _last_thought: float = 0.0
     _t0: float = field(default_factory=time.monotonic)
 
     # ---- locations
@@ -91,6 +92,14 @@ class JobContext:
 
         self.emit("progress", stage=stage, percent=round(percent, 1), eta_sec=eta_sec, detail_code=detail_code,
                   detail_args=detail_args, rss_mb=round(psutil.Process().memory_info().rss / 2**20, 1))
+
+    def thought(self, stage: str, text_he: str, *, every: float = 0.7) -> None:
+        """`live_thought` event, at most ~1.4/s. Text only: never keys, never raw paths."""
+        now = time.monotonic()
+        if now - self._last_thought < every:
+            return
+        self._last_thought = now
+        self.emit("live_thought", stage=stage, text_he=" ".join(text_he.split())[:220])
 
     def warn(self, code: str, **args: Any) -> None:
         self.emit("warning", code=code, args=args, severity="low")

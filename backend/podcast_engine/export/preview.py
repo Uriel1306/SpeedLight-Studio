@@ -6,6 +6,7 @@ import os
 import threading
 from pathlib import Path
 
+from ..core.encoders import h264_args
 from ..core.errors import EngineError
 from ..core.procs import run_ffmpeg
 from ..workspace import projects
@@ -44,7 +45,7 @@ def _render(src: Path, src_in: float, src_out: float, out: Path, cancel=None) ->
     tmp = out.with_name(f"{out.stem}.{os.getpid()}.{threading.get_ident()}.part")
     try:
         run_ffmpeg(["-ss", f"{src_in:.3f}", "-t", f"{src_out - src_in:.3f}", "-i", str(src), "-vf", "scale=-2:480",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+                    *h264_args("preview"), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
                     "-movflags", "+faststart", "-f", "mp4", str(tmp)], cancel=cancel)
         os.replace(tmp, out)
     finally:

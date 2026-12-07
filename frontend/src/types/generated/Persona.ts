@@ -1,5 +1,6 @@
 /* GENERATED from backend/schemas by scripts/gen-types.mjs. DO NOT EDIT. */
 
+export type BeamSize = number;
 export type Hotwords = string[];
 export type Audience = string | null;
 export type MaxTitleChars = number;
@@ -15,10 +16,19 @@ export type BeforeMs = number;
 export type RemoveRetakes = boolean;
 export type RemoveTangents = boolean;
 export type TargetPauseMs = number;
+export type Conventions = string[];
+export type HookStyle = string;
+export type HumorTolerance = "low" | "medium" | "high";
+export type Pacing = string;
+export type TangentStrictness = "strict" | "balanced" | "loose";
 export type DurationSec = number | null;
 export type Excerpt = string;
 export type Hook = string;
-export type Kind = "positive" | "negative";
+export type IsGood = boolean | null;
+export type Kind = ("positive" | "negative") | null;
+export type Title = string;
+export type TranscriptExcerpt = string;
+export type WhyItFailed = string;
 export type WhyItWorked = string;
 export type WhyNot = string;
 export type FewShot = FewShot1[];
@@ -28,7 +38,7 @@ export type Model1 = string;
 export type Thinking = "off" | "low" | "medium" | "high";
 export type Provider = "gemini" | "anthropic";
 export type WindowMinutes = number;
-export type Pacing = "fast" | "balanced" | "relaxed";
+export type Pacing1 = "fast" | "balanced" | "relaxed";
 export type RedLines = string[];
 export type SchemaVersion = number;
 export type ApplyCleanup = boolean;
@@ -72,9 +82,10 @@ export interface Persona {
   audience?: Audience;
   chapters?: Chapters;
   cleanup?: Cleanup;
+  editor_profile?: EditorProfile;
   few_shot?: FewShot;
   llm?: LlmSettings;
-  pacing?: Pacing;
+  pacing?: Pacing1;
   red_lines?: RedLines;
   schema_version?: SchemaVersion;
   shorts?: Shorts;
@@ -85,6 +96,7 @@ export interface Persona {
   transcript_txt?: TranscriptTxt;
 }
 export interface Asr {
+  beam_size?: BeamSize;
   hotwords?: Hotwords;
 }
 export interface Chapters {
@@ -108,13 +120,27 @@ export interface Pads {
   before_ms?: BeforeMs;
 }
 /**
- * One short-form example the Shorts Hunter is shown (positive = what to pick, negative = what to avoid).
+ * Who the editor is: free Hebrew guidance injected into every editorial prompt.
+ */
+export interface EditorProfile {
+  conventions?: Conventions;
+  hook_style?: HookStyle;
+  humor_tolerance?: HumorTolerance;
+  pacing?: Pacing;
+  tangent_strictness?: TangentStrictness;
+}
+/**
+ * One short-form example the Shorts Hunter is shown. Either `is_good: true|false` or the older `kind: positive|negative`.
  */
 export interface FewShot1 {
   duration_sec?: DurationSec;
   excerpt?: Excerpt;
   hook: Hook;
-  kind: Kind;
+  is_good?: IsGood;
+  kind?: Kind;
+  title?: Title;
+  transcript_excerpt?: TranscriptExcerpt;
+  why_it_failed?: WhyItFailed;
   why_it_worked?: WhyItWorked;
   why_not?: WhyNot;
 }

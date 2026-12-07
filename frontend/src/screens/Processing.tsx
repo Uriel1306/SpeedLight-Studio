@@ -48,6 +48,9 @@ export function Processing() {
             );
           })}
         </ol>
+        {running && job.thought && (
+          <p data-testid="live-thought" role="status" aria-live="off" className="line-clamp-2 animate-pulse text-sm text-slate-500">{job.thought}</p>
+        )}
         <div className="flex items-center justify-between text-sm text-slate-400">
           <span>{running && eta !== null ? `זמן משוער שנותר: ${formatDuration(eta)}` : "\u00a0"}</span>
           {running && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>}
@@ -63,6 +66,7 @@ export function Processing() {
             <dt className="text-slate-400">רמת זיכרון</dt><dd><Bidi>{job.memoryTier ?? hardware?.memory_tier ?? "—"}</Bidi></dd>
             <dt className="text-slate-400">זיכרון פנוי</dt><dd><Bidi mono>{hardware ? `${hardware.ram_free_gb.toFixed(1)} GB` : "—"}</Bidi></dd>
             <dt className="text-slate-400">זיכרון המנוע</dt><dd><Bidi mono>{job.rssMb !== null ? formatBytes(job.rssMb * 1024 * 1024) : "—"}</Bidi></dd>
+            {job.autoModel && <><dt className="text-slate-400">מודל AI חינמי פעיל</dt><dd><Bidi mono>{job.autoModel}</Bidi></dd></>}
             <dt className="text-slate-400">תיקונים אוטומטיים</dt>
             <dd>
               {job.autoFixes.length === 0 && !drift ? "אין" : (

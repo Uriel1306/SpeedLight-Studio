@@ -281,6 +281,11 @@
           "default": null,
           "title": "Assets Map Sha256"
         },
+        "auto_free": {
+          "default": false,
+          "title": "Auto Free",
+          "type": "boolean"
+        },
         "llm": {
           "anyOf": [
             {
@@ -621,6 +626,7 @@
         "asr_chunk_sec": null,
         "assets_map_path": null,
         "assets_map_sha256": null,
+        "auto_free": false,
         "llm": null,
         "outputs": [
           "master",

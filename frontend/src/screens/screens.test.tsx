@@ -11,6 +11,13 @@ const emit = async (e: Record<string, unknown>) => { await act(async () => { bri
 
 beforeEach(async () => { bridge = await setupBridge(); });
 
+/** A review keep as the engine now sends it: words (10 per second) with 5 offered word boundaries on each side of both edges. */
+function kp(id: string, start: number, end: number, confidence = "green", tags: string[] = [], alternatives: unknown[] = []) {
+  const ws = Math.round(start * 10), we = Math.round(end * 10);
+  const opts = (w: number, t0: number) => Array.from({ length: 11 }, (_, i) => ({ w: w - 5 + i, t: Math.round((t0 + (i - 5) * 0.1) * 10) / 10 })).filter((o) => o.w >= 0);
+  return { id, start_sec: start, end_sec: end, confidence, tags, w_start: ws, w_end: we, start_opts: opts(ws, start), end_opts: opts(we, end), alternatives };
+}
+
 async function mountWithProject(over: Record<string, unknown> = {}) {
   render(<App />);
   await flush();
@@ -135,8 +142,8 @@ describe("Review: 4-metric strip + short rationale (KISS-2/4)", () => {
     await emit({ type: "episode_metrics", project_dir: "C:/ws/פרק 81", metrics: { schema_version: 1, raw_duration_sec: 6840, clean_duration_sec: 5170, saved_sec: 1670,
       saved_percent: 24.4, cut_count: 42, cuts_by_reason: {}, inserts: 0, shorts_count: 6, chapters_count: 5, confidence: { green: 38, yellow: 2, red: 0 }, mode: "auto", run_sec: 144,
       stages: { transcribe: { seconds: 0, cached: true } } } });
-    await emit({ type: "review_data", project_dir: "C:/ws/פרק 81", source_duration_sec: 6840, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
-      keeps: [{ id: "K01", start_sec: 0, end_sec: 60, confidence: "yellow", tags: ["sponsor"] }, { id: "K02", start_sec: 70, end_sec: 90, confidence: "green", tags: [] }],
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 6840, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+      keeps: [kp("K01", 0, 60, "yellow", ["sponsor"]), kp("K02", 70, 90, "green", [])],
       shorts: [{ id: "Short_01", title_he: "הוק", virality: 90, start_sec: 100, end_sec: 140, fit: "in_range", rationale_line: "פתיחה חזקה (ציון 90)" }] });
     expect(screen.getByTestId("metric-time").textContent).toBe("01:54:00 ← 01:26:10 (-24%)");
     expect(screen.getByTestId("metric-counts").textContent).toBe("42 חיתוכים • 6 שורטס");
@@ -238,8 +245,8 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
   it("a rejected submit_review never starts the re-run, and a double click sends one submission", async () => {
     await mountWithProject({ stage: "done", outputs: [{ kind: "master", name: "m.mp4", path: "output/m.mp4", size: 1, mtime: 1 }] });
     await act(async () => { await nav.open("C:/ws/פרק 81"); });
-    await emit({ type: "review_data", project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
-      keeps: [{ id: "K01", start_sec: 0, end_sec: 5, confidence: "green", tags: [] }, { id: "K02", start_sec: 6, end_sec: 9, confidence: "green", tags: [] }] });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
+      keeps: [kp("K01", 0, 5, "green", []), kp("K02", 6, 9, "green", [])] });
     fireEvent.click(screen.getByLabelText("לכלול K01"));
     const btn = screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" });
     fireEvent.click(btn);
@@ -285,8 +292,8 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
   it("dropping every keep is blocked", async () => {
     await mountWithProject({ stage: "done", outputs: [{ kind: "master", name: "m.mp4", path: "output/m.mp4", size: 1, mtime: 1 }] });
     await act(async () => { await nav.open("C:/ws/פרק 81"); });
-    await emit({ type: "review_data", project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
-      keeps: [{ id: "K01", start_sec: 0, end_sec: 5, confidence: "green", tags: [] }] });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
+      keeps: [kp("K01", 0, 5, "green", [])] });
     fireEvent.click(screen.getByLabelText("לכלול K01"));
     expect(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" })).toBeDisabled();
   });
@@ -294,7 +301,7 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
   it("review_data and previews of another project / an older request are ignored", async () => {
     await mountWithProject();
     await act(async () => { await nav.open("C:/ws/פרק 81"); });
-    await emit({ type: "review_data", project_dir: "C:/ws/אחר", source_duration_sec: 1, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [], keeps: [] });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/אחר", source_duration_sec: 1, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [], keeps: [] });
     expect(useApp.getState().review).toBeNull();
     useApp.getState().preview;
     (await import("../stores/app")).actions.preview(10, 20);
@@ -335,8 +342,8 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
     await emit({ type: "job_done", job: "j", outputs: [], duration_sec: 5 });
     expect(useApp.getState().screen).toBe("review");
     expect(bridge.commands("get_review").length).toBeGreaterThan(0);
-    await emit({ type: "review_data", project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
-      keeps: [{ id: "K01", start_sec: 0, end_sec: 5, confidence: "green", tags: [] }] });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
+      keeps: [kp("K01", 0, 5, "green", [])] });
     fireEvent.click(screen.getByRole("button", { name: "אישור וייצוא" }));
     await flush();
     await emit({ type: "ack", re: bridge.commands("submit_review")[0]!["id"] });
@@ -354,5 +361,96 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
     await flush();
     expect(JSON.stringify({ ...localStorage })).not.toContain("TYPED-SECRET");
     expect(bridge.invoked.find((i) => i.cmd === "set_api_key")?.args).toMatchObject({ provider: "gemini", key: "TYPED-SECRET" });
+  });
+});
+
+describe("Review editing: word nudges, alternatives, Short titles", () => {
+  async function openReview(keeps: unknown[], shorts: unknown[] = []) {
+    await mountWithProject({ stage: "done", outputs: [{ kind: "master", name: "m.mp4", path: "output/m.mp4", size: 1, mtime: 1 }] });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts, keeps });
+  }
+
+  it("±1 word moves a boundary, updates the duration live and sends absolute words on submit", async () => {
+    await openReview([kp("K01", 0, 5), kp("K02", 6, 9)]);
+    expect(screen.getByTestId("dur-K01").textContent).toContain("5.0");
+    fireEvent.click(screen.getByLabelText("סיום מילה אחורה K01"));
+    expect(screen.getByTestId("dur-K01").textContent).toContain("4.9");
+    fireEvent.click(screen.getByLabelText("התחלה מילה קדימה K02"));
+    expect(screen.getByTestId("dur-K02").textContent).toContain("2.9");
+    fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
+    await flush();
+    const sub = bridge.commands("submit_review")[0]!["review"] as Record<string, unknown>;
+    expect(sub["edges"]).toEqual({ K01: { start: 0, end: 49 }, K02: { start: 61, end: 90 } });
+  });
+
+  it("a boundary cannot cross its neighbour or leave the offered words", async () => {
+    await openReview([kp("K01", 0, 5), kp("K02", 5.1, 9)]);
+    expect(screen.getByLabelText("סיום מילה קדימה K01")).toBeDisabled();           // would touch K02's first word
+    for (let i = 0; i < 5; i++) fireEvent.click(screen.getByLabelText("סיום מילה אחורה K01"));
+    expect(screen.getByLabelText("סיום מילה אחורה K01")).toBeDisabled();           // only 5 words of context are offered
+  });
+
+  it("an alternative for an ambiguous boundary can be chosen from the dropdown", async () => {
+    const alt = [{ edge: "start", w: 0, t: 0, score: 88, current: true }, { edge: "start", w: 200, t: 20, score: 80, current: false }];
+    await openReview([kp("K01", 0, 5, "yellow", [], alt)]);
+    fireEvent.change(screen.getByLabelText("חלופות התחלה K01"), { target: { value: "200" } });
+    fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
+    await flush();
+    expect(((bridge.commands("submit_review")[0]!["review"] as Record<string, unknown>)["edges"] as Record<string, { start: number }>)["K01"]!.start).toBe(200);
+  });
+
+  it("Short titles are editable and submitted; unchanged state does not enable submit", async () => {
+    await openReview([kp("K01", 0, 5)], [{ id: "Short_01", title_he: "הוק", virality: 90, start_sec: 0, end_sec: 5, fit: "in_range", rationale_line: "x" }]);
+    expect(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("כותרת Short_01"), { target: { value: "כותרת חדשה" } });
+    fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
+    await flush();
+    expect((bridge.commands("submit_review")[0]!["review"] as Record<string, unknown>)["short_titles"]).toEqual({ Short_01: "כותרת חדשה" });
+  });
+
+  it("items dropped in an earlier review stay visible and restorable", async () => {
+    await mountWithProject({ stage: "done", outputs: [{ kind: "master", name: "m.mp4", path: "output/m.mp4", size: 1, mtime: 1 }] });
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    await emit({ type: "review_data", drop_keeps: ["K02"], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [], keeps: [kp("K01", 0, 5), kp("K02", 6, 9)] });
+    expect((screen.getByLabelText("לכלול K02") as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByLabelText("לכלול K02"));
+    fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
+    await flush();
+    expect((bridge.commands("submit_review")[0]!["review"] as Record<string, unknown>)["drop_keeps"]).toEqual([]);
+  });
+});
+
+describe("branding, live thoughts and click-to-play", () => {
+  it("shows the Hebrew brand in the header and the copyright footer", async () => {
+    await mountWithProject();
+    expect(screen.getByRole("button", { name: "סטודיו במהירות האור" })).toBeInTheDocument();
+    expect(screen.getByTestId("app-footer").textContent).toBe("© גוגיאל — כל הזכויות שמורות");
+  });
+
+  it("renders the latest live thought as a muted status line while a job runs", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); nav.go("processing"); });
+    await emit({ type: "job_accepted", job: "j", stages: [], memory_tier: "standard", warnings: [] });
+    expect(screen.queryByTestId("live-thought")).toBeNull();
+    await emit({ type: "live_thought", job: "j", stage: "transcribe", text_he: "מתמלל (חתיכה 4/12): ״שלום עולם״" });
+    expect(screen.getByTestId("live-thought").textContent).toBe("מתמלל (חתיכה 4/12): ״שלום עולם״");
+    await emit({ type: "log", job: "j", level: "info", code: "I_AUTO_MODEL", args: { model: "gemini-3.8-flash" } });
+    fireEvent.click(screen.getByRole("button", { name: /מה קורה מאחורה/ }));
+    expect(screen.getByTestId("xray-drawer").textContent).toContain("gemini-3.8-flash");
+  });
+
+  it("clicking a Short card or a keep row asks the engine for that range", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); nav.go("review"); });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+      keeps: [kp("K01", 0, 60), kp("K02", 70, 90)],
+      shorts: [{ id: "Short_01", title_he: "הוק", virality: 90, start_sec: 100, end_sec: 140, fit: "in_range", rationale_line: "x" }] });
+    fireEvent.click(screen.getByTestId("rationale-Short_01"));
+    await flush();
+    expect(bridge.commands("preview_request").at(-1)).toMatchObject({ src_in: 100, src_out: 140 });
+    fireEvent.click(screen.getByLabelText("נגן K02").closest("li")!);
+    await flush();
+    expect(bridge.commands("preview_request").at(-1)).toMatchObject({ src_in: 70, src_out: 90 });
   });
 });

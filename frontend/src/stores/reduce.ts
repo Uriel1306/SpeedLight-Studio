@@ -25,6 +25,8 @@ export interface JobView {
   durationSec: number | null;
   review: { keeps: number } | null;
   driftSec: number | null;
+  thought: string | null;       // the latest live_thought sentence (grey status line)
+  autoModel: string | null;     // the model Free AI (auto) is using right now
 }
 
 export type EngineHealth = "starting" | "ready" | "down";
@@ -57,7 +59,7 @@ const blankStage = (): StageView => ({ status: "pending", percent: 0, chunk: nul
 export function blankJob(): JobView {
   return {
     id: null, status: "idle", stages: Object.fromEntries(STAGES.map((s) => [s, blankStage()])) as Record<StageName, StageView>,
-    memoryTier: null, freeRamGb: null, rssMb: null, warnings: [], autoFixes: [], error: null, outputs: [], durationSec: null, review: null, driftSec: null,
+    memoryTier: null, freeRamGb: null, rssMb: null, warnings: [], autoFixes: [], error: null, outputs: [], durationSec: null, review: null, driftSec: null, thought: null, autoModel: null,
   };
 }
 
@@ -83,7 +85,7 @@ function upsertProject(list: ProjectSummary[], p: ProjectSummary): ProjectSummar
   return next;
 }
 
-const JOB_SCOPED = new Set<string>(["stage", "progress", "warning", "log", "job_done", "job_cancelled", "artifact"]);
+const JOB_SCOPED = new Set<string>(["stage", "progress", "live_thought", "warning", "log", "job_done", "job_cancelled", "artifact"]);
 
 export function reduce(s: AppData, e: Event): AppData {
   const d = { ...s, rawEvents: s.rawEvents + 1 };
@@ -157,6 +159,8 @@ export function reduce(s: AppData, e: Event): AppData {
         },
       };
     }
+    case "live_thought":
+      return { ...d, job: { ...d.job, thought: e.text_he } };
     case "warning":
     case "log": {
       const code = e.code;
@@ -165,6 +169,7 @@ export function reduce(s: AppData, e: Event): AppData {
       const job = { ...d.job };
       if (fix) job.autoFixes = [...job.autoFixes, code];
       if (e.type === "warning" && !fix) job.warnings = [...job.warnings, { code, args }];
+      if (code === "I_AUTO_MODEL" && typeof args["model"] === "string") job.autoModel = args["model"] as string;
       if (code === "I_REPORT_DRIFT" && typeof args["drift_sec"] === "number") job.driftSec = args["drift_sec"] as number;
       if (code === "W_TIER_CHANGED" && typeof args["tier"] === "string") job.memoryTier = args["tier"] as string;
       return { ...d, job };

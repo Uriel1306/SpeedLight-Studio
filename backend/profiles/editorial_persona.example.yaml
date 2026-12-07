@@ -7,6 +7,7 @@ show:
     - { id: A, name: "עינת", channel: left }
     - { id: B, name: "אלי", channel: right }
 asr:
+  beam_size: 5           # 5 = best Hebrew accuracy, 1 = fast draft
   hotwords: ["עינת", "אלי", "למי אכפת", "סופר-פארם", "ההסתדרות", "מעוניין"]
 subtitles: { max_chars_per_line: 42, max_lines: 2, max_cps: 17, rtl_mode: rlm, bom: true }
 cleanup:
@@ -35,13 +36,24 @@ llm:                    # allow_cloud is per project (.studio/project.json), not
   gemini: { model: "gemini-3.8-flash", thinking: low }
   anthropic: { model: "claude-sonnet-5-5", effort: medium }
 
-few_shot:               # short-form examples shown to the Shorts Hunter (positive = pick this, negative = avoid this)
-  - kind: positive
-    hook: "אף אחד לא מספר לך את זה על חיסכון"
-    excerpt: "ההוק פותח בטענה מפתיעה, ואחריה הסבר קצר עם מסקנה ברורה בסוף"
+editor_profile:          # מי העורך: הנחיות חופשיות בעברית שמוזרקות לכל פרומפט עריכה
+  pacing: "קצב מהיר, בלי הפסקות מתות"
+  humor_tolerance: medium        # low | medium | high : כמה בדיחות ושיחת צד לשמור
+  tangent_strictness: balanced   # strict | balanced | loose : כמה להקפיד לחתוך סטיות מהנושא
+  hook_style: "טענה מפתיעה או שאלה חדה בשנייה הראשונה"
+  conventions:                   # מוסכמות קבועות של התוכנית
+    - "הפרק נפתח תמיד בשלום קצר של המנחים"
+
+few_shot:                # דוגמאות לקליפים: is_good true = לבחור כזה, false = להימנע (טיוטה: scripts/extract_shorts_examples.py)
+  - is_good: true
+    title: "הטעות שכולם עושים בחיסכון"
     duration_sec: 45
+    hook: "אף אחד לא מספר לך את זה על חיסכון"
+    transcript_excerpt: "ההוק פותח בטענה מפתיעה, ואחריה הסבר קצר עם מסקנה ברורה בסוף"
     why_it_worked: "הוק בשנייה הראשונה, רעיון שלם אחד, סיום עם מסקנה"
-  - kind: negative
+  - is_good: false
+    title: "המשך הדיון מקודם"
+    duration_sec: 38
     hook: "אז כמו שאמרנו קודם..."
-    excerpt: "פתיחה שתלויה בהקשר שלא נשמע בקליפ"
-    why_not: "דורש הקשר קודם, אין הוק, נחתך באמצע מחשבה"
+    transcript_excerpt: "פתיחה שתלויה בהקשר שלא נשמע בקליפ"
+    why_it_failed: "דורש הקשר קודם, אין הוק, נחתך באמצע מחשבה"

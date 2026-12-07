@@ -1,4 +1,4 @@
-"""`python -m podcast_engine serve` (IPC sidecar) | `run <project_dir>` (headless CLI over the same orchestrator)."""
+"""`python -m podcast_engine serve` (IPC sidecar) | `run <project_dir>` (headless CLI) | `dev-server --port 8765` (127.0.0.1-only HTTP bridge)."""
 from __future__ import annotations
 
 import argparse
@@ -90,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("serve")
     sp.add_argument("--heartbeat-sec", type=float, default=5.0)
+    dp = sub.add_parser("dev-server", help="loopback-only HTTP bridge for `npm run dev` in a browser (127.0.0.1 only)")
+    dp.add_argument("--port", type=int, default=8765)
+    dp.add_argument("--workspace", default=None, help="connect this folder as the workspace at start (creates the marker)")
     rp = sub.add_parser("run")
     rp.add_argument("project_dir")
     rp.add_argument("--until", choices=["ingest", "transcribe", "decide", "review", "optimize", "export", "rough_cut"],
@@ -100,6 +103,11 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--settle-sec", type=float, default=None)
     rp.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "dev-server":
+        from . import devserver
+
+        sys.stdout.reconfigure(encoding="utf-8")
+        return devserver.main(a.port, a.workspace)
     return serve(a.heartbeat_sec) if a.cmd == "serve" else run(a)
 
 

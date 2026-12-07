@@ -28,6 +28,7 @@ class Show(Model):
 
 class Asr(Model):
     hotwords: list[str] = []
+    beam_size: int = Field(5, ge=1, le=10)         # 5 = best Hebrew accuracy; 1 = fast draft (greedy)
 
 
 class Subtitles(Model):
@@ -110,13 +111,36 @@ class LlmSettings(Model):
 
 
 class FewShot(Model):
-    """One short-form example the Shorts Hunter is shown (positive = what to pick, negative = what to avoid)."""
-    kind: Literal["positive", "negative"]
+    """One short-form example the Shorts Hunter is shown. Either `is_good: true|false` or the older `kind: positive|negative`."""
+    is_good: bool | None = None
+    kind: Literal["positive", "negative"] | None = None
+    title: str = ""                                    # the Short's title
     hook: str                                          # the first line a viewer hears
-    excerpt: str = ""                                  # a few transcript lines
+    transcript_excerpt: str = ""                       # a few transcript lines
+    excerpt: str = ""                                  # older name of transcript_excerpt
     duration_sec: int | None = Field(None, ge=5, le=180)
-    why_it_worked: str = ""                            # required for positive
-    why_not: str = ""                                  # required for negative
+    why_it_worked: str = ""                            # required for a good example
+    why_it_failed: str = ""                            # required for a bad example
+    why_not: str = ""                                  # older name of why_it_failed
+
+    @model_validator(mode="after")
+    def _normalise(self) -> "FewShot":
+        if self.is_good is None and self.kind is None:
+            raise ValueError("FEWSHOT_KIND_MISSING|few_shot|יש לציין is_good: true/false")
+        good = self.is_good if self.is_good is not None else self.kind == "positive"
+        self.is_good, self.kind = good, "positive" if good else "negative"
+        self.transcript_excerpt = self.transcript_excerpt or self.excerpt
+        self.why_it_failed = self.why_it_failed or self.why_not
+        return self
+
+
+class EditorProfile(Model):
+    """Who the editor is: free Hebrew guidance injected into every editorial prompt."""
+    pacing: str = ""                                   # e.g. "קצב מהיר, בלי הפסקות מתות"
+    humor_tolerance: Literal["low", "medium", "high"] = "medium"      # how much banter/jokes to keep
+    tangent_strictness: Literal["strict", "balanced", "loose"] = "balanced"   # how hard to cut off-topic tangents
+    hook_style: str = ""                               # e.g. "שאלה מפתיעה או טענה חריפה"
+    conventions: list[str] = []                        # recurring show conventions ("הפתיחה תמיד עם ...")
 
 
 class Persona(Model):
@@ -133,6 +157,7 @@ class Persona(Model):
     sponsors: list[Sponsor] = []
     sponsor_block_gap_sec: int = 300
     chapters: Chapters = Chapters()
+    editor_profile: EditorProfile = EditorProfile()
     few_shot: list[FewShot] = []
     llm: LlmSettings = LlmSettings()
 
@@ -158,11 +183,11 @@ def cross_field_errors(p: Persona, min_fps: float = MIN_FPS_FOR_CHECKS) -> list[
         out.append({"path": "cleanup.pads.after_ms", "code": "PADS_TOO_SHORT",
                     "he_message": f"ריפוד הסיום קצר מדי ל-J-cut ולהצלבה: נדרשים לפחות {need:.0f} מ״ש"})
     for i, ex in enumerate(p.few_shot):
-        if ex.kind == "positive" and not ex.why_it_worked.strip():
+        if ex.is_good and not ex.why_it_worked.strip():
             out.append({"path": f"few_shot[{i}].why_it_worked", "code": "FEWSHOT_WHY_MISSING",
                         "he_message": "בדוגמה חיובית חובה להסביר למה היא עבדה"})
-        if ex.kind == "negative" and not ex.why_not.strip():
-            out.append({"path": f"few_shot[{i}].why_not", "code": "FEWSHOT_WHY_MISSING",
+        if not ex.is_good and not ex.why_it_failed.strip():
+            out.append({"path": f"few_shot[{i}].why_it_failed", "code": "FEWSHOT_WHY_MISSING",
                         "he_message": "בדוגמה שלילית חובה להסביר למה היא נפסלה"})
     return out
 

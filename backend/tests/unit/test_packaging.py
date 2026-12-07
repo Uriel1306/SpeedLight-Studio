@@ -372,3 +372,14 @@ def test_release_checks_flag_missing_installer_binary_secrets_and_pyav_libs(tmp_
 def test_build_command_collects_native_libraries():
     cmd = " ".join(bs.build_command())
     assert "--collect-all faster_whisper" in cmd and "--collect-all ctranslate2" in cmd and "--collect-binaries av" in cmd
+
+
+def test_installer_config_has_no_code_signing_for_beta():
+    conf = (Path(__file__).resolve().parents[3] / "frontend" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
+    for key in ("certificateThumbprint", "signCommand", "timestampUrl"):
+        assert key not in conf
+
+
+def test_fetch_ffmpeg_defaults_to_the_lgpl_variant():
+    src = Path(ff.__file__).read_text(encoding="utf-8")
+    assert '"--variant", choices=("gpl", "lgpl"), default="lgpl"' in src

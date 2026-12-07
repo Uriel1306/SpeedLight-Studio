@@ -398,8 +398,10 @@ class Engine:
         if not rel:
             raise EngineError("E_INTERNAL", "חסר תמלול")
         tr = Transcript.model_validate_json(projects.resolve_path(pdir, rel).read_text(encoding="utf-8"))
-        dec = review_data.apply(self._decisions(pdir), review_data.read_overrides(projects.studio(pdir), state.stages["decide"].cache_key))
-        self.emit("review_data", re=c.id, project_dir=str(pdir), **review_data.build(dec, tr))
+        original = self._decisions(pdir)
+        ov = review_data.read_overrides(projects.studio(pdir), state.stages["decide"].cache_key)
+        self.emit("review_data", re=c.id, project_dir=str(pdir),
+                  **review_data.build(review_data.apply(original, ov, drops=False), tr, original, ov))
 
     def on_submit_review(self, c: m.SubmitReview) -> None:
         """Stores the human's drops; the UI then re-runs `from_stage=review` (cache keys include the overrides)."""
@@ -411,8 +413,10 @@ class Engine:
         with self._job_lock:
             if self._job is not None and self._job[2].is_alive():
                 raise EngineError("E_BUSY")
-        review_data.write_overrides(projects.studio(pdir), c.review, self._decisions(pdir),
-                                    projects.load_state(pdir).stages["decide"].cache_key)
+        state = projects.load_state(pdir)
+        rel = state.stages["transcribe"].artifacts.get("transcript")
+        n_words = len(Transcript.model_validate_json(projects.resolve_path(pdir, rel).read_text(encoding="utf-8")).words) if rel else None
+        review_data.write_overrides(projects.studio(pdir), c.review, self._decisions(pdir), state.stages["decide"].cache_key, n_words)
         self.ack(c)
 
     def on_preview_request(self, c: m.PreviewRequest) -> None:

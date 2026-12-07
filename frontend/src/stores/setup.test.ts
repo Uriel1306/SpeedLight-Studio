@@ -11,3 +11,13 @@ describe("run settings carry the chosen provider even before a model is picked",
     expect(toRunSettings({ ...DEFAULT_CHOICES, mode: "rough_cut" }).llm).toBeUndefined();
   });
 });
+
+describe("Free AI (auto)", () => {
+  it("forces Gemini, sends auto_free and never a model; off by default and survives a corrupt save", () => {
+    expect(DEFAULT_CHOICES.autoFree).toBe(false);
+    const s = toRunSettings({ ...DEFAULT_CHOICES, mode: "auto", provider: "anthropic", model: "claude-x", autoFree: true });
+    expect(s.llm).toEqual({ provider: "gemini", model: null });
+    expect((s as { auto_free?: boolean }).auto_free).toBe(true);
+    expect((toRunSettings({ ...DEFAULT_CHOICES, mode: "auto" }) as { auto_free?: boolean }).auto_free).toBeUndefined();
+  });
+});

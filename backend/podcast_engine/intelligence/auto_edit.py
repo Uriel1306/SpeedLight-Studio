@@ -70,14 +70,28 @@ def transcript_block(tr: Transcript) -> str:
     return "\n".join(f"{s.id} [{ts(s.start)}] {s.text}" for s in tr.sentences)
 
 
+HUMOR = {"low": "נמוכה — לקצץ בדיחות צדדיות", "medium": "בינונית", "high": "גבוהה — לשמור שיחה קלילה והומור"}
+TANGENT = {"strict": "קפדנית — לחתוך כל סטייה", "balanced": "מאוזנת", "loose": "רפויה — לשמור סטיות מעניינות"}
+
+
 def persona_block(p: Persona) -> str:
     L = [f"תוכנית: {p.show.name}", f"קהל יעד: {p.audience or '-'}", f"קצב: {p.pacing}"]
     if p.red_lines:
         L.append("קווים אדומים (לעולם לא לכלול):\n" + "\n".join(f"- {r}" for r in p.red_lines))
     if p.shorts.hook_rules:
         L.append("כללי הוק לקליפים:\n" + "\n".join(f"- {r}" for r in p.shorts.hook_rules))
+    ep = p.editor_profile
+    prof = [x for x in (f"קצב: {ep.pacing}" if ep.pacing else "", f"סבלנות להומור ובדיחות: {HUMOR[ep.humor_tolerance]}",
+                        f"קפדנות בחיתוך סטיות מהנושא: {TANGENT[ep.tangent_strictness]}",
+                        f"סגנון הוק: {ep.hook_style}" if ep.hook_style else "") if x]
+    L.append("פרופיל העורך:\n" + "\n".join(f"- {x}" for x in prof + [f"מוסכמת תוכנית: {c}" for c in ep.conventions]))
     for ex in p.few_shot:
-        L.append(f"דוגמה {'טובה' if ex.kind == 'positive' else 'רעה'} לקליפ: הוק=\"{ex.hook}\" — {ex.why_it_worked or ex.why_not}")
+        head = f"דוגמה {'טובה' if ex.is_good else 'רעה'} לקליפ: " + (f'כותרת="{ex.title}" ' if ex.title else "") + f'הוק="{ex.hook}"'
+        if ex.duration_sec:
+            head += f" ({ex.duration_sec} שנ׳)"
+        if ex.transcript_excerpt:
+            head += f"\n  קטע: {ex.transcript_excerpt}"
+        L.append(f"{head}\n  {'למה עבד' if ex.is_good else 'למה נכשל'}: {ex.why_it_worked if ex.is_good else ex.why_it_failed}")
     return "\n".join(L)
 
 
@@ -298,7 +312,11 @@ def window_block(tr: Transcript, w, n: int) -> str:
     return head + transcript_block(tr.model_copy(update={"sentences": tr.sentences[w.s0:w.s1 + 1]}))
 
 
-def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=None, check=None) -> tuple[AutoEditPlan, ShortsPlan | None, list[dict], list[str]]:
+def mmss(t: float) -> str:
+    return f"{int(t) // 60}:{int(t) % 60:02d}"
+
+
+def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=None, check=None, thought=None) -> tuple[AutoEditPlan, ShortsPlan | None, list[dict], list[str]]:
     """-> (merged cut plan, selected Shorts, LLM-rejected candidates, warnings)."""
     S = tr.sentences
     idx = {s.id: j for j, s in enumerate(S)}
@@ -311,7 +329,13 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     for w in wins:
         if check:
             check()
+        if thought:
+            thought(f"סורק חלון {w.index + 1}/{len(wins)} ({mmss(w.t0)}–{mmss(w.t1)})...")
         plans.append(client.generate(MAP_SYSTEM + ask + "\n\n" + persona_block(persona), window_block(tr, w, len(wins)), WindowPlan))
+        if thought:
+            p = plans[-1]
+            thought(f"חלון {w.index + 1}/{len(wins)} ({mmss(w.t0)}–{mmss(w.t1)}) — נמצאו {len(p.shorts)} מועמדים לשורט ו-"
+                    f"{sum(1 for r in p.removals if r.reason == 'retake')} טייקים חוזרים")
         if progress:
             progress((w.index + 1) / (len(wins) + (0 if single else 1)))
     warns: list[str] = []
@@ -343,7 +367,8 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
             sp = span(w, c.from_id, c.to_id)
             if sp:
                 pool.append({"a": sp[0], "b": sp[1], "virality": c.virality, "title_he": c.title_he, "hook": c.hook, "why_he": c.why_he,
-                             "window": w.index, "edge": int(sp[0] == w.s0 or sp[1] == w.s1) if not single else 0})
+                             "window": w.index, "edge": int(sp[0] == w.s0 or sp[1] == w.s1) if not single else 0,
+                             "off": abs((sp[0] + sp[1]) / 2 - w.center)})
     removals: list[Removal] = []
     for j in sorted(marks):
         if removals and idx[removals[-1].to_id] == j - 1 and removals[-1].reason == marks[j]:
@@ -390,12 +415,12 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     return AutoEditPlan(removals=removals, chapters=chapters, sponsors=sponsors), shorts, rejected, warns
 
 
-def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=None, check=None) -> tuple[Decisions, list[str]]:
+def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=None, check=None, thought=None) -> tuple[Decisions, list[str]]:
     """`client=None` = local-only: deterministic cleanup, no Shorts."""
     if client is None:
         dec, warns = build(tr, persona, None, None)
         return dec, warns + ["W_AUTO_LOCAL_ONLY"]
-    plan, shorts, rejected, warns = map_reduce(tr, persona, client, progress, check)
+    plan, shorts, rejected, warns = map_reduce(tr, persona, client, progress, check, thought)
     dec, w2 = build(tr, persona, plan, shorts, extra_rejected=rejected)
     return dec, list(dict.fromkeys(warns + w2))
 
@@ -428,6 +453,17 @@ def client_for(ctx, persona: Persona) -> LlmClient | None:
         return None
     prov = persona.llm.provider
     model = persona.llm.gemini.model if prov == "gemini" else persona.llm.anthropic.model
+    if ctx.state.settings.auto_free and ctx.llm_factory is None:
+        from .llm_client import FreeAutoClient
+
+        def one(m: str) -> LlmClient:
+            return make_client("gemini", m, allow_cloud=lambda: projects.load_meta(ctx.project_dir).allow_cloud, keys=ctx.keys,
+                               cache_dir=ctx.studio / "llm")
+
+        auto = FreeAutoClient(one, seed_model=persona.llm.gemini.model,
+                              on_model=lambda m: ctx.emit("log", level="info", code="I_AUTO_MODEL", args={"model": m}))
+        auto.set_sleep(ctx.cancel.sleep)
+        return auto
     if ctx.llm_factory is not None:
         return ctx.llm_factory(prov, model)
     client = make_client(prov, model, allow_cloud=lambda: projects.load_meta(ctx.project_dir).allow_cloud, keys=ctx.keys,

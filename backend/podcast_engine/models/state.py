@@ -83,6 +83,7 @@ class RunSettings(Model):
     outputs: list[str] = ["master", "srt_full", "transcript_txt", "xmeml", "fcpxml", "otio", "edl_markers", "report", "shorts"]
     allow_cloud: bool = True        # SNAPSHOT of project.json at job start; never the source of truth
     llm: LlmRef | None = None
+    auto_free: bool = False         # Free AI (auto): Gemini Flash / Flash-Lite only, automatic fallback, paced calls
     # advanced / test overrides
     asr_chunk_sec: float | None = Field(None, gt=1)
     preflight_settle_sec: float = Field(5.0, ge=0)

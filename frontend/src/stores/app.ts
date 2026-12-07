@@ -64,6 +64,9 @@ export const nav = {
   },
 };
 
+/** Absolute transcript word indices per keep; the engine ignores entries equal to its own choice and validates the rest. */
+export type ReviewEdges = Record<string, { start?: number; end?: number }>;
+
 let lastFromStage: string | undefined;
 
 /** Send a start_job; a dead engine must end the "starting" state instead of leaving it spinning. */
@@ -122,13 +125,13 @@ export const actions = {
   },
   cancel: () => engine.send({ type: "cancel" } as never),
   /** Human edits from Review: engine stores them in review.json, then optimize+export re-run from the saved decisions. */
-  async submitReview(dropKeeps: string[], dropShorts: string[]): Promise<void> {
+  async submitReview(dropKeeps: string[], dropShorts: string[], edges: ReviewEdges = {}, shortTitles: Record<string, string> = {}): Promise<void> {
     const { currentDir, choices, submitting } = get();
     if (!currentDir || submitting) return;
     set({ submitting: true });
     try {
       // The engine must accept the edits BEFORE the re-run, or the run would silently export without them.
-      await request({ type: "submit_review", review: { project_dir: currentDir, drop_keeps: dropKeeps, drop_shorts: dropShorts } });
+      await request({ type: "submit_review", review: { project_dir: currentDir, drop_keeps: dropKeeps, drop_shorts: dropShorts, edges, short_titles: shortTitles } });
     } catch (err) {
       set({ submitting: false, lastError: lastErrorOf(err) });
       return;

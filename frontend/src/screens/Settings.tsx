@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Badge, Bidi, Button, Card } from "../components/common/ui";
 import { ModelPicker } from "../components/settings/ModelPicker";
+import { APP_NAME, COPYRIGHT } from "../i18n/he";
 import { actions, nav, useApp } from "../stores/app";
 
 type Which = "persona" | "assets";
@@ -54,7 +55,9 @@ export function Settings() {
       <Card className="space-y-3"><h2 className="font-semibold">בינה מלאכותית</h2><ModelPicker /></Card>
       <YamlEditor which="persona" />
       <YamlEditor which="assets" />
-      <Card className="text-sm text-slate-400">
+      <Card className="text-sm text-slate-400" data-testid="about">
+        <div className="mb-1 font-semibold text-slate-200">אודות {APP_NAME}</div>
+        <div className="mb-2">{COPYRIGHT}</div>
         מנוע: <Bidi mono>{engine.version ?? "—"}</Bidi> · זיכרון: <Bidi>{hardware?.memory_tier ?? "—"}</Bidi> · מעבד: <Bidi mono>{hardware?.asr_device ?? "—"}</Bidi>
         <div><Button variant="ghost" className="mt-2" onClick={() => void actions.restartEngine()}>הפעלה מחדש של המנוע</Button></div>
       </Card>

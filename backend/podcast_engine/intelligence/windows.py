@@ -72,12 +72,19 @@ def iou(a: tuple[int, int], b: tuple[int, int]) -> float:
     return inter / ((a[1] - a[0] + 1) + (b[1] - b[0] + 1) - inter)
 
 
-def dedup(cands: list[dict], threshold: float = 0.5) -> list[dict]:
-    """Cross-window duplicates (sentence-index IoU > threshold) collapse to the better one: higher score, then a candidate
-    not clipped by its window edge, then the earlier window. Candidates: {a, b, virality, edge, window, ...}."""
+def overlap(a: tuple[int, int], b: tuple[int, int]) -> float:
+    """Overlap coefficient |A∩B| / min(|A|,|B|): a trimmed or extended copy of a Short still counts as the same Short."""
+    inter = min(a[1], b[1]) - max(a[0], b[0]) + 1
+    return max(inter, 0) / min(a[1] - a[0] + 1, b[1] - b[0] + 1)
+
+
+def dedup(cands: list[dict], threshold: float = 0.8) -> list[dict]:
+    """Cross-window duplicates (overlap coefficient >= threshold) collapse to the better one: higher score, then the one
+    nearer its own window's centre (`off`), then not clipped by a window edge, then the earlier window.
+    Candidates: {a, b, virality, edge, off, window, ...}."""
     kept: list[dict] = []
-    for c in sorted(cands, key=lambda c: (-c["virality"], c["edge"], c["window"], c["a"])):
-        if any(k["window"] != c["window"] and iou((k["a"], k["b"]), (c["a"], c["b"])) > threshold for k in kept):
+    for c in sorted(cands, key=lambda c: (-c["virality"], c.get("off", 0), c["edge"], c["window"], c["a"])):
+        if any(k["window"] != c["window"] and overlap((k["a"], k["b"]), (c["a"], c["b"])) >= threshold for k in kept):
             continue
         kept.append(c)
     return sorted(kept, key=lambda c: (c["a"], c["b"]))

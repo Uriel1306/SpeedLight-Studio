@@ -289,12 +289,30 @@ class ModelDownloadEv(Ev):
     finished: bool = False
 
 
+class WordOpt(Model):
+    w: int                     # absolute word index
+    t: float                   # the boundary's time (a start edge uses the word's start, an end edge its end)
+
+
+class ReviewAlt(Model):
+    edge: Literal["start", "end"]
+    w: int
+    t: float
+    score: float
+    current: bool
+
+
 class ReviewKeep(Model):
     id: str
     start_sec: float
     end_sec: float
     confidence: Literal["green", "yellow", "red"]
     tags: list[str]
+    w_start: int
+    w_end: int
+    start_opts: list[WordOpt]
+    end_opts: list[WordOpt]
+    alternatives: list[ReviewAlt]
 
 
 class ReviewShort(Model):
@@ -323,10 +341,18 @@ class ReviewSpan(Model):
     end_sec: float
 
 
+class ReviewCue(Model):
+    start: float
+    end: float
+    text: str
+
+
 class ReviewDataEv(Ev):
     type: Literal["review_data"] = "review_data"
     project_dir: str
     keeps: list[ReviewKeep]
+    drop_keeps: list[str]
+    drop_shorts: list[str]
     shorts: list[ReviewShort]
     chapters: list[ReviewChapter]
     markers: list[ReviewMarker]
@@ -334,6 +360,7 @@ class ReviewDataEv(Ev):
     unresolved_lines: int
     drift_sec: float
     source_duration_sec: float
+    cues: list[ReviewCue] = []        # transcript sentences: the UI builds the WebVTT subtitle overlay from them
 
 
 class PreviewReady(Ev):
@@ -444,6 +471,13 @@ class Progress(Ev):
     detail_args: dict = {}
 
 
+class LiveThought(Ev):
+    """A throttled, human-readable Hebrew sentence about what the engine is doing right now (grey status line)."""
+    type: Literal["live_thought"] = "live_thought"
+    stage: str
+    text_he: str
+
+
 class Log(Ev):
     type: Literal["log"] = "log"
     level: Literal["info", "warn"] = "info"
@@ -493,6 +527,6 @@ class Heartbeat(Ev):
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
                         ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
                         PersonaValidation, PersonaSaved, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
-                        Progress, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
+                        Progress, LiveThought, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]
 EVENT_ADAPTER: TypeAdapter = TypeAdapter(Event)

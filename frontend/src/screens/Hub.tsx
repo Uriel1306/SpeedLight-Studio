@@ -1,15 +1,17 @@
 import { useState } from "react";
 
+import { OutputPlayer, type PlayTarget } from "../components/hub/OutputPlayer";
 import { ProjectCard } from "../components/hub/ProjectCard";
 import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
 import { Bidi, Button, Card } from "../components/common/ui";
-import { formatBytes } from "../i18n/he";
+import { APP_NAME, formatBytes } from "../i18n/he";
 import { actions, useApp } from "../stores/app";
 
 export function Hub() {
   const { workspace, projects, lastCleaned } = useApp();
   const [name, setName] = useState("");
   const [manual, setManual] = useState("");
+  const [playing, setPlaying] = useState<PlayTarget | null>(null);
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">
       <Card className="flex flex-wrap items-center gap-3">
@@ -33,9 +35,11 @@ export function Hub() {
           <Button type="submit" disabled={!name.trim()}>פרויקט חדש</Button>
         </form>
       )}
+      {playing && <OutputPlayer target={playing} onClose={() => setPlaying(null)} />}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {projects.map((p) => <ProjectCard key={p.dir} p={p} />)}
+        {projects.map((p) => <ProjectCard key={p.dir} p={p} onPlay={setPlaying} />)}
       </div>
+      {!workspace.path && <p data-testid="welcome" className="text-slate-300">ברוכים הבאים ל{APP_NAME}. בחרו תיקיית עבודה כדי להתחיל.</p>}
       {workspace.path && projects.length === 0 && <p className="text-slate-400">אין פרויקטים בתיקייה. צרו פרויקט חדש והעתיקו אליו את קובץ הווידאו.</p>}
       <ReadOnlyFileViewer />
     </div>

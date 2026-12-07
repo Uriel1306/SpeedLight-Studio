@@ -1023,6 +1023,11 @@
           "default": null,
           "title": "Assets Map Sha256"
         },
+        "auto_free": {
+          "default": false,
+          "title": "Auto Free",
+          "type": "boolean"
+        },
         "llm": {
           "anyOf": [
             {

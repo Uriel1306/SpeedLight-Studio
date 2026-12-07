@@ -17,6 +17,11 @@ from ..models.transcript import Transcript
 
 OVERRIDES = "review_overrides.json"
 MAX_IDS = 5000
+MAX_NUDGE_WORDS = 30          # how far a boundary may sit from the engine's own choice (or an offered alternative)
+CTX_WORDS = 5                 # word boundaries offered on each side of an edge in the UI
+MAX_TITLE_CHARS = 80
+MAX_CUE_CHARS = 240            # subtitle overlay lines (client-side WebVTT) come straight from the transcript sentences
+EMPTY: dict = {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}}
 
 
 def overrides_path(studio: Path) -> Path:
@@ -33,24 +38,99 @@ def _raw(studio: Path) -> dict:
 
 def has_stale_overrides(studio: Path, decide_key: str | None) -> bool:
     raw = _raw(studio)
-    return bool(raw) and decide_key is not None and raw.get("decide_key") != decide_key and bool(raw.get("drop_keeps") or raw.get("drop_shorts"))
+    return bool(raw) and decide_key is not None and raw.get("decide_key") != decide_key and any(raw.get(k) for k in EMPTY)
 
 
-def read_overrides(studio: Path, decide_key: str | None = None) -> dict[str, list[str]]:
-    """Overrides are ids of ONE decisions file: if `decide` re-ran since they were written they no longer mean anything."""
-    out = {"drop_keeps": [], "drop_shorts": []}
+def read_overrides(studio: Path, decide_key: str | None = None) -> dict:
+    """Overrides are ids/words of ONE decisions file: if `decide` re-ran since they were written they mean nothing."""
+    out: dict = {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}}
     raw = _raw(studio)
     if not raw or (decide_key is not None and raw.get("decide_key") != decide_key):
         return out
-    for k in out:
+    for k in ("drop_keeps", "drop_shorts"):
         v = raw.get(k)
         out[k] = [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    edges = raw.get("edges")
+    if isinstance(edges, dict):
+        for kid, e in edges.items():
+            if isinstance(kid, str) and isinstance(e, dict):
+                clean = {side: int(e[side]) for side in ("start", "end") if isinstance(e.get(side), int) and not isinstance(e.get(side), bool)}
+                if clean:
+                    out["edges"][kid] = clean
+    titles = raw.get("short_titles")
+    if isinstance(titles, dict):
+        out["short_titles"] = {k: v for k, v in titles.items() if isinstance(k, str) and isinstance(v, str)}
     return out
 
 
-def write_overrides(studio: Path, review: dict, dec: Decisions, decide_key: str | None = None) -> dict[str, list[str]]:
-    """Validate a UI submission against the real decisions (unknown ids are an error, not silently ignored)."""
-    clean: dict[str, list[str]] = {}
+def _alt_words(dec: Decisions) -> dict[tuple[str, str], set[int]]:
+    """(keep id, 'start'|'end') -> the words the engine itself offered as alternatives for that boundary."""
+    out: dict[tuple[str, str], set[int]] = {}
+    for sn in dec.snaps:
+        if not sn.alternatives or sn.word is None:
+            continue
+        side = "start" if sn.anchor.endswith(".in") else "end"
+        for k in dec.keeps:
+            if (k.w_start if side == "start" else k.w_end) == sn.word:
+                out.setdefault((k.id, side), set()).update(a["w_start" if side == "start" else "w_end"] for a in sn.alternatives)
+    return out
+
+
+def _clean_edges(raw: object, dec: Decisions, n_words: int) -> dict[str, dict[str, int]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or len(raw) > MAX_IDS:
+        raise EngineError("E_INVALID_ARGUMENT", details={"field": "edges"})
+    by_id = {k.id: k for k in dec.keeps}
+    alts = _alt_words(dec)
+    out: dict[str, dict[str, int]] = {}
+    for kid, e in raw.items():
+        if kid not in by_id or not isinstance(e, dict):
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "edges", "unknown": str(kid)[:20]})
+        k = by_id[kid]
+        item: dict[str, int] = {}
+        for side, orig in (("start", k.w_start), ("end", k.w_end)):
+            if side not in e:
+                continue
+            w = e[side]
+            if not isinstance(w, int) or isinstance(w, bool) or not 0 <= w < n_words:
+                raise EngineError("E_INVALID_ARGUMENT", details={"field": "edges", "keep": kid, "side": side})
+            if w != orig and abs(w - orig) > MAX_NUDGE_WORDS and w not in alts.get((kid, side), set()):
+                raise EngineError("E_INVALID_ARGUMENT", details={"field": "edges", "keep": kid, "side": side, "reason": "too_far"})
+            if w != orig:
+                item[side] = w
+        if item:
+            out[kid] = item
+    eff = [(k.id, out.get(k.id, {}).get("start", k.w_start), out.get(k.id, {}).get("end", k.w_end)) for k in dec.keeps]
+    for idx, (kid, a, b) in enumerate(eff):
+        if a > b or (idx and a <= eff[idx - 1][2]) or (idx + 1 < len(eff) and b >= eff[idx + 1][1]):
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "edges", "keep": kid, "reason": "overlap"})
+    return out
+
+
+def _clean_titles(raw: object, dec: Decisions) -> dict[str, str]:
+    if raw is None:
+        return {}
+    known = {s["id"]: s.get("title_he", "") for s in dec.shorts}
+    if not isinstance(raw, dict) or len(raw) > MAX_IDS:
+        raise EngineError("E_INVALID_ARGUMENT", details={"field": "short_titles"})
+    out: dict[str, str] = {}
+    for sid, t in raw.items():
+        if sid not in known or not isinstance(t, str):
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "short_titles", "unknown": str(sid)[:20]})
+        t = " ".join(t.split())
+        if t == known[sid] or (not t and not known[sid]):
+            continue                                     # unchanged: never reject what the engine itself produced
+        if not t or len(t) > MAX_TITLE_CHARS or any(ord(c) < 32 for c in t):
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "short_titles", "short": sid})
+        if t != known[sid]:
+            out[sid] = t
+    return out
+
+
+def write_overrides(studio: Path, review: dict, dec: Decisions, decide_key: str | None = None, n_words: int | None = None) -> dict:
+    """Validate a UI submission against the real decisions (unknown ids/words are an error, not silently ignored)."""
+    clean: dict = {}
     for key, known in (("drop_keeps", {k.id for k in dec.keeps}), ("drop_shorts", {s["id"] for s in dec.shorts})):
         ids = review.get(key, [])
         if not isinstance(ids, list) or len(ids) > MAX_IDS or not all(isinstance(x, str) for x in ids):
@@ -61,13 +141,24 @@ def write_overrides(studio: Path, review: dict, dec: Decisions, decide_key: str 
         clean[key] = sorted(set(ids))
     if len(clean["drop_keeps"]) >= len(dec.keeps):
         raise EngineError("E_TIMELINE_EMPTY")
-    write_json_atomic(overrides_path(studio), {"schema_version": 1, "decide_key": decide_key, **clean}, keep_bak=False)
+    if n_words is None:
+        n_words = max([k.w_end for k in dec.keeps], default=0) + 1 + MAX_NUDGE_WORDS
+    clean["edges"] = _clean_edges(review.get("edges"), dec, n_words)
+    clean["short_titles"] = _clean_titles(review.get("short_titles"), dec)
+    write_json_atomic(overrides_path(studio), {"schema_version": 2, "decide_key": decide_key, **clean}, keep_bak=False)
     return clean
 
 
-def apply(dec: Decisions, overrides: dict[str, list[str]]) -> Decisions:
-    """Pure: drop the chosen keeps (and inserts anchored after them) and Shorts. Keeps keep their original ids."""
-    dk, ds = set(overrides.get("drop_keeps", [])), set(overrides.get("drop_shorts", []))
+def apply(dec: Decisions, overrides: dict, *, drops: bool = True) -> Decisions:
+    """Pure: boundary edits and Short titles, then (unless `drops=False`, used by the Review screen to keep dropped
+    items visible) drop the chosen keeps (and inserts anchored after them) and Shorts. Keeps keep their original ids."""
+    edges, titles = overrides.get("edges", {}), overrides.get("short_titles", {})
+    if edges or titles:
+        keeps = [k.model_copy(update={"w_start": edges[k.id].get("start", k.w_start), "w_end": edges[k.id].get("end", k.w_end)}) if k.id in edges else k
+                 for k in dec.keeps]
+        shorts = [{**s, "title_he": titles[s["id"]]} if s["id"] in titles else s for s in dec.shorts]
+        dec = dec.model_copy(update={"keeps": keeps, "shorts": shorts})
+    dk, ds = (set(overrides.get("drop_keeps", [])), set(overrides.get("drop_shorts", []))) if drops else (set(), set())
     if not dk and not ds:
         return dec
     keeps = [k for k in dec.keeps if k.id not in dk]
@@ -76,7 +167,8 @@ def apply(dec: Decisions, overrides: dict[str, list[str]]) -> Decisions:
     inserts = []
     for i in dec.inserts:
         if i.after_keep in dk:                          # re-anchor on the nearest surviving earlier keep, else at start
-            earlier = [k for k in dec.keeps if k.id not in dk and k.w_end < next(x.w_start for x in dec.keeps if x.id == i.after_keep)]
+            anchor = next(x for x in dec.keeps if x.id == i.after_keep)
+            earlier = [k for k in dec.keeps if k.id not in dk and k.w_end < anchor.w_start]
             i = i.model_copy(update={"after_keep": earlier[-1].id, "position": "after_keep"} if earlier
                              else {"after_keep": None, "position": "at_start"})
         inserts.append(i)
@@ -88,8 +180,9 @@ def load_decisions(studio: Path, decisions_file: Path, decide_key: str | None = 
     return apply(dec, read_overrides(studio, decide_key))
 
 
-def build(dec: Decisions, tr: Transcript) -> dict:
-    """Payload of the `review_data` event (seconds, not word indices)."""
+def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, overrides: dict | None = None) -> dict:
+    """Payload of the `review_data` event. `dec` has the edits applied but nothing dropped (dropped ids are listed apart so
+    the screen can show and restore them); `original` supplies the engine's own alternatives for ambiguous boundaries."""
     n = len(tr.words)
 
     def t0(i: int) -> float:
@@ -98,20 +191,38 @@ def build(dec: Decisions, tr: Transcript) -> dict:
     def t1(i: int) -> float:
         return tr.words[min(max(i, 0), n - 1)].end
 
+    def opts(w: int, edge_time) -> list[dict]:
+        return [{"w": i, "t": round(edge_time(i), 3)} for i in range(max(0, w - CTX_WORDS), min(n, w + CTX_WORDS + 1))]
+
+    alts: dict[tuple[str, str], list[dict]] = {}
+    for sn in (original or dec).snaps:
+        if not sn.alternatives or sn.word is None:
+            continue
+        side = "start" if sn.anchor.endswith(".in") else "end"
+        for k in (original or dec).keeps:
+            if (k.w_start if side == "start" else k.w_end) == sn.word:
+                cur = k.w_start if side == "start" else k.w_end
+                alts[(k.id, side)] = [{"w": cur, "t": round((t0 if side == "start" else t1)(cur), 3), "score": sn.score, "current": True}] + [
+                    {"w": a["w_start" if side == "start" else "w_end"], "t": round((t0 if side == "start" else t1)(a["w_start" if side == "start" else "w_end"]), 3),
+                     "score": a["score"], "current": False} for a in sn.alternatives]
     keeps = [{"id": k.id, "start_sec": round(t0(k.w_start), 3), "end_sec": round(t1(k.w_end), 3),
-              "confidence": k.confidence, "tags": list(k.tags)} for k in dec.keeps]
+              "confidence": k.confidence, "tags": list(k.tags), "w_start": k.w_start, "w_end": k.w_end,
+              "start_opts": opts(k.w_start, t0), "end_opts": opts(k.w_end, t1),
+              "alternatives": [{"edge": side, **x} for side in ("start", "end") for x in alts.get((k.id, side), [])]} for k in dec.keeps]
     shorts = [{"id": s["id"], "title_he": s.get("title_he", ""), "virality": s.get("virality", 0),
                "start_sec": round(t0(s["w_start"]), 3), "end_sec": round(t1(s["w_end"]), 3),
                "fit": s.get("fit", s.get("rationale", {}).get("fit", "in_range")), "rationale_line": rationale.one_line(s)}
               for s in dec.shorts]
     return {
         "keeps": keeps, "shorts": shorts,
+        "drop_keeps": list((overrides or {}).get("drop_keeps", [])), "drop_shorts": list((overrides or {}).get("drop_shorts", [])),
         "chapters": [{"at_sec": round(t0(c["at_word"]), 3), "title_he": c.get("title_he", "")} for c in dec.chapters],
         "markers": [{"category": m.category, "at_sec": round(t0(m.at_word if m.at_word is not None else 0), 3), "note": m.note}
                     for m in dec.markers],
         "sponsor_blocks": [{"start_sec": round(t0(b.w_start), 3), "end_sec": round(t1(b.w_end), 3)} for b in dec.sponsor_blocks],
         "unresolved_lines": len(dec.unresolved_lines), "drift_sec": dec.drift.drift_sec,
         "source_duration_sec": round(t1(n - 1), 3) if n else 0.0,
+        "cues": [{"start": round(s.start, 3), "end": round(s.end, 3), "text": s.text[:MAX_CUE_CHARS]} for s in tr.sentences],
     }
 
 

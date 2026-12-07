@@ -5,6 +5,7 @@ import { formatBytes, OUTPUT_HE } from "../../i18n/he";
 import { actions, nav } from "../../stores/app";
 import type { ProjectSummary } from "../../types/protocol";
 import { Badge, Bidi, Button, Card, Progress } from "../common/ui";
+import type { PlayTarget } from "./OutputPlayer";
 
 const STAGE_TEXT: Record<string, { text: string; tone: "neutral" | "ok" | "warn" | "bad" | "info" }> = {
   awaiting_input: { text: "ממתין לקבצים", tone: "neutral" }, ready: { text: "מוכן להרצה", tone: "info" }, running: { text: "בעיבוד", tone: "info" },
@@ -16,7 +17,7 @@ const STAGE_TEXT: Record<string, { text: string; tone: "neutral" | "ok" | "warn"
 
 const RUNNING = new Set(["ingest", "transcribe", "decide", "optimize", "export"]);
 
-export function ProjectCard({ p }: { p: ProjectSummary }) {
+export function ProjectCard({ p, onPlay }: { p: ProjectSummary; onPlay?: (t: PlayTarget) => void }) {
   const [confirm, setConfirm] = useState(false);
   const st = STAGE_TEXT[p.stage] ?? { text: p.stage, tone: "neutral" as const };
   const rationale = p.outputs.find((o) => o.kind === "shorts_rationale");
@@ -36,6 +37,11 @@ export function ProjectCard({ p }: { p: ProjectSummary }) {
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => void nav.open(p.dir)}>{p.stage === "done" ? "פתיחה לבדיקה" : "פתיחה"}</Button>
         {rationale && <Button variant="ghost" onClick={() => void actions.view(`${p.dir}/${rationale.path}`.replace(/\\/g, "/"))}>נימוקי הקליפים</Button>}
+        {onPlay && p.outputs.filter((o) => o.kind === "master" || o.kind === "short").slice(0, 6).map((o) => {
+          const srt = o.kind === "master" ? p.outputs.find((x) => x.kind === "srt_full") : undefined;
+          return <Button key={o.path} variant="ghost" aria-label={`נגן ${OUTPUT_HE[o.kind] ?? o.name}`}
+                         onClick={() => onPlay({ path: `${p.dir}/${o.path}`.replace(/\\/g, "/"), label: `${OUTPUT_HE[o.kind] ?? o.name}`, srtPath: srt ? `${p.dir}/${srt.path}`.replace(/\\/g, "/") : undefined })}>▶ {o.kind === "master" ? "נגן פודקאסט" : "נגן קליפ"}</Button>;
+        })}
         {report && <Button variant="ghost" onClick={() => void actions.view(`${p.dir}/${report.path}`.replace(/\\/g, "/"))}>דוח זמנים</Button>}
       </div>
       <footer data-testid="storage-footer" className="mt-auto flex flex-wrap items-center gap-2 border-t border-ink-700 pt-2 text-xs text-slate-400">

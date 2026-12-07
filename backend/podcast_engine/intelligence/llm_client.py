@@ -295,3 +295,91 @@ def make_client(provider: str, model: str, *, allow_cloud: bool, keys: dict[str,
     if cls is None:
         raise EngineError("E_INVALID_ARGUMENT", details={"provider": provider})
     return cls(allow_cloud=allow_cloud, api_key=keys.get(provider), model=model, cache_dir=cache_dir, **kw)
+
+
+# ------------------------------------------------------------------------------------------------ Free AI (auto)
+FREE_PACING_SEC = 4.5
+_FREE_RE = re.compile(r"flash", re.I)
+_PAID_RE = re.compile(r"pro|ultra|opus|exp-", re.I)
+
+
+def free_tier_order(models: list[ModelInfo]) -> list[str]:
+    """Gemini Flash / Flash-Lite ids only (never Pro/Ultra), newest version first, plain Flash before Flash-Lite of the same version."""
+    def key(mid: str) -> tuple[float, int, str]:
+        m = re.search(r"(\d+(?:\.\d+)?)", mid)
+        return (-(float(m.group(1)) if m else 0.0), 1 if "lite" in mid.lower() else 0, mid)
+
+    return sorted((m.id for m in models if _FREE_RE.search(m.id) and not _PAID_RE.search(m.id)), key=key)
+
+
+class FreeAutoClient:
+    """`auto_free`: discover the key's Flash/Flash-Lite models, fall back to the next on 429/404, pace calls ~4.5 s apart.
+    Same `generate()` contract as `LlmClient`; the key stays inside the inner Gemini clients."""
+    provider = "gemini"
+
+    def __init__(self, factory: Callable[[str], LlmClient], *, seed_model: str | None = None, on_model: Callable[[str], None] | None = None,
+                 pacing_sec: float = FREE_PACING_SEC, clock: Callable[[], float] = time.monotonic):
+        self._factory, self._seed, self._on_model = factory, seed_model, on_model
+        self._pacing, self._clock = pacing_sec, clock
+        self._order: list[str] | None = None
+        self._i = 0
+        self._last = float("-inf")
+        self._sleep: Callable[[float], None] = time.sleep
+        self.model = seed_model or ""
+        self.calls = 0
+
+    def set_sleep(self, fn: Callable[[float], None]) -> None:
+        self._sleep = fn
+
+    def __repr__(self) -> str:
+        return f"FreeAutoClient(model={self.model!r})"
+
+    def _client(self, model: str, last: bool = False) -> LlmClient:
+        c = self._factory(model)
+        if not last:
+            c.max_retries = 1                                   # fall back to the next model instead of waiting minutes on one
+        c.set_sleep(self._sleep)
+        return c
+
+    def _discover(self) -> list[str]:
+        if self._order is None:
+            try:
+                order = free_tier_order(self._client(self._seed or "gemini-flash-latest").list_models())
+            except EngineError as e:
+                if e.code in ("E_LOCAL_ONLY", "E_API_KEY_MISSING", "E_API_AUTH"):
+                    raise
+                order = []
+            if not order and self._seed and _FREE_RE.search(self._seed) and not _PAID_RE.search(self._seed):
+                order = [self._seed]
+            if not order:
+                raise EngineError("E_API_MODEL_UNAVAILABLE", details={"provider": "gemini", "auto_free": True})
+            self._order = order
+        return self._order
+
+    def generate(self, system: str, user: str, schema: type[T], *, cache: bool = True) -> T:
+        order = self._discover()
+        last: EngineError | None = None
+        while self._i < len(order):
+            model = order[self._i]
+            wait = self._last + self._pacing - self._clock()
+            if wait > 0:
+                self._sleep(wait)
+            inner = self._client(model, last=self._i + 1 >= len(order))
+            if model != self.model:
+                self.model = model
+                if self._on_model:
+                    self._on_model(model)
+            try:
+                out = inner.generate(system, user, schema, cache=cache)
+            except EngineError as e:
+                if e.code in ("E_API_RATE_LIMIT", "E_API_MODEL_UNAVAILABLE", "E_API_OVERLOADED") and self._i + 1 < len(order):
+                    last = e
+                    self._i += 1
+                    self._last = self._clock()
+                    continue
+                raise
+            if inner.calls:
+                self._last = self._clock()
+                self.calls += inner.calls
+            return out
+        raise last or EngineError("E_API_MODEL_UNAVAILABLE", details={"provider": "gemini", "auto_free": True})

@@ -38,9 +38,16 @@ export function ModelPicker() {
 
   return (
     <div className="space-y-3" data-testid="model-picker">
+      <label className="flex items-start gap-2 rounded-lg border border-ink-700 bg-ink-950 p-3 text-sm">
+        <input type="checkbox" aria-label="מצב AI חינמי אוטומטי" checked={choices.autoFree} onChange={(e) => actions.setChoices({ autoFree: e.target.checked, ...(e.target.checked ? { provider: "gemini" as const, model: null } : {}) })} />
+        <span>
+          <span className="font-semibold">✨ מצב AI חינמי אוטומטי (Gemini Free)</span>
+          <span className="block text-slate-400">בוחר לבד רק מודלי Flash / Flash-Lite, עובר למודל הבא כשיש חריגת מכסה או שהמודל לא קיים, ומשהה מעט בין הקריאות. אין צורך לבחור מודל.</span>
+        </span>
+      </label>
       <label className="block text-sm">
         <span className="mb-1 block text-slate-300">ספק</span>
-        <select aria-label="ספק" value={provider} onChange={(e) => { setTypedKey(""); actions.setChoices({ provider: e.target.value as Provider, model: null }); }}
+        <select aria-label="ספק" value={provider} disabled={choices.autoFree} onChange={(e) => { setTypedKey(""); actions.setChoices({ provider: e.target.value as Provider, model: null }); }}
                 className="w-full rounded-lg border border-ink-700 bg-ink-950 px-3 py-2">
           {(Object.keys(PROVIDER_HE) as Provider[]).map((p) => <option key={p} value={p}>{PROVIDER_HE[p]}</option>)}
         </select>
@@ -56,6 +63,7 @@ export function ModelPicker() {
         {keys[provider] && <Button variant="ghost" onClick={() => void actions.deleteKey(provider)}>מחיקה</Button>}
       </div>
 
+      {!choices.autoFree && <>
       <div className="flex items-end gap-2">
         <label className="block flex-1 text-sm">
           <span className="mb-1 block text-slate-300">מודל</span>
@@ -92,6 +100,8 @@ export function ModelPicker() {
         </span>
         {effective && <Bidi mono>{effective}</Bidi>}
       </div>
+      </>}
+      {choices.autoFree && <p className="text-sm text-slate-400">המודל הפעיל ייבחר אוטומטית ויוצג במסך העיבוד, בחלונית ״מה קורה מאחורה״.</p>}
     </div>
   );
 }

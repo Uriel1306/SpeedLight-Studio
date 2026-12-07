@@ -186,6 +186,7 @@ export type AllowCloud1 = boolean;
 export type AsrChunkSec = number | null;
 export type AssetsMapPath = string | null;
 export type AssetsMapSha256 = string | null;
+export type AutoFree = boolean;
 export type Model = string | null;
 export type Provider2 = "gemini" | "anthropic";
 export type Outputs = string[];
@@ -443,6 +444,7 @@ export interface RunSettings {
   asr_chunk_sec?: AsrChunkSec;
   assets_map_path?: AssetsMapPath;
   assets_map_sha256?: AssetsMapSha256;
+  auto_free?: AutoFree;
   llm?: LlmRef | null;
   outputs?: Outputs;
   persona_path?: PersonaPath;

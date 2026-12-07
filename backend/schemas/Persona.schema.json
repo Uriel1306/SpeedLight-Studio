@@ -25,6 +25,13 @@
     "Asr": {
       "additionalProperties": false,
       "properties": {
+        "beam_size": {
+          "default": 5,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Beam Size",
+          "type": "integer"
+        },
         "hotwords": {
           "default": [],
           "items": {
@@ -162,9 +169,55 @@
       "title": "CropBox",
       "type": "object"
     },
+    "EditorProfile": {
+      "additionalProperties": false,
+      "description": "Who the editor is: free Hebrew guidance injected into every editorial prompt.",
+      "properties": {
+        "conventions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Conventions",
+          "type": "array"
+        },
+        "hook_style": {
+          "default": "",
+          "title": "Hook Style",
+          "type": "string"
+        },
+        "humor_tolerance": {
+          "default": "medium",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Humor Tolerance",
+          "type": "string"
+        },
+        "pacing": {
+          "default": "",
+          "title": "Pacing",
+          "type": "string"
+        },
+        "tangent_strictness": {
+          "default": "balanced",
+          "enum": [
+            "strict",
+            "balanced",
+            "loose"
+          ],
+          "title": "Tangent Strictness",
+          "type": "string"
+        }
+      },
+      "title": "EditorProfile",
+      "type": "object"
+    },
     "FewShot": {
       "additionalProperties": false,
-      "description": "One short-form example the Shorts Hunter is shown (positive = what to pick, negative = what to avoid).",
+      "description": "One short-form example the Shorts Hunter is shown. Either `is_good: true|false` or the older `kind: positive|negative`.",
       "properties": {
         "duration_sec": {
           "anyOf": [
@@ -189,12 +242,47 @@
           "title": "Hook",
           "type": "string"
         },
-        "kind": {
-          "enum": [
-            "positive",
-            "negative"
+        "is_good": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "title": "Kind",
+          "default": null,
+          "title": "Is Good"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "positive",
+                "negative"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "title": {
+          "default": "",
+          "title": "Title",
+          "type": "string"
+        },
+        "transcript_excerpt": {
+          "default": "",
+          "title": "Transcript Excerpt",
+          "type": "string"
+        },
+        "why_it_failed": {
+          "default": "",
+          "title": "Why It Failed",
           "type": "string"
         },
         "why_it_worked": {
@@ -209,7 +297,6 @@
         }
       },
       "required": [
-        "kind",
         "hook"
       ],
       "title": "FewShot",
@@ -546,6 +633,7 @@
     "asr": {
       "$ref": "#/$defs/Asr",
       "default": {
+        "beam_size": 5,
         "hotwords": []
       }
     },
@@ -584,6 +672,16 @@
         "remove_retakes": true,
         "remove_tangents": false,
         "target_pause_ms": 250
+      }
+    },
+    "editor_profile": {
+      "$ref": "#/$defs/EditorProfile",
+      "default": {
+        "conventions": [],
+        "hook_style": "",
+        "humor_tolerance": "medium",
+        "pacing": "",
+        "tangent_strictness": "balanced"
       }
     },
     "few_shot": {

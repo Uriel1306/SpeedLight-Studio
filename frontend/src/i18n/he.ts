@@ -1,5 +1,8 @@
 import catalog from "../types/generated/errorCatalog.json";
 
+export const APP_NAME = "סטודיו במהירות האור";
+export const COPYRIGHT = "© גוגיאל — כל הזכויות שמורות";
+
 /** Hebrew text for an engine error/warning code. Unknown codes fall back to the code itself (never to English prose). */
 export function codeText(code: string, fallback?: string): string {
   const c = catalog as { errors: Record<string, { he: string }>; warnings: Record<string, string> };
