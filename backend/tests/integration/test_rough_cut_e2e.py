@@ -25,7 +25,7 @@ def transcribed(tmp_path_factory, short_clip, tiny_model) -> Path:
     root.mkdir()
     pdir, _ = projects.create_project(root, "רף קאט")
     shutil.copy(short_clip, pdir / "input" / "פרק.mp4")
-    env = {"PODCASTSTUDIO_HOME": str(base / "home"), "PODCASTSTUDIO_ASR_MODEL": str(tiny_model)}
+    env = {"PODCASTSTUDIO_HOME": str(base / "home"), "PODCASTSTUDIO_ASR_MODEL": str(tiny_model), "PODCASTSTUDIO_NO_HOTWORDS": "1"}
     r = cli(pdir, "--until", "transcribe", "--chunk-sec", "30", env_extra=env)
     assert r.returncode == 0, r.stdout[-500:] + r.stderr[-500:]
     (pdir / "env.json").write_text(json.dumps(env), encoding="utf-8")
