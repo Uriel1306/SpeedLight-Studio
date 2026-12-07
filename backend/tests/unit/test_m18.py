@@ -23,6 +23,15 @@ JPEG = b"\xff\xd8"
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg missing")
 
 
+@pytest.fixture(autouse=True)
+def _unlimited_budget():
+    """These tests exercise the Gemini call path itself: the default ₪0 cap (free models only) is covered in test_budget.py."""
+    from podcast_engine.intelligence import budget
+
+    budget.set_cap(None)
+
+
+
 @pytest.fixture()
 def clip(tmp_path) -> Path:
     """A 4 s 320x180 test pattern inside a Hebrew folder (the real paths are Hebrew)."""
