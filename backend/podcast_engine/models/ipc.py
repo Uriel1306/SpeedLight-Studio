@@ -360,6 +360,7 @@ class ReviewDataEv(Ev):
     unresolved_lines: int
     drift_sec: float
     source_duration_sec: float
+    warnings: list[str] = []          # stage warning codes worth showing next to the review (e.g. W_AUDIO_SYNC_LOW)
     cues: list[ReviewCue] = []        # transcript sentences: the UI builds the WebVTT subtitle overlay from them
 
 

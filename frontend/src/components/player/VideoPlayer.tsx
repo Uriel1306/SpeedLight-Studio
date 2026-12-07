@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { atRangeEnd, clamp, clockLabel, RATES, SKIP_SEC, toVtt, type Cue, type Span } from "../../lib/player";
 import { Bidi } from "../common/ui";
@@ -27,8 +27,13 @@ export function VideoPlayer({ src, range = null, cues = [], markers = [], loopab
   const [subs, setSubs] = useState(true);
   const lo = range?.start ?? 0;
   const hi = range && Number.isFinite(range.end) ? range.end : dur;
-  const vtt = useMemo(() => (cues.length ? URL.createObjectURL(new Blob([toVtt(cues)], { type: "text/vtt" })) : null), [cues]);
-  useEffect(() => () => { if (vtt) URL.revokeObjectURL(vtt); }, [vtt]);
+  const [vtt, setVtt] = useState<string | null>(null);
+  useEffect(() => {                                            // created and revoked by the same effect: StrictMode's mount/unmount/mount can never leave a dead URL
+    if (!cues.length) { setVtt(null); return; }
+    const u = URL.createObjectURL(new Blob([toVtt(cues)], { type: "text/vtt" }));
+    setVtt(u);
+    return () => URL.revokeObjectURL(u);
+  }, [cues]);
 
   const seek = useCallback((to: number) => {
     const v = ref.current;

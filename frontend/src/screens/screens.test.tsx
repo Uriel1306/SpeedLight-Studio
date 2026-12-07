@@ -454,3 +454,17 @@ describe("branding, live thoughts and click-to-play", () => {
     expect(bridge.commands("preview_request").at(-1)).toMatchObject({ src_in: 70, src_out: 90 });
   });
 });
+
+describe("audit: Review shows Hebrew labels and the audio-sync warning", () => {
+  it("translates tags and marker categories and surfaces W_AUDIO_SYNC_LOW", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); nav.go("review"); });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [],
+      markers: [{ category: "SPONSOR", at_sec: 5, note: "x" }], sponsor_blocks: [], shorts: [], keeps: [kp("K01", 0, 5, "green", ["sponsor", "both_frames"])], warnings: ["W_AUDIO_SYNC_LOW"] });
+    const keeps = screen.getByTestId("keeps").textContent!;
+    expect(keeps).toContain("חסות · בשני הפריימים");
+    expect(keeps).not.toContain("both_frames");
+    expect(screen.getByText("חסות", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByTestId("sync-warning").textContent).toContain("סנכרון");
+  });
+});

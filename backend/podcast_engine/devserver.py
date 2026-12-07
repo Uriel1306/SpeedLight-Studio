@@ -97,7 +97,7 @@ class Hub:
                 try:
                     q.put_nowait(ev)
                 except queue.Full:
-                    pass                                 # a stalled browser tab must never block the engine
+                    q.dead = True                        # a stalled tab never blocks the engine; its stream ends so EventSource reconnects with a fresh hello
 
     def subscribe(self) -> queue.Queue:
         q: queue.Queue = queue.Queue(maxsize=5000)
@@ -151,7 +151,7 @@ class App:
     def command(self, obj: dict) -> None:
         obj = {**obj, "type": ALIASES.get(obj.get("type"), obj.get("type"))}
         cmd = m.COMMAND_ADAPTER.validate_python(obj)
-        if cmd.type in ("init", "shutdown"):               # lifecycle belongs to whoever started this process
+        if cmd.type in ("init", "shutdown", "set_api_keys"):   # the Rust-only commands (proto.rs RUST_ONLY): the browser may not issue them
             return
         with self.dispatch:
             self.engine.handle(cmd)
@@ -286,9 +286,13 @@ def make_handler(app: App):
             try:
                 while True:
                     try:
+                        if getattr(q, "dead", False) and q.empty():
+                            break
                         ev = q.get(timeout=15)
                         chunk = f"data: {json.dumps(ev, ensure_ascii=False, default=str)}\n\n"
                     except queue.Empty:
+                        if getattr(q, "dead", False):
+                            break
                         chunk = ": keep-alive\n\n"
                     self.wfile.write(chunk.encode("utf-8"))
                     self.wfile.flush()

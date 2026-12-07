@@ -70,3 +70,20 @@ describe("VideoPlayer", () => {
     expect(screen.getByText(/בחרו קטע/)).toBeInTheDocument();
   });
 });
+
+describe("VideoPlayer safety", () => {
+  it("never reacts to keys typed in a control, and revokes its subtitle URL on unmount", () => {
+    const revoke = vi.fn();
+    (URL as unknown as { revokeObjectURL: (u: string) => void }).revokeObjectURL = revoke;
+    const { unmount } = render(<VideoPlayer src="u.mp4" range={{ start: 0, end: 100 }} cues={[{ start: 1, end: 2, text: "שלום" }]} />);
+    play.mockClear();
+    video().currentTime = 10;
+    fireEvent.keyDown(screen.getByLabelText("עוצמת קול"), { key: " " });
+    fireEvent.keyDown(screen.getByLabelText("עוצמת קול"), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByLabelText("מהירות ניגון"), { key: "ArrowLeft" });
+    expect(play).not.toHaveBeenCalled();
+    expect(video().currentTime).toBe(10);
+    unmount();
+    expect(revoke).toHaveBeenCalledWith("blob:vtt");
+  });
+});

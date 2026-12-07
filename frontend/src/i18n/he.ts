@@ -37,6 +37,9 @@ export const OUTPUT_HE: Record<string, string> = {
   shorts_rationale: "נימוקי הקליפים", short: "קליפ קצר", other: "קובץ",
 };
 
+export const TAG_HE: Record<string, string> = { sponsor: "חסות", both_frames: "בשני הפריימים", unpaired: "ללא זוג" };
+export const MARKER_HE: Record<string, string> = { CAM: "מצלמה", NOTE: "הערה", SPONSOR: "חסות", BEAT: "ביט" };
+
 export const PROVIDER_HE = { gemini: "Google Gemini", anthropic: "Anthropic Claude" } as const;
 
 export function formatBytes(n: number): string {

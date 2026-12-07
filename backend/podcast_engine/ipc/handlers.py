@@ -71,9 +71,16 @@ class Engine:
         except EngineError as e:
             self.emit("error", re=cmd.id, **e.to_payload())
         except Exception as e:  # noqa: BLE001 - the dispatcher must survive any handler bug
-            traceback.print_exc(file=sys.stderr)
-            err = EngineError("E_INTERNAL", details={"type": type(e).__name__, "message": str(e)[:300]})
+            print(self._scrub(traceback.format_exc()), file=sys.stderr)
+            err = EngineError("E_INTERNAL", details={"type": type(e).__name__, "message": self._scrub(str(e))[:300]})
             self.emit("error", re=cmd.id, **err.to_payload())
+
+    def _scrub(self, text: str) -> str:
+        """Never let a key reach stderr or a UI error: an SDK exception can echo a request that carried one."""
+        for k in self.keys.values():
+            if k and len(k) >= 8:
+                text = text.replace(k, "***")
+        return text
 
     def ack(self, cmd: m.Msg, **kw: Any) -> None:
         self.emit("ack", re=cmd.id, **kw)
@@ -401,7 +408,8 @@ class Engine:
         original = self._decisions(pdir)
         ov = review_data.read_overrides(projects.studio(pdir), state.stages["decide"].cache_key)
         self.emit("review_data", re=c.id, project_dir=str(pdir),
-                  **review_data.build(review_data.apply(original, ov, drops=False), tr, original, ov))
+                  **review_data.build(review_data.apply(original, ov, drops=False), tr, original, ov),
+                  warnings=sorted({w for st in state.stages.values() for w in st.warnings if isinstance(w, str)}))
 
     def on_submit_review(self, c: m.SubmitReview) -> None:
         """Stores the human's drops; the UI then re-runs `from_stage=review` (cache keys include the overrides)."""

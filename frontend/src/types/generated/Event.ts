@@ -243,6 +243,7 @@ export type Ts13 = string | null;
 export type Type13 = "review_data";
 export type UnresolvedLines = number;
 export type V13 = number;
+export type Warnings1 = string[];
 export type Id16 = string | null;
 export type Job14 = string | null;
 export type Path4 = string;
@@ -370,7 +371,7 @@ export type Stages = string[];
 export type Ts25 = string | null;
 export type Type25 = "job_accepted";
 export type V25 = number;
-export type Warnings1 = {
+export type Warnings2 = {
   [k: string]: unknown;
 }[];
 export type Id29 = string | null;
@@ -660,6 +661,7 @@ export interface ReviewDataEv {
   type: Type13;
   unresolved_lines: UnresolvedLines;
   v: V13;
+  warnings: Warnings1;
 }
 export interface ReviewChapter {
   at_sec: AtSec;
@@ -863,7 +865,7 @@ export interface JobAccepted {
   ts: Ts25;
   type: Type25;
   v: V25;
-  warnings: Warnings1;
+  warnings: Warnings2;
 }
 export interface StageEv {
   id: Id29;

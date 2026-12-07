@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Badge, Bidi, Button, Card } from "../components/common/ui";
 import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
-import { codeText, formatClock, OUTPUT_HE } from "../i18n/he";
+import { codeText, formatClock, MARKER_HE, OUTPUT_HE, TAG_HE } from "../i18n/he";
 import * as engine from "../engine";
 import { actions, nav, useApp } from "../stores/app";
 import { metricStrip } from "../stores/metrics";
@@ -40,7 +40,16 @@ export function Review() {
 
   const all = useMemo(() => review?.keeps ?? [], [review]);
   const keeps = useMemo(() => all.filter((k) => !onlyFlagged || k.confidence !== "green"), [all, onlyFlagged]);
-  const move = (id: string, e: Edge, w: number) => setEdits((cur) => ({ ...cur, [id]: { ...cur[id], [e]: w } }));
+  const [selKeep, setSelKeep] = useState<string | null>(null);
+  const move = (id: string, e: Edge, w: number) => {
+    setEdits((cur) => ({ ...cur, [id]: { ...cur[id], [e]: w } }));
+    const k = all.find((x) => x.id === id);
+    if (k && selKeep === id) {                          // the player follows the nudge: same keep, new boundary
+      const a = e === "start" ? timeOf(k, "start", w) : timeOf(k, "start", wordOf(k, "start", edits));
+      const b = e === "end" ? timeOf(k, "end", w) : timeOf(k, "end", wordOf(k, "end", edits));
+      if (a !== null && b !== null && b > a) { setSelKind("keep"); actions.preview(a, b); }
+    }
+  };
   const sameSet = (a: Set<string>, b: string[]) => a.size === b.length && b.every((x) => a.has(x));
   const titleChanged = (id: string, orig: string) => titles[id] !== undefined && titles[id]!.trim() !== orig;
   const totalSec = all.filter((k) => !dropKeeps.has(k.id)).reduce((t, k) => t + (durationOf(k, edits) ?? k.end_sec - k.start_sec), 0);
@@ -51,7 +60,7 @@ export function Review() {
     const shortTitles = Object.fromEntries((review?.shorts ?? []).map((s) => [s.id, (titles[s.id] ?? s.title_he).trim() || s.title_he]));
     void actions.submitReview([...dropKeeps], [...dropShorts], editsPayload(all, edits), shortTitles);
   };
-  const play = (a: number, b: number, kind: "short" | "keep" = "keep") => { setSelKind(kind); actions.preview(a, b); };
+  const play = (a: number, b: number, kind: "short" | "keep" = "keep") => { setSelKind(kind); if (kind === "short") setSelKeep(null); actions.preview(a, b); };
   const fromRow = (e: React.MouseEvent, fn: () => void) => { if (!(e.target as HTMLElement).closest("button,input,select,label,a")) fn(); };      // a click anywhere on the card plays it
   const clipCues = useMemo(() => (preview ? (review?.cues ?? []).map((c) => ({ ...c, start: c.start - preview.src_in, end: c.end - preview.src_in })) : []), [review, preview]);
   const clipMarkers = useMemo(() => (preview ? cutMarkers(all.filter((k) => !dropKeeps.has(k.id)).map((k) => ({ start: k.start_sec, end: k.end_sec })), preview.src_in, preview.src_out) : []),
@@ -65,6 +74,8 @@ export function Review() {
         <h1 className="text-2xl font-bold">בדיקה: <Bidi>{p?.display_name ?? ""}</Bidi></h1>
         <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
       </header>
+
+      {review?.warnings?.includes("W_AUDIO_SYNC_LOW") && <p role="alert" data-testid="sync-warning" className="rounded-lg border border-yellow-700 bg-yellow-950 p-3 text-sm text-yellow-200">⚠ {codeText("W_AUDIO_SYNC_LOW")}</p>}
 
       {strip && (
         <div data-testid="metric-strip" className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -118,14 +129,14 @@ export function Review() {
                     onClick={() => move(k.id, e, w)}>{d < 0 ? "−1" : "+1"}</button>;
                 };
                 return (
-                  <li key={k.id} onClick={(e) => fromRow(e, () => play(sT, eT))} className={`cursor-pointer space-y-1 rounded px-2 py-1 text-sm hover:bg-ink-800 ${dropKeeps.has(k.id) ? "opacity-40" : ""}`}>
+                  <li key={k.id} onClick={(e) => fromRow(e, () => { setSelKeep(k.id); play(sT, eT); })} className={`cursor-pointer space-y-1 rounded px-2 py-1 text-sm hover:bg-ink-800 ${dropKeeps.has(k.id) ? "opacity-40" : ""}`}>
                     <div className="flex items-center gap-3">
                       <span role="img" aria-label={{ green: "ביטחון גבוה", yellow: "ביטחון בינוני", red: "ביטחון נמוך" }[k.confidence as "green" | "yellow" | "red"]} className={`h-2.5 w-2.5 rounded-full ${DOT[k.confidence as keyof typeof DOT]}`} />
                       <Bidi mono>{k.id}</Bidi>
                       <Bidi mono>{formatClock(sT)} – {formatClock(eT)}</Bidi>
                       <span data-testid={`dur-${k.id}`} className="text-xs text-slate-400">{dur === null ? "" : `${dur.toFixed(1)} ש׳`}</span>
-                      <span className="flex-1 truncate text-slate-400">{k.tags.join(" · ")}</span>
-                      <button className="text-brand-400 hover:underline" aria-label={`נגן ${k.id}`} onClick={() => play(sT, eT)}>נגן</button>
+                      <span className="flex-1 truncate text-slate-400">{k.tags.map((t) => TAG_HE[t] ?? t).join(" · ")}</span>
+                      <button className="text-brand-400 hover:underline" aria-label={`נגן ${k.id}`} onClick={() => { setSelKeep(k.id); play(sT, eT); }}>נגן</button>
                       <label className="flex items-center gap-1"><input type="checkbox" aria-label={`לכלול ${k.id}`} checked={!dropKeeps.has(k.id)} onChange={() => toggle(dropKeeps, k.id, setDropKeeps)} /></label>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 pe-5 text-xs text-slate-400">
@@ -152,7 +163,7 @@ export function Review() {
               <div><h2 className="mb-1 font-semibold">פרקים</h2>
                 <ul className="space-y-1 text-sm">{review.chapters.map((c, i) => <li key={i}><Bidi mono>{formatClock(c.at_sec)}</Bidi> {c.title_he}</li>)}</ul></div>
               <div><h2 className="mb-1 font-semibold">סמנים</h2>
-                <ul className="space-y-1 text-sm">{review.markers.map((mk, i) => <li key={i}><Badge>{mk.category}</Badge> <Bidi mono>{formatClock(mk.at_sec)}</Bidi> {mk.note}</li>)}</ul></div>
+                <ul className="space-y-1 text-sm">{review.markers.map((mk, i) => <li key={i}><Badge>{MARKER_HE[mk.category] ?? mk.category}</Badge> <Bidi mono>{formatClock(mk.at_sec)}</Bidi> {mk.note}</li>)}</ul></div>
             </Card>
           )}
         </div>
