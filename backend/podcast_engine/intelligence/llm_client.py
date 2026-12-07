@@ -317,6 +317,9 @@ class GeminiClient(LlmClient):
         from google import genai                                 # lazy: never imported when cloud is off  # noqa: F401
 
         model = self.model.removeprefix("models/")               # the SDK takes bare ids; the model list returns `models/<id>`
+        from . import budget
+
+        budget.check()                                           # hard ₪ cap: refuse BEFORE any socket is opened
         client = self._client()
         log("llm", "gemini request", model=model, call=self.calls, schema=schema.__name__)
         try:
@@ -327,7 +330,15 @@ class GeminiClient(LlmClient):
                 resp = client.models.generate_content(model=model, contents=user, config=self._config(system, schema, False))
             else:
                 raise
-        return self._check_block(resp, model)
+        text = self._check_block(resp, model)
+        um = getattr(resp, "usage_metadata", None)
+        try:
+            c = budget.record(model, int(getattr(um, "prompt_token_count", 0) or 0), int(getattr(um, "candidates_token_count", 0) or 0)
+                              + int(getattr(um, "thoughts_token_count", 0) or 0))
+            log("llm", "gemini cost", model=model, cost_ils=round(c, 4))
+        except (OSError, EngineError, TypeError, ValueError) as e:           # accounting must never lose a paid reply
+            log("llm", "budget ledger write failed", level="ERROR", exc=e)
+        return text
 
 
 class AnthropicClient(LlmClient):

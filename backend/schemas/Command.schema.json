@@ -519,6 +519,60 @@
       "title": "GetAssetsMap",
       "type": "object"
     },
+    "GetBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "get_budget",
+          "default": "get_budget",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "GetBudget",
+      "type": "object"
+    },
     "GetEpisodeMetrics": {
       "additionalProperties": false,
       "properties": {
@@ -1232,6 +1286,60 @@
         "provider"
       ],
       "title": "LlmRef",
+      "type": "object"
+    },
+    "OpenIntelligenceFolder": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "open_intelligence_folder",
+          "default": "open_intelligence_folder",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "OpenIntelligenceFolder",
       "type": "object"
     },
     "PatchPersona": {
@@ -2179,6 +2287,89 @@
       "title": "SetApiKeys",
       "type": "object"
     },
+    "SetBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "cap_ils": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cap Ils"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "reset": {
+          "default": false,
+          "title": "Reset",
+          "type": "boolean"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "set_budget",
+          "default": "set_budget",
+          "title": "Type",
+          "type": "string"
+        },
+        "usd_to_ils": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Usd To Ils"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "SetBudget",
+      "type": "object"
+    },
     "ShortSource": {
       "additionalProperties": false,
       "properties": {
@@ -3096,6 +3287,7 @@
       "download_model": "#/$defs/DownloadModel",
       "generate_more_shorts": "#/$defs/GenerateMoreShorts",
       "get_assets_map": "#/$defs/GetAssetsMap",
+      "get_budget": "#/$defs/GetBudget",
       "get_episode_metrics": "#/$defs/GetEpisodeMetrics",
       "get_intelligence_status": "#/$defs/GetIntelligenceStatus",
       "get_persona": "#/$defs/GetPersona",
@@ -3106,6 +3298,7 @@
       "list_models": "#/$defs/ListModels",
       "list_projects": "#/$defs/ListProjects",
       "list_short_examples": "#/$defs/ListShortExamples",
+      "open_intelligence_folder": "#/$defs/OpenIntelligenceFolder",
       "patch_persona": "#/$defs/PatchPersona",
       "ping": "#/$defs/Ping",
       "preview_request": "#/$defs/PreviewRequest",
@@ -3118,6 +3311,7 @@
       "scan_project": "#/$defs/ScanProject",
       "select_inputs": "#/$defs/SelectInputs",
       "set_api_keys": "#/$defs/SetApiKeys",
+      "set_budget": "#/$defs/SetBudget",
       "shutdown": "#/$defs/Shutdown",
       "start_job": "#/$defs/StartJob",
       "submit_review": "#/$defs/SubmitReview",
@@ -3209,6 +3403,15 @@
     },
     {
       "$ref": "#/$defs/SyncPlaylists"
+    },
+    {
+      "$ref": "#/$defs/OpenIntelligenceFolder"
+    },
+    {
+      "$ref": "#/$defs/GetBudget"
+    },
+    {
+      "$ref": "#/$defs/SetBudget"
     },
     {
       "$ref": "#/$defs/ReadIntelligenceFile"

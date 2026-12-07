@@ -56,6 +56,10 @@
    "he": "קובץ נכס חסר (פתיח/ביט)",
    "retryable": false
   },
+  "E_BUDGET_CAP_REACHED": {
+   "he": "הגעת לתקרת התקציב שהגדרת. ניתן להגדיל או לאפס בהגדרות",
+   "retryable": false
+  },
   "E_BUSY": {
    "he": "עיבוד אחר כבר רץ",
    "retryable": true

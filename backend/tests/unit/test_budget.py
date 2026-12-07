@@ -1,0 +1,90 @@
+"""Hard ₪ spending cap: token math, atomic ledger, pre-call block, self-creating intelligence folder."""
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace as NS
+
+import pytest
+from pydantic import BaseModel
+
+from podcast_engine.core import paths
+from podcast_engine.core.errors import EngineError
+from podcast_engine.intelligence import budget, channel as ch
+from podcast_engine.intelligence import llm_client as lc
+
+
+def test_token_to_ils_math_and_pricing_fallbacks():
+    # 1M in + 1M out of gemini-2.5-flash = $0.30 + $2.50 = $2.80 = ₪10.36 at 3.7
+    assert budget.cost_ils("gemini-2.5-flash", 1_000_000, 1_000_000, 3.7) == pytest.approx(10.36)
+    assert budget.cost_ils("models/gemini-2.5-flash-lite", 1_000_000, 0, 3.7) == pytest.approx(0.37)
+    assert budget.pricing("gemini-9.9-flash") == (0.50, 3.00)          # a new flash id: family rate
+    assert budget.pricing("mystery-model") == budget.FALLBACK_PRICING_USD_PER_1M
+    assert budget.cost_ils("x", -5, -5) == 0.0
+
+
+def test_ledger_persists_atomically_accumulates_and_resets():
+    assert budget.status() == {"cap_ils": None, "spent_ils": 0.0, "usd_to_ils": 3.7, "calls": 0}
+    budget.set_cap(35, 4.0)
+    c = budget.record("gemini-2.5-flash", 100_000, 10_000)
+    f = paths.app_dirs().profiles / "budget_ledger.json"
+    d = json.loads(f.read_text(encoding="utf-8"))
+    assert d["cap_ils"] == 35.0 and d["usd_to_ils"] == 4.0 and d["spent_ils"] == pytest.approx(c)
+    assert d["calls"][0]["model"] == "gemini-2.5-flash" and d["calls"][0]["input_tokens"] == 100_000 and d["calls"][0]["cost_ils"] > 0
+    assert not list(f.parent.glob("*.tmp"))
+    budget.record("gemini-2.5-flash", 100_000, 10_000)
+    assert budget.status()["calls"] == 2 and budget.status()["spent_ils"] == pytest.approx(2 * c, abs=1e-3)
+    assert budget.reset()["spent_ils"] == 0.0 and budget.status()["cap_ils"] == 35.0
+    assert budget.set_cap(0)["cap_ils"] is None                          # 0 = unlimited
+
+
+class Out(BaseModel):
+    n: int
+
+
+class _Models:
+    def __init__(self, parent):
+        self.parent = parent
+
+    def generate_content(self, **kw):
+        self.parent.requests += 1
+        return NS(text='{"n": 1}', prompt_feedback=None, candidates=[NS(finish_reason="STOP", safety_ratings=[])],
+                  usage_metadata=NS(prompt_token_count=1_000_000, candidates_token_count=100_000, thoughts_token_count=0))
+
+
+def _client(monkeypatch):
+    fake = NS(requests=0)
+    fake.models = _Models(fake)
+    monkeypatch.setattr(lc.GeminiClient, "_client", lambda self: fake)
+    monkeypatch.setattr(lc.GeminiClient, "_config", lambda self, *a: None)
+    return lc.GeminiClient(allow_cloud=True, api_key="K", model="gemini-2.5-flash"), fake
+
+
+def test_a_call_is_accounted_and_the_next_one_is_blocked_before_the_api_once_the_cap_is_spent(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "google", types.ModuleType("google"))
+    monkeypatch.setitem(sys.modules, "google.genai", types.ModuleType("google.genai"))
+    sys.modules["google"].genai = sys.modules["google.genai"]
+    c, fake = _client(monkeypatch)
+    budget.set_cap(1.0)                                                     # one call costs ₪(0.30+0.25)*3.7 ≈ 2.04
+    assert c.generate("s", "u1", Out, cache=False).n == 1 and fake.requests == 1
+    assert budget.status()["spent_ils"] == pytest.approx((0.30 + 0.25) * 3.7)
+    with pytest.raises(EngineError) as ei:
+        c.generate("s", "u2", Out, cache=False)
+    assert ei.value.code == "E_BUDGET_CAP_REACHED" and fake.requests == 1   # blocked: no second request
+    assert "₪2.04 מתוך ₪1.00" in ei.value.he_message
+    budget.set_cap(None)
+    assert c.generate("s", "u3", Out, cache=False).n == 1 and fake.requests == 2
+
+
+def test_the_intelligence_folder_is_created_on_demand_and_listed_in_the_status():
+    d = paths.app_dirs().profiles / "channel_intelligence"
+    assert not d.exists()
+    ch.save_sources([ch.DEFAULT_SOURCES[1]])
+    assert d.is_dir() and (d / "sources.json").is_file()
+    import shutil
+
+    shutil.rmtree(d)
+    assert ch.ci_dir() == d and d.is_dir()                                  # every accessor re-creates it
+    assert ch.file_status() and d.is_dir()

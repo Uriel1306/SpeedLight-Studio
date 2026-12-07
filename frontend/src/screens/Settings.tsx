@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { Badge, Bidi, Button, Card } from "../components/common/ui";
 import { AppearanceCard } from "../components/settings/AppearanceCard";
 import { EditorProfileForm } from "../components/settings/EditorProfileForm";
+import { BudgetCard } from "../components/settings/BudgetCard";
 import { IntelligenceSection } from "../components/settings/IntelligenceSection";
 import { ShortsLibrary } from "../components/settings/ShortsLibrary";
 import { ModelPicker } from "../components/settings/ModelPicker";
@@ -37,6 +38,7 @@ export function Settings() {
       <AppearanceCard />
       <EditorProfileForm />
       <ShortsLibrary />
+      <BudgetCard />
       <IntelligenceSection />
       <AssetsStatus />
       <Card className="text-sm text-slate-400" data-testid="about">

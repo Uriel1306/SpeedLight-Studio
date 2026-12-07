@@ -431,7 +431,42 @@ class Engine:
         stamps = [v.get("last_synced_at") for v in st.values() if isinstance(v, dict) and v.get("last_synced_at")]
         busy = self._import is not None and self._import[1].is_alive()
         self.emit("intelligence_status", re=getattr(c, "id", None), sources=ch.sources_view(), files=ch.file_status(), youtube_items=len(ch.read_catalog("youtube")),
-                  tiktok_items=len(ch.read_catalog("tiktok")), synced_at=max(stamps) if stamps else None, busy=busy)
+                  tiktok_items=len(ch.read_catalog("tiktok")), synced_at=max(stamps) if stamps else None, busy=busy, dir=str(ch.ci_dir()))
+
+    def _emit_budget(self, c=None) -> None:
+        from ..intelligence import budget
+
+        self.emit("budget_status", re=getattr(c, "id", None), **budget.status())
+
+    def on_get_budget(self, c: m.GetBudget) -> None:
+        self._emit_budget(c)
+
+    def on_set_budget(self, c: m.SetBudget) -> None:
+        from ..intelligence import budget
+
+        if (c.cap_ils is not None and (c.cap_ils < 0 or c.cap_ils > 1_000_000)) or (c.usd_to_ils is not None and not 0.5 <= c.usd_to_ils <= 50):
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "budget"})
+        if c.reset:
+            budget.reset()
+        budget.set_cap(c.cap_ils, c.usd_to_ils)
+        self._emit_budget(c)
+
+    def on_open_intelligence_folder(self, c: m.OpenIntelligenceFolder) -> None:
+        """Explorer on the self-contained folder (created first), so it can be copied to the editor as is."""
+        import os
+        import subprocess
+        import sys
+
+        from ..intelligence import channel as ch
+
+        d = ch.ci_dir()
+        if sys.platform == "win32":
+            os.startfile(str(d))                            # noqa: S606 — a folder we own, never user input
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(d)])
+        else:
+            subprocess.Popen(["xdg-open", str(d)])
+        self.ack(c)
 
     def on_get_intelligence_status(self, c: m.GetIntelligenceStatus) -> None:
         self._emit_intelligence(c)
@@ -439,6 +474,7 @@ class Engine:
     def on_save_playlist_sources(self, c: m.SavePlaylistSources) -> None:
         from ..intelligence import channel as ch
 
+        ch.ci_dir()                                         # the dedicated folder exists before anything is read or written
         ch.save_sources(c.urls)
         self._emit_intelligence(c)
 
@@ -474,6 +510,8 @@ class Engine:
             def progress(text: str, i: int = 0, n: int = 0) -> None:
                 self.emit("intelligence_progress", re=c.id, text_he=text, index=i, total=n)
 
+            ch.ci_dir()                                     # auto-create `profiles/channel_intelligence/` before the sync touches it
+
             def work() -> None:
                 res = {"up_to_date": False, "new": 0, "failed": 0, "he_message": ""}
                 written: list[str] = []
@@ -490,7 +528,7 @@ class Engine:
                                 written = channel_style.synthesize(client, lambda t: progress(t))
                             except EngineError as e:                   # the scraped data is safe; only the guides are stale
                                 log("intelligence", f"synthesis failed: {e.code}", level="ERROR", exc=e)
-                                warns.append("W_INSIGHTS_FAILED")
+                                warns.append(e.code if e.code == "E_BUDGET_CAP_REACHED" else "W_INSIGHTS_FAILED")
                                 self.emit("warning", code="W_INSIGHTS_FAILED", args={"reason": e.code, "technical": e.to_payload()["technical_detail"]}, severity="low")
                     channel_style.ensure_playbook()
                     self._emit_intelligence(c)
@@ -499,6 +537,7 @@ class Engine:
                               written=written, warnings=warns)
                 finally:
                     self._emit_intelligence(c)
+                    self._emit_budget(c)
             work.cmd_id = c.id                              # type: ignore[attr-defined]
             t = threading.Thread(target=lambda: self._run_guarded(work), name="intelligence-sync", daemon=True)
             self._import = (token, t)

@@ -335,6 +335,99 @@
       "title": "AssetsMapSaved",
       "type": "object"
     },
+    "BudgetStatusEv": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "default": 0,
+          "title": "Calls",
+          "type": "integer"
+        },
+        "cap_ils": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cap Ils"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "spent_ils": {
+          "default": 0.0,
+          "title": "Spent Ils",
+          "type": "number"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "budget_status",
+          "default": "budget_status",
+          "title": "Type",
+          "type": "string"
+        },
+        "usd_to_ils": {
+          "default": 3.7,
+          "title": "Usd To Ils",
+          "type": "number"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "BudgetStatusEv",
+      "type": "object"
+    },
     "CacheCleaned": {
       "additionalProperties": false,
       "properties": {
@@ -1638,6 +1731,11 @@
           "default": false,
           "title": "Busy",
           "type": "boolean"
+        },
+        "dir": {
+          "default": "",
+          "title": "Dir",
+          "type": "string"
         },
         "files": {
           "items": {
@@ -5055,6 +5153,7 @@
       "artifact": "#/$defs/Artifact",
       "assets_map": "#/$defs/AssetsMapEv",
       "assets_map_saved": "#/$defs/AssetsMapSaved",
+      "budget_status": "#/$defs/BudgetStatusEv",
       "cache_cleaned": "#/$defs/CacheCleaned",
       "episode_metrics": "#/$defs/EpisodeMetricsEv",
       "error": "#/$defs/ErrorEv",
@@ -5194,6 +5293,9 @@
     },
     {
       "$ref": "#/$defs/IntelligenceStatusEv"
+    },
+    {
+      "$ref": "#/$defs/BudgetStatusEv"
     },
     {
       "$ref": "#/$defs/IntelligenceProgress"

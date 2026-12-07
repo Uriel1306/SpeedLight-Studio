@@ -39,6 +39,7 @@ CATALOG: dict[str, tuple[str, bool]] = {
     "E_INVALID_ARGUMENT": ("ערך לא תקין בהגדרות", False),
     "E_API_KEY_MISSING": ("חסר מפתח API לספק הבינה המלאכותית שנבחר", False),
     "E_API_AUTH": ("מפתח ה-API נדחה על ידי הספק", False),
+    "E_BUDGET_CAP_REACHED": ("הגעת לתקרת התקציב שהגדרת. ניתן להגדיל או לאפס בהגדרות", False),
     "E_API_RATE_LIMIT": ("חרגתם ממכסת הבקשות. נסו שוב בעוד רגע", True),
     "E_API_OVERLOADED": ("השירות עמוס כרגע", True),
     "E_API_MODEL_UNAVAILABLE": ("המודל שנבחר אינו קיים או שאין למפתח גישה אליו", False),

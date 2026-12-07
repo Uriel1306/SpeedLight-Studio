@@ -107,7 +107,14 @@ async function sendJob(cmd: Record<string, unknown>): Promise<void> {
   }
 }
 
+export const budget = {
+  get: () => engine.send({ type: "get_budget" } as never),
+  set: (cap_ils: number | null) => engine.send({ type: "set_budget", cap_ils } as never),
+  reset: () => engine.send({ type: "set_budget", cap_ils: useApp.getState().budget?.cap_ils ?? null, reset: true } as never),
+};
+
 export const intelligence = {
+  openFolder: () => engine.send({ type: "open_intelligence_folder" } as never),
   status: () => engine.send({ type: "get_intelligence_status" } as never),
   save: (urls: string[]) => engine.send({ type: "save_playlist_sources", urls } as never),
   sync: (insightsOnly = false) => engine.send({ type: "sync_playlists", insights_only: insightsOnly } as never),

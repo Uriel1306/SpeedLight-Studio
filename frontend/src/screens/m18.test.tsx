@@ -627,3 +627,32 @@ describe("GPU pending pill, edit-sheet card button, ready tabs", () => {
     expect(screen.queryByTestId("ready-tiktok_shorts_insights")).toBeNull();
   });
 });
+
+describe("budget cap card + intelligence folder button", () => {
+  it("shows spent/cap with a progress bar, saves the cap, resets the counter and opens the folder", async () => {
+    await boot();
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "budget_status", cap_ils: 35, spent_ils: 4.2, usd_to_ils: 3.7, calls: 3 });
+    await flush();
+    expect(screen.getByTestId("budget-text").textContent).toContain("נוצלו ₪4.20 מתוך ₪35.00");
+    expect(within(screen.getByTestId("budget-card")).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("12");
+    fireEvent.change(screen.getByLabelText("תקרת מקסימום בשקלים"), { target: { value: "50" } });
+    fireEvent.click(screen.getByRole("button", { name: "שמור תקרה" }));
+    await flush();
+    expect(bridge.commands("set_budget").at(-1)).toMatchObject({ cap_ils: 50 });
+    fireEvent.click(screen.getByRole("button", { name: "אפס מונה הוצאות" }));
+    await flush();
+    expect(bridge.commands("set_budget").at(-1)).toMatchObject({ reset: true });
+    fireEvent.click(screen.getByRole("button", { name: "פתח תיקיית תובנות" }));
+    await flush();
+    expect(bridge.commands("open_intelligence_folder")).toHaveLength(1);
+  });
+
+  it("surfaces E_BUDGET_CAP_REACHED from a synthesis as a red banner", async () => {
+    await boot();
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "intelligence_done", he_message: "התובנות לא עודכנו", up_to_date: false, new: 2, failed: 0, written: [], warnings: ["E_BUDGET_CAP_REACHED"] });
+    await flush();
+    expect(screen.getByTestId("intel-budget").textContent).toContain("הגעת לתקרת התקציב");
+  });
+});

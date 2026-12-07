@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { actions, intelligence, useApp } from "../../stores/app";
+import { ErrorBanner } from "../common/ErrorBanner";
 import { Badge, Bidi, Button, Card } from "../common/ui";
 
 const TABS = [
@@ -59,12 +60,14 @@ export function IntelligenceSection() {
       <div className="flex flex-wrap items-center gap-2">
         <Button glow disabled={intel.running || urls.length === 0} onClick={() => void intelligence.sync(false)}>בדוק וסנכרן סרטונים חדשים</Button>
         <Button variant="ghost" disabled={intel.running} onClick={() => void intelligence.sync(true)}>רענן תובנות</Button>
+        <Button variant="ghost" onClick={() => void intelligence.openFolder()} title={st?.dir || undefined}>פתח תיקיית תובנות</Button>
         {intel.running && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>}
         <span role="status" data-testid="intel-progress" className="text-[12px] text-slate-300">
           {intel.running ? (intel.text || "בודק פלייליסטים...") : intel.done ? intel.done.he_message : ""}
         </span>
       </div>
-      {intel.done && intel.done.warnings.length > 0 && !intel.running && <p role="alert" className="text-[12px] text-yellow-200">⚠ חלק מהשלבים דולגו: ייתכן שחסר מפתח <Bidi>Gemini</Bidi> או שה-AI נכשל. הסרטונים שנסרקו נשמרו.</p>}
+      {intel.done && intel.done.warnings.includes("E_BUDGET_CAP_REACHED") && !intel.running && <ErrorBanner testId="intel-budget" code="E_BUDGET_CAP_REACHED" message="הגעת לתקרת התקציב שהגדרת. ניתן להגדיל או לאפס בכרטיס תקרת התקציב למעלה." />}
+      {intel.done && intel.done.warnings.some((w) => w !== "E_BUDGET_CAP_REACHED") && !intel.running && <p role="alert" className="text-[12px] text-yellow-200">⚠ חלק מהשלבים דולגו: ייתכן שחסר מפתח <Bidi>Gemini</Bidi> או שה-AI נכשל. הסרטונים שנסרקו נשמרו.</p>}
 
       <div role="tablist" aria-label="קבצי הלמידה" className="flex flex-wrap gap-1">
         {TABS.map((t) => (

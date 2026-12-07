@@ -221,3 +221,8 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 ## M20 — backend log fixes
 - `llm_client`: `GeminiClient._list_raw` holds its fresh `genai.Client` for the whole `models.list()` pager (a temporary was GC-closed → "client has been closed"). `LlmClient.fallback_models`: after 2 attempts of 503/504 the model switches (logged `switching to fallback model`) through `FLASH_FALLBACKS`; wired in `_intel_client` for the channel-style synthesis.
 - `channel_scrape`: TikTok `/playlist/<name>-<mix_id>` is listed via the web `mix/item_list` JSON (HTML regex fallback, graceful `E_DOWNLOAD_BLOCKED`); `_youtube_item` uses `player_client=android,web` and falls back to the public watch page (`ytInitialPlayerResponse.videoDetails`). `sync(fetch=...)` is injectable; tests disable the network.
+
+## M21 — ₪ spending cap + intelligence folder
+- `intelligence/budget.py`: ledger `<app>/profiles/budget_ledger.json` (cap_ils, spent_ils, usd_to_ils 3.7, last 500 calls), `MODEL_PRICING_USD_PER_1M` (+ family/conservative fallback). `GeminiClient._call` runs `budget.check()` before the request (`E_BUDGET_CAP_REACHED`, no socket) and `budget.record()` from `usage_metadata` after it. Gemini only.
+- IPC: `get_budget` / `set_budget{cap_ils,usd_to_ils,reset}` -> `budget_status`; `open_intelligence_folder` (sidecar `os.startfile`); `intelligence_status.dir`. Sync/save/synthesize call `ch.ci_dir()` first (mkdir). A cap hit during synthesis shows as `warnings: ["E_BUDGET_CAP_REACHED"]` -> red banner in the intelligence section.
+- UI: `BudgetCard` in Settings; "פתח תיקיית תובנות" button. No top-bar pill (not built).

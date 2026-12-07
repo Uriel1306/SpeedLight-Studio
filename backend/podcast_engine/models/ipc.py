@@ -214,6 +214,21 @@ class SyncPlaylists(Msg):
     insights_only: bool = False         # "רענן תובנות": re-run the AI synthesis over the existing catalogs, no scraping
 
 
+class OpenIntelligenceFolder(Msg):
+    type: Literal["open_intelligence_folder"] = "open_intelligence_folder"
+
+
+class GetBudget(Msg):
+    type: Literal["get_budget"] = "get_budget"
+
+
+class SetBudget(Msg):
+    type: Literal["set_budget"] = "set_budget"
+    cap_ils: float | None = None        # None / 0 = unlimited
+    usd_to_ils: float | None = None
+    reset: bool = False                 # "אפס מונה הוצאות"
+
+
 class ReadIntelligenceFile(Msg):
     type: Literal["read_intelligence_file"] = "read_intelligence_file"
     name: str                           # a guide name or `catalog`
@@ -277,7 +292,7 @@ class Shutdown(Msg):
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
                           ImportInputVideo, GenerateMoreShorts, RenderMoreShorts, UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
-                          SavePersona, PatchPersona, GetIntelligenceStatus, SavePlaylistSources, SyncPlaylists, ReadIntelligenceFile, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
+                          SavePersona, PatchPersona, GetIntelligenceStatus, SavePlaylistSources, SyncPlaylists, OpenIntelligenceFolder, GetBudget, SetBudget, ReadIntelligenceFile, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
 
@@ -581,6 +596,15 @@ class IntelligenceStatusEv(Ev):
     tiktok_items: int
     synced_at: str | None = None
     busy: bool = False
+    dir: str = ""                       # the self-contained folder (for "פתח תיקיית תובנות")
+
+
+class BudgetStatusEv(Ev):
+    type: Literal["budget_status"] = "budget_status"
+    cap_ils: float | None = None
+    spent_ils: float = 0.0
+    usd_to_ils: float = 3.7
+    calls: int = 0
 
 
 class IntelligenceProgress(Ev):
@@ -708,7 +732,7 @@ class Heartbeat(Ev):
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
                         ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
-                        PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, MoreShortsProgress, MoreShortsReady, ShortExamplesEv, ShortImportProgress, ShortImportDone, IntelligenceStatusEv, IntelligenceProgress, IntelligenceDone, IntelligenceFileEv, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
+                        PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, MoreShortsProgress, MoreShortsReady, ShortExamplesEv, ShortImportProgress, ShortImportDone, IntelligenceStatusEv, BudgetStatusEv, IntelligenceProgress, IntelligenceDone, IntelligenceFileEv, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
                         Progress, LiveThought, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]
 EVENT_ADAPTER: TypeAdapter = TypeAdapter(Event)
