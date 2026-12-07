@@ -386,3 +386,48 @@ def test_generation_4_models_get_low_thinking_older_ones_do_not():
     old = lc.GeminiClient(allow_cloud=True, api_key="K", model="gemini-3.8-flash")._config("s", Out, True)
     assert new.thinking_config is not None and str(new.thinking_config.thinking_level).upper().endswith("LOW")
     assert old.thinking_config is None
+
+
+def test_daily_quota_429_switches_model_immediately_without_sleeping():
+    c = Fake([TransportError(429, "RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel-FreeTier"), '{"n":1}'])
+    c.fallback_models = ["next-model"]
+    assert c.generate("s", "u", Out).n == 1
+    assert c.model == "next-model" and c.sleeps == []
+    c2 = Fake([TransportError(429, "slow down", retry_after=120), '{"n":2}'])           # long retryDelay = a quota, not a blip
+    c2.fallback_models = ["other"]
+    assert c2.generate("s", "u", Out).n == 2 and c2.model == "other" and c2.sleeps == []
+    c3 = Fake([TransportError(429, "slow down", retry_after=2), '{"n":3}'])               # a short 429 still backs off on the same model
+    c3.fallback_models = ["other"]
+    assert c3.generate("s", "u", Out).n == 3 and c3.model == "m" and len(c3.sleeps) == 1
+
+
+def test_hung_call_is_cut_by_the_watchdog_and_reported_as_a_timeout():
+    import threading
+
+    gate = threading.Event()
+
+    class Hang(Fake):
+        def _call(self, system, user, schema):
+            gate.wait(5)
+            return '{"n":1}'
+
+    c = Hang([])
+    c.max_retries = 0
+    c.hard_timeout = 0.05
+    with pytest.raises(EngineError) as ei:
+        c.generate("s", "u", Out)
+    gate.set()
+    assert ei.value.code in ("E_API_OVERLOADED", "E_API_NETWORK")
+
+
+def test_unset_model_resolves_to_the_newest_free_live_model():
+    from podcast_engine.intelligence.llm_client import ModelInfo, resolve_model
+
+    class L:
+        provider = "gemini"
+
+        def list_models(self):
+            return [ModelInfo(id="gemini-9-pro", display_name="p", free_tier=False, generation=9), ModelInfo(id="gemini-8-flash", display_name="f", free_tier=True, generation=8),
+                    ModelInfo(id="gemini-7-flash", display_name="g", free_tier=True, generation=7)]
+
+    assert resolve_model("", L()) == "gemini-8-flash" and resolve_model("keep", L()) == "keep"

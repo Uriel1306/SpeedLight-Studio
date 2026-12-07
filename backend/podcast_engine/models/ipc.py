@@ -223,6 +223,11 @@ class RateCatalogVideos(Msg):
     type: Literal["rate_catalog_videos"] = "rate_catalog_videos"      # AI-rates the videos that have no rating yet (budget-capped)
 
 
+class ResetAiRatings(Msg):
+    type: Literal["reset_ai_ratings"] = "reset_ai_ratings"      # clears every ai_rating/ai_explanation; editor ratings stay unless asked
+    include_editor_overrides: bool = False
+
+
 class SaveCatalogRating(Msg):
     type: Literal["save_catalog_rating"] = "save_catalog_rating"
     platform: Literal["youtube", "tiktok"]
@@ -309,7 +314,7 @@ class Shutdown(Msg):
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
                           ImportInputVideo, GenerateMoreShorts, RenderMoreShorts, UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
-                          SavePersona, PatchPersona, GetIntelligenceStatus, SavePlaylistSources, SyncPlaylists, GetLearningCatalog, RateCatalogVideos, SaveCatalogRating, OpenIntelligenceFolder, GetBudget, SetBudget, ReadIntelligenceFile, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
+                          SavePersona, PatchPersona, GetIntelligenceStatus, SavePlaylistSources, SyncPlaylists, GetLearningCatalog, RateCatalogVideos, ResetAiRatings, SaveCatalogRating, OpenIntelligenceFolder, GetBudget, SetBudget, ReadIntelligenceFile, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
 

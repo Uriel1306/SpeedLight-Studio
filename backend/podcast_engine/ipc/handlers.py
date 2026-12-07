@@ -52,6 +52,9 @@ class Engine:
         self.connected: list[Path] = []                     # ONLY workspace_connect adds here: the read-only file viewer is scoped to it
         self.workspace_id: str | None = None
         self._job_lock = threading.Lock()
+        self._beat = time.monotonic()
+        self.stall_sec = 600.0                               # a background intelligence job with no progress for this long is declared stuck
+        self.watch_poll_sec = 5.0
         self._preview_tok: CancelToken | None = None         # latest preview wins; older ffmpeg is killed
         self._cleaning: set[str] = set()                     # projects whose cache is being deleted (same-process exclusion)
         self._download: tuple[CancelToken, threading.Thread] | None = None
@@ -61,6 +64,8 @@ class Engine:
 
     # ---------------------------------------------------------------- plumbing
     def emit(self, type_: str, re: str | None = None, job: str | None = None, **fields: Any) -> None:
+        if type_ == "intelligence_progress":
+            self._beat = time.monotonic()                   # heartbeat the stall watchdog reads
         self._send({"type": type_, "re": re, "job": job, **fields})
 
     def hello(self) -> None:
@@ -490,6 +495,18 @@ class Engine:
             t = threading.Thread(target=lambda: self._run_guarded(work), name="catalog-rating", daemon=True)
             self._import = (token, t)
             t.start()
+            self._watch(c, token, t)
+        self.ack(c)
+
+    def on_reset_ai_ratings(self, c: m.ResetAiRatings) -> None:
+        from ..intelligence import channel_style
+
+        with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or (self._import is not None and self._import[1].is_alive()) or self._cleaning:
+                raise EngineError("E_BUSY")
+            n = channel_style.reset_ai_ratings(c.include_editor_overrides)
+        log("ipc", f"AI ratings reset ({n} items)", editor=c.include_editor_overrides)
+        self._emit_catalog(c)
         self.ack(c)
 
     def on_get_budget(self, c: m.GetBudget) -> None:
@@ -607,6 +624,7 @@ class Engine:
             t = threading.Thread(target=lambda: self._run_guarded(work), name="intelligence-sync", daemon=True)
             self._import = (token, t)
             t.start()
+            self._watch(c, token, t)
         self.ack(c)
 
     def on_list_short_examples(self, c: m.ListShortExamples) -> None:
@@ -802,6 +820,25 @@ class Engine:
             t = threading.Thread(target=lambda: self._run_guarded(work), name="model-download", daemon=True)
             self._download = (token, t)
             t.start()
+
+    def _watch(self, c, token: CancelToken, t: threading.Thread) -> None:
+        """Stall watchdog for a background intelligence job: no progress heartbeat for `stall_sec` -> cancel it, free the job slot (so the user can
+        retry at once, even though a hung socket thread may linger as a daemon) and report `E_JOB_STALLED`."""
+        self._beat = time.monotonic()
+
+        def run() -> None:
+            while t.is_alive():
+                time.sleep(self.watch_poll_sec)
+                if t.is_alive() and time.monotonic() - self._beat > self.stall_sec:
+                    token.cancel()
+                    with self._job_lock:
+                        if self._import is not None and self._import[1] is t:
+                            self._import = None
+                    log("ipc", "background job stalled; slot released", level="ERROR", job=t.name)
+                    self.emit("error", re=c.id, **EngineError("E_JOB_STALLED", details={"job": t.name, "stall_sec": self.stall_sec}).to_payload())
+                    return
+
+        threading.Thread(target=run, name="job-watchdog", daemon=True).start()
 
     def _run_guarded(self, fn) -> None:
         try:

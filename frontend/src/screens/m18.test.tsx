@@ -728,6 +728,36 @@ describe("single-item Shorts add + מאגר למידה", () => {
     await emit({ type: "error", re: "x", code: "E_BUDGET_CAP_REACHED", he_message: "הגעת לתקרת התקציב שהגדרת (₪35.00 מתוך ₪35.00).", retryable: false, details: {} });
     expect(screen.getByTestId("learning-budget").textContent).toContain("הגעת לתקרת התקציב");
   });
+
+  it("plots views/likes over upload date, follows the platform filter and can be hidden", async () => {
+    await boot();
+    fireEvent.click(screen.getByRole("button", { name: "מאגר למידה" }));
+    await flush();
+    await emit({ type: "learning_catalog", total: 2, tiktok: 1, youtube: 1, rated: 0, items: [cat({ upload_date: "20260105", view_count: 500, like_count: 40 }), cat({ id: "y1", platform: "youtube", upload_date: "20260201", view_count: 9000, like_count: 300 })] });
+    expect(screen.getAllByTestId("perf-dot")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "TikTok" }));
+    expect(screen.getAllByTestId("perf-dot")).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("מדד בגרף"), { target: { value: "likes" } });
+    expect(screen.getByTestId("perf-chart")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "הסתר גרף" }));
+    expect(screen.queryByTestId("perf-chart")).toBeNull();
+  });
+
+  it("resets AI ratings behind an inline confirm and opens the catalog folder", async () => {
+    await boot();
+    fireEvent.click(screen.getByRole("button", { name: "מאגר למידה" }));
+    await flush();
+    await emit({ type: "learning_catalog", total: 1, tiktok: 1, youtube: 0, rated: 1, items: [cat()] });
+    fireEvent.click(screen.getByRole("button", { name: "פתח תיקיית מאגר" }));
+    await flush();
+    expect(bridge.commands("open_intelligence_folder")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "אפס דירוגי AI" }));
+    expect(bridge.commands("reset_ai_ratings")).toHaveLength(0);                                  // nothing happens before the confirm
+    fireEvent.click(screen.getByRole("button", { name: "כן, אפס" }));
+    await flush();
+    expect(bridge.commands("reset_ai_ratings").at(-1)).toMatchObject({ include_editor_overrides: false });
+    expect(screen.queryByTestId("reset-confirm")).toBeNull();
+  });
 });
 
 describe("duration badge + force metadata refresh", () => {

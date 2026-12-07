@@ -129,6 +129,28 @@ def append_catalog(platform: str, item: dict) -> None:
     write_json_atomic(ci_dir() / CATALOGS[platform], {"items": items}, indent=None)
 
 
+AI_FIELDS = ("ai_rating", "ai_explanation", "ai_rated_at")
+
+
+def reset_ai_ratings(include_editor_overrides: bool = False) -> int:
+    """Drop the AI rating/explanation from every catalog item (metadata, transcripts and top_comments stay). Editor fields only on request.
+    The catalog files are rewritten, so the decide cache key (which stamps them) changes. -> items changed."""
+    drop = AI_FIELDS + (("editor_rating", "editor_note") if include_editor_overrides else ())
+    n = 0
+    for plat in CATALOGS:
+        items = read_catalog(plat)
+        hit = 0
+        for i in items:
+            if any(k in i for k in drop):
+                for k in drop:
+                    i.pop(k, None)
+                hit += 1
+        if hit:
+            write_json_atomic(ci_dir() / CATALOGS[plat], {"items": items}, indent=None)
+            n += hit
+    return n
+
+
 def update_catalog_item(platform: str, vid: str, fields: dict) -> bool:
     """Read-modify-write one catalog entry in place (rating / metadata updates). -> whether the id exists."""
     items = read_catalog(platform)

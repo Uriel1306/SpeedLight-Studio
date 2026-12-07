@@ -120,6 +120,10 @@
    "he": "ערך לא תקין בהגדרות",
    "retryable": false
   },
+  "E_JOB_STALLED": {
+   "he": "העבודה נתקעה ולא התקדמה זמן רב, ולכן נעצרה. אפשר להפעיל אותה שוב מיד",
+   "retryable": true
+  },
   "E_LLM_INVALID_OUTPUT": {
    "he": "תשובת הבינה המלאכותית אינה תקינה",
    "retryable": true

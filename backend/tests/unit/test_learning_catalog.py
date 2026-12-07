@@ -190,3 +190,58 @@ def test_force_refresh_updates_every_item_keeps_transcripts_and_ratings_and_only
     assert t2["transcript"] == "טקסט חדש" and t2["view_count"] == 2000 and t2["meta_v"] == cs.META_VERSION           # the empty one got its transcript
     assert sum("--write-subs" in c for c in calls) == 1                                                             # only that item was transcribed
     assert cs.backfill_metadata(runner=runner, fetch=lambda u: _tt_json([]), sleep=lambda s: None) == 0             # nothing stale, nothing empty: a normal sync does nothing
+
+
+def test_reset_ai_ratings_keeps_metadata_and_editor_fields_unless_asked():
+    ch.append_catalog("youtube", {"id": "y1", "title": "פרק 3 · א", "view_count": 100, "top_comments": ["ס"], "transcript": "t"})
+    ch.append_catalog("tiktok", {"id": "t1", "title": "פרק 3 · שורט", "view_count": 50})
+    st.rate_catalog(FakeAi())
+    ch.set_editor_rating("youtube", "y1", 2, "הערה", set_note=True)
+    before = st.stamp() if hasattr(st, "stamp") else None
+    assert st.reset_ai_ratings() == 2
+    by = {i["id"]: i for i in ch.catalog_all()}
+    assert "ai_rating" not in by["y1"] and "ai_explanation" not in by["t1"] and by["y1"]["editor_rating"] == 2 and by["y1"]["editor_note"] == "הערה"
+    assert by["y1"]["transcript"] == "t" and by["y1"]["top_comments"] == ["ס"] and by["y1"]["view_count"] == 100
+    if before is not None:
+        assert st.stamp() != before                                                   # the decide cache key moved
+    assert st.reset_ai_ratings(True) == 1 and "editor_rating" not in {i["id"]: i for i in ch.catalog_all()}["y1"]
+
+
+def test_rating_prompt_carries_timeline_neighbours_cross_platform_note_and_comment_sample_hint():
+    for n in range(5):
+        ch.append_catalog("youtube", {"id": f"y{n}", "title": f"פרק {n} · כותרת", "upload_date": f"2026010{n + 1}", "view_count": 100 * (n + 1), "engagement_rate": 0.01 * (n + 1)})
+    ch.append_catalog("tiktok", {"id": "t2", "title": "פרק 2 · שורט", "upload_date": "20260103", "view_count": 10})
+    ai = FakeAi()
+    st.rate_catalog(ai, batch=10)
+    p = "\n".join(ai.prompts)
+    assert "יחסית לפרקים סמוכים" in p and "שורט טיקטוק תואם לפרק 2" in p and "12" in st.RATE_SYSTEM
+    assert "השפעת טיקטוק: 1 שורטים" in p                                              # the TikTok published within the window of y2 (same day)
+
+
+def test_stalled_job_is_released_with_a_clear_error_and_can_be_retried_at_once():
+    import threading
+    import time
+
+    from podcast_engine.core.procs import CancelToken
+    from podcast_engine.ipc.handlers import Engine
+    from podcast_engine.models import ipc as m
+
+    out: list[dict] = []
+    e = Engine(out.append)
+    e.stall_sec, e.watch_poll_sec = 0.05, 0.02
+    gate = threading.Event()
+    t = threading.Thread(target=lambda: gate.wait(5), daemon=True)
+    t.start()
+    tok = CancelToken()
+    with e._job_lock:
+        e._import = (tok, t)
+    e._watch(m.RateCatalogVideos(id="r1"), tok, t)
+    for _ in range(200):
+        if e._import is None and any(o.get("code") == "E_JOB_STALLED" for o in out):
+            break
+        time.sleep(0.02)
+    gate.set()
+    assert e._import is None and tok.is_set()
+    assert any(o.get("type") == "error" and o.get("code") == "E_JOB_STALLED" and o.get("re") == "r1" for o in out)
+    ch.append_catalog("youtube", {"id": "y", "title": "x"})
+    e.on_reset_ai_ratings(m.ResetAiRatings(id="r2"))                   # the lock is free: the user can act immediately

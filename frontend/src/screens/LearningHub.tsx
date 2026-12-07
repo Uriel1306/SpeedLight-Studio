@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { ErrorBanner } from "../components/common/ErrorBanner";
+import { PerformanceChart } from "../components/learning/PerformanceChart";
 import { Badge, Bidi, Button, Card, Loading, StarRating } from "../components/common/ui";
 import { intelligence, learning, useApp } from "../stores/app";
 
@@ -73,6 +74,9 @@ export function LearningHub() {
   const { learning: cat, intel, lastError } = useApp();
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("date");
+  const [showChart, setShowChart] = useState(true);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [alsoEditor, setAlsoEditor] = useState(false);
   useEffect(() => { void learning.get(); }, []);
   const items = ((cat?.items ?? []) as unknown as Row[]).filter((r) => filter === "all" || r.platform === filter);
   const sorted = [...items].sort((a, b) => sort === "views" ? (b.view_count ?? 0) - (a.view_count ?? 0) : sort === "rating" ? eff(b) - eff(a) : String(b.upload_date ?? "").localeCompare(String(a.upload_date ?? "")));
@@ -101,10 +105,22 @@ export function LearningHub() {
           <span className="flex-1" />
           {intel.running && <span role="status" data-testid="learning-progress" className="text-[12px] text-slate-300">{intel.text}</span>}
           <Button variant="ghost" disabled={intel.running || (cat?.total ?? 0) === 0} onClick={() => void intelligence.refreshMetrics()}>רענן מדדים לכל הסרטונים</Button>
+          <Button variant="ghost" aria-pressed={showChart} onClick={() => setShowChart((v) => !v)}>{showChart ? "הסתר גרף" : "הצג גרף"}</Button>
+          <Button variant="ghost" onClick={() => void intelligence.openFolder()}>פתח תיקיית מאגר</Button>
+          <Button variant="ghost" disabled={intel.running || (cat?.total ?? 0) === 0} onClick={() => setConfirmReset(true)}>אפס דירוגי <Bidi>AI</Bidi></Button>
           <Button glow disabled={intel.running || (cat?.total ?? 0) === 0 || (cat?.rated ?? 0) >= (cat?.total ?? 0)} onClick={() => void learning.aiRate()}>דרג ונתח עם <Bidi>AI</Bidi></Button>
         </div>
+        {confirmReset && (
+          <div role="alertdialog" aria-label="אישור איפוס דירוגי AI" data-testid="reset-confirm" className="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] text-amber-200 ring-1 ring-inset ring-amber-400/30">
+            <span>למחוק את כל דירוגי וההסברים של ה-<Bidi>AI</Bidi>? המדדים, התמלולים ודירוגי העורך נשמרים.</span>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={alsoEditor} onChange={(e) => setAlsoEditor(e.target.checked)} />למחוק גם דירוגי והערות עורך</label>
+            <Button onClick={() => { void learning.resetAi(alsoEditor); setConfirmReset(false); setAlsoEditor(false); }}>כן, אפס</Button>
+            <Button variant="ghost" onClick={() => { setConfirmReset(false); setAlsoEditor(false); }}>ביטול</Button>
+          </div>
+        )}
       </header>
 
+      {showChart && cat && items.length > 0 && <PerformanceChart rows={items} />}
       {budgetHit && <ErrorBanner testId="learning-budget" code="E_BUDGET_CAP_REACHED" message={lastError!.he_message} />}
       {!cat ? <Loading label="טוען את מאגר הלמידה"><div className="h-24" /></Loading>
         : sorted.length === 0 ? <Card className="text-[13px] text-slate-400">אין עדיין סרטונים במאגר. סנכרנו פלייליסטים במסך ההגדרות (למידת סגנון).</Card>

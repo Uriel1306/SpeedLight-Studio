@@ -12,6 +12,7 @@ import hashlib
 import json
 import random
 import re
+import threading
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -30,6 +31,20 @@ MAX_RETRIES = 5
 BASE_DELAY = 1.0
 MAX_DELAY = 60.0
 HTTP_TIMEOUT_SEC = 120
+HARD_CALL_SEC = HTTP_TIMEOUT_SEC + 30       # watchdog above the socket timeout: a hung socket can never keep one call alive longer than this
+LONG_RETRY_SEC = 30.0                       # a 429 asking to wait longer than this is a quota, not a blip: switch model now
+
+
+def daily_quota(raw: BaseException, status: int | None, retry_after: float | None) -> bool:
+    """429 that will not clear by retrying the same model: zero quota, a per-day quota, or a long `retryDelay`."""
+    if status != 429:
+        return False
+    s = str(raw)
+    if re.search(r"limit:\s*0\b|PerDay|per day|daily", s, re.I):
+        return True
+    m = re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", s)
+    wait = float(m.group(1)) if m else retry_after
+    return wait is not None and wait > LONG_RETRY_SEC
 
 
 class TransportError(Exception):
@@ -77,6 +92,7 @@ class LlmClient(ABC):
         self.cache_dir, self._sleep, self._rng = cache_dir, sleep, rng or random.Random(0)
         self.calls = 0                                          # real provider calls (cache hits excluded)
         self.max_retries = MAX_RETRIES
+        self.hard_timeout = HARD_CALL_SEC
         self.fallback_models: list[str] = []                    # tried in order when the current model stays 503/504 after QUICK_SWITCH_AFTER attempts
         self.max_output_tokens: int | None = None               # None = provider default (tests of a model use a tiny cap)
 
@@ -132,7 +148,7 @@ class LlmClient(ABC):
         while True:
             try:
                 self.calls += 1
-                return fn()
+                return self._watchdog(fn)
             except EngineError:
                 raise
             except ImportError as raw:                          # SDK not installed: a packaging bug, not "no network"
@@ -142,7 +158,7 @@ class LlmClient(ABC):
                 tech = technical(raw, e.status)
                 det = {"status": e.status, "provider": self.provider, "model": self.model, "type": type(raw).__name__, "technical": tech}
                 log("llm", f"{self.provider} call failed (attempt {attempt + 1})", level="ERROR", exc=raw, model=self.model, status=e.status, network=e.network)
-                if self.fallback_models and (e.status in (403, 404) or (e.status == 429 and re.search(r"limit:\s*0\b", str(raw)))          # not available / paid-only / zero quota: next model NOW
+                if self.fallback_models and (e.status in (403, 404) or daily_quota(raw, e.status, e.retry_after)          # not available / paid-only / zero quota: next model NOW
                                              or (e.status in (503, 504) and attempt + 1 >= QUICK_SWITCH_AFTER)):                           # overloaded / timed out after quick retries
                     nxt = self.fallback_models.pop(0)
                     log("llm", f"{self.model} unusable (HTTP {e.status}); switching to the next live model {nxt}", level="WARN", model=self.model, to=nxt)
@@ -163,6 +179,26 @@ class LlmClient(ABC):
                 log("llm", f"retrying in {delay:.1f}s", level="WARN", model=self.model, attempt=attempt + 1, of=self.max_retries)
                 self._sleep(delay + self._rng.random() * 0.25 * delay)
                 attempt += 1
+
+    def _watchdog(self, fn: Callable[[], T]) -> T:
+        """Run one provider call with a hard deadline: past HARD_CALL_SEC the call is abandoned (daemon thread) and reported as a 504 timeout,
+        which the retry/fallback logic already understands."""
+        box: dict = {}
+
+        def run() -> None:
+            try:
+                box["v"] = fn()
+            except BaseException as e:                          # noqa: BLE001 — re-raised on the caller's thread
+                box["e"] = e
+
+        t = threading.Thread(target=run, name="llm-call", daemon=True)
+        t.start()
+        t.join(self.hard_timeout)
+        if t.is_alive():
+            raise TransportError(504, f"hard timeout after {self.hard_timeout:.0f}s", None, True)
+        if "e" in box:
+            raise box["e"]
+        return box["v"]
 
     def _cache_key(self, system: str, user: str, schema: type[BaseModel]) -> str:
         blob = json.dumps([self.provider, self.model, system, user, schema.model_json_schema()], ensure_ascii=False, sort_keys=True)
@@ -245,7 +281,8 @@ def resolve_model(model: str | None, client) -> str:
     live = client.list_models()
     if not live:
         raise EngineError("E_API_MODEL_UNAVAILABLE", details={"provider": getattr(client, "provider", "")})
-    return live[0].id
+    free = free_tier_order(live)                                  # highest-generation free-tier model first; paid only when the key has no free one
+    return free[0] if free else live[0].id
 
 
 def sort_models(models: list[ModelInfo], free_first: bool = False) -> list[ModelInfo]:

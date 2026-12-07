@@ -1842,6 +1842,65 @@
       "title": "RenderMoreShorts",
       "type": "object"
     },
+    "ResetAiRatings": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "include_editor_overrides": {
+          "default": false,
+          "title": "Include Editor Overrides",
+          "type": "boolean"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "reset_ai_ratings",
+          "default": "reset_ai_ratings",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "ResetAiRatings",
+      "type": "object"
+    },
     "RunSettings": {
       "additionalProperties": false,
       "properties": {
@@ -3514,6 +3573,7 @@
       "rate_catalog_videos": "#/$defs/RateCatalogVideos",
       "read_intelligence_file": "#/$defs/ReadIntelligenceFile",
       "render_more_shorts": "#/$defs/RenderMoreShorts",
+      "reset_ai_ratings": "#/$defs/ResetAiRatings",
       "save_assets_map": "#/$defs/SaveAssetsMap",
       "save_catalog_rating": "#/$defs/SaveCatalogRating",
       "save_persona": "#/$defs/SavePersona",
@@ -3619,6 +3679,9 @@
     },
     {
       "$ref": "#/$defs/RateCatalogVideos"
+    },
+    {
+      "$ref": "#/$defs/ResetAiRatings"
     },
     {
       "$ref": "#/$defs/SaveCatalogRating"

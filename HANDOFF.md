@@ -248,3 +248,10 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - `budget.active_model()` is set by every Gemini call; `budget_status` and the footer (`AI חינמי אוטומטי · <model>`) show it. The rating progress line includes it.
 - Unset model = `llm_client.resolve_model` -> `list_models()[0]` (used for the Settings-less intelligence / Shorts-library paths when the persona has no model). The Settings picker already selects `list[0]` when nothing is chosen.
 - Settings: the budget card sits directly under the AI section.
+
+## M26 — reset AI ratings, stall watchdog, timeline context, chart
+- `reset_ai_ratings{include_editor_overrides}` (IPC + `channel.reset_ai_ratings`): drops `ai_rating/ai_explanation/ai_rated_at` (editor fields only on request); rewriting the catalogs also moves the decide-cache stamp. מאגר למידה header: "אפס דירוגי AI" (inline confirm), "פתח תיקיית מאגר", "הצג/הסתר גרף".
+- Hung jobs: `LlmClient._watchdog` hard-limits one provider call to `HARD_CALL_SEC` (150 s, reported as 504 -> normal retry/fallback); `Engine._watch` releases the `_import` job slot and emits `E_JOB_STALLED` when a background intelligence job shows no `intelligence_progress` for `stall_sec` (600 s).
+- `rate_catalog` context per video: 3 previous + 2 next uploads of the same platform (median views/engagement), TikTok companions published -3..+7 days around a YouTube episode (`השפעת טיקטוק`), matching `פרק X` note, and a note that `top_comments` is a sample of up to 12.
+- `_retry`: daily/long-delay 429 (`PerDay`, `limit: 0`, retryDelay > 30 s) switches to the next live model at once. `resolve_model` picks the newest free-tier live model.
+- Chart (`components/learning/PerformanceChart.tsx`): x = upload date, y = views or likes, follows the platform filter.

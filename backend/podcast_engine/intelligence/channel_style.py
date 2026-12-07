@@ -1,6 +1,8 @@
 """Channel Style Intelligence, AI side: catalogs -> 3 Markdown guides, a compact prompt block for `decide`, and the title / description pass."""
 from __future__ import annotations
 
+import re
+from datetime import datetime
 from typing import Callable
 
 from pydantic import BaseModel, Field
@@ -148,17 +150,71 @@ class RatingBatch(BaseModel):
 
 
 RATE_SYSTEM = ("אתה אנליסט ביצועים של ערוץ יוטיוב/טיקטוק בעברית. לכל סרטון קיבלת: כותרת, מדדים (צפיות ואחוז מעורבות, וכן יחס לחציון הערוץ באותה פלטפורמה), "
-               "תמלול או תיאור, ותגובות מובילות. החזר JSON: items = לכל סרטון {id, ai_rating (מספר שלם 1-5: 5 = הצליח הרבה מעל חציון הערוץ, 3 = בסביבת החציון, 1 = נכשל), "
+               "תמלול או תיאור, ותגובות מובילות (דגימה של עד 12 תגובות בלבד: אל תעניש על מספר תגובות נמוך/12), והשוואה לשכנים בציר הזמן. החזר JSON: items = לכל סרטון {id, ai_rating (מספר שלם 1-5: 5 = הצליח הרבה מעל חציון הערוץ, 3 = בסביבת החציון, 1 = נכשל), "
                "ai_explanation (פסקה אחת בעברית: למה הצליח או לא, לפי ההוק, הנושא, המדדים ותגובות הקהל)}. החזר בדיוק פריט אחד לכל id שקיבלת. הסתמך רק על הנתונים.")
 RATE_BATCH = 6
 
 
-def _rate_row(i: dict) -> str:
+NEIGHBORS_BEFORE, NEIGHBORS_AFTER = 3, 2          # how many previous / next uploads of the same platform a video is compared with
+TIKTOK_WINDOW_DAYS = (-3, 7)                      # a TikTok published from 3 days before to 7 days after a YouTube episode counts as its companion
+EPISODE_RE = re.compile(r"פרק\s*(\d+)")
+
+
+def _day(s) -> "datetime.date | None":
+    try:
+        return datetime.strptime(str(s), "%Y%m%d").date()
+    except ValueError:
+        return None
+
+
+def _neighbor_ctx() -> dict[tuple[str, str], str]:
+    """Per platform sorted by `upload_date`: how each video did against its ~3 previous + ~3 next uploads (median views / engagement),
+    plus a note when a YouTube `פרק X` has a matching TikTok Short (and vice versa)."""
+    out: dict[tuple[str, str], str] = {}
+    rows = ch.catalog_all()
+    eps: dict[str, dict[str, list[str]]] = {}
+    for i in rows:
+        mm = EPISODE_RE.search(str(i.get("title") or ""))
+        if mm:
+            eps.setdefault(mm.group(1), {}).setdefault(i["platform"], []).append(i["id"])
+    for plat in ("youtube", "tiktok"):
+        seq = sorted((i for i in rows if i["platform"] == plat), key=lambda i: str(i.get("upload_date") or ""))
+        for k, i in enumerate(seq):
+            near = seq[max(0, k - NEIGHBORS_BEFORE):k] + seq[k + 1:k + 1 + NEIGHBORS_AFTER]
+            parts = []
+            mv = ch.median([n.get("view_count") for n in near if n.get("view_count")])
+            if mv and i.get("view_count"):
+                parts.append(f"יחסית לפרקים סמוכים: צפיות ×{i['view_count'] / mv:.2f} (חציון שכנים {_count(int(mv))})")
+            me = ch.median([n.get("engagement_rate") for n in near if n.get("engagement_rate") is not None])
+            if me and i.get("engagement_rate") is not None:
+                parts.append(f"מעורבות {(i['engagement_rate'] - me) * 100:+.1f} נק׳ מול השכנים")
+            if plat == "youtube":
+                d0 = _day(i.get("upload_date"))
+                tt = [t for t in rows if t["platform"] == "tiktok" and d0 is not None and (d := _day(t.get("upload_date"))) is not None
+                      and TIKTOK_WINDOW_DAYS[0] <= (d - d0).days <= TIKTOK_WINDOW_DAYS[1]]
+                tv = ch.median([t.get("view_count") for t in tt if t.get("view_count")])
+                if tt and tv:
+                    parts.append(f"השפעת טיקטוק: {len(tt)} שורטים סביב הפרסום, חציון צפיות {_count(int(tv))}")
+            mm = EPISODE_RE.search(str(i.get("title") or ""))
+            other = "tiktok" if plat == "youtube" else "youtube"
+            if mm and eps.get(mm.group(1), {}).get(other):
+                parts.append(f"יש גם {'שורט טיקטוק' if other == 'tiktok' else 'פרק יוטיוב'} תואם לפרק {mm.group(1)}")
+            if parts:
+                out[(plat, i["id"])] = " · ".join(parts)
+    return out
+
+
+def _rate_row(i: dict, ctx: str = "") -> str:
     eng, rel = i.get("engagement_rate"), i.get("rel_views")
     body = str(i.get("transcript") or i.get("description") or "")[:280].replace("\n", " ")
     com = " | ".join(c[:90] for c in (i.get("top_comments") or [])[:5])
     return (f"[{i['id']}] {i['platform']} ״{str(i.get('title') or '')[:110]}״ צפיות={_count(i.get('view_count'))} יחס_לחציון={rel if rel is not None else '?'} "
-            f"מעורבות={'?' if eng is None else f'{eng * 100:.1f}%'} תגובות={_count(i.get('comment_count'))}\n  טקסט: {body}\n  תגובות מובילות: {com or '—'}")
+            f"מעורבות={'?' if eng is None else f'{eng * 100:.1f}%'} תגובות={_count(i.get('comment_count'))}\n  טקסט: {body}\n  תגובות מובילות (דגימה של עד 12): {com or '—'}" + (f"\n  הקשר: {ctx}" if ctx else ""))
+
+
+def reset_ai_ratings(include_editor_overrides: bool = False) -> int:
+    """Clear every AI rating + explanation (editor ratings kept unless asked). The catalogs are rewritten, which also invalidates the decide cache stamp."""
+    return ch.reset_ai_ratings(include_editor_overrides)
 
 
 def unrated() -> list[dict]:
@@ -170,6 +226,7 @@ def rate_catalog(client, progress: Callable[[str], None] | None = None, batch: i
     stop (`E_BUDGET_CAP_REACHED` from the client) keeps everything rated so far. Only `ai_*` fields are ever written: editor fields are untouched."""
     say = progress or (lambda _t: None)
     todo = unrated()
+    ctx = _neighbor_ctx() if todo else {}
     done = 0
     for k in range(0, len(todo), batch):
         chunk = todo[k:k + batch]
@@ -177,7 +234,7 @@ def rate_catalog(client, progress: Callable[[str], None] | None = None, batch: i
 
         am = budget.active_model()
         say(f"מדרג ומנתח עם AI ({done}/{len(todo)})" + (f" · {am}" if am else "") + "...")
-        out = client.generate(RATE_SYSTEM, "\n\n".join(_rate_row(i) for i in chunk), RatingBatch)
+        out = client.generate(RATE_SYSTEM, "\n\n".join(_rate_row(i, ctx.get((i["platform"], i["id"]), "")) for i in chunk), RatingBatch)
         by = {(i["platform"], i["id"]) for i in chunk}
         plat_of = {i["id"]: i["platform"] for i in chunk}
         for r in out.items:

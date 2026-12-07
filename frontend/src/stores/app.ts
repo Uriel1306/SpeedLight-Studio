@@ -110,6 +110,7 @@ async function sendJob(cmd: Record<string, unknown>): Promise<void> {
 export const learning = {
   get: () => engine.send({ type: "get_learning_catalog" } as never),
   aiRate: () => engine.send({ type: "rate_catalog_videos" } as never),
+  resetAi: (include_editor_overrides = false) => engine.send({ type: "reset_ai_ratings", include_editor_overrides } as never),
   rate: (platform: string, video_id: string, f: { editor_rating?: number; editor_note?: string }) => engine.send({ type: "save_catalog_rating", platform, video_id, ...f } as never),
 };
 
