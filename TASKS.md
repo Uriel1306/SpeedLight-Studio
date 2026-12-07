@@ -70,3 +70,8 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] 38. "התאמה אישית של העורכת" form (`patch_persona` IPC, whitelisted dotted fields, comment-preserving YAML round-trip, read-only engine-contract box) + tests.
 - [x] 39. Crash-hardening: FFmpeg thread caps by tier, encoder trial-probe (nvenc/qsv listed != usable), `E_NO_AUDIO`/`E_EMPTY_INPUT`/`E_CORRUPT_MEDIA`, disk-full mid-render -> `E_DISK_SPACE`, SSE stalled-client drop; `test_crash_hardening.py`.
 
+## M12 - Global Shorts library & importer
+- [x] 40. Preflight: yt-dlp probe of `vt.tiktok.com` (result in HANDOFF.md: yt-dlp not installed here, error paths built and tested).
+- [x] 41. `workspace/shorts_library.py`: `profiles/shorts_library/<short_NNN>/{video.mp4,metadata.json,transcript.json}` + `index.json`; URL/path validation, yt-dlp download (argv list, `--`), local ASR on the existing worker, optional one-call AI distillation, persona `few_shot` sync (`library_id`, comments kept, decide cache key changes).
+- [x] 42. IPC `list_short_examples` / `import_short_examples` / `update_short_example` / `delete_short_example` (+ events `short_examples`, `short_import_progress`, `short_import_done`); dev-server `/media` allows the library; Rust `allow_shorts_library` + `pick_videos` (code-complete, pending `cargo test`).
+- [x] 43. Settings UI "ספריית שורטס (משותפת לכל הפרויקטים)" + tests; Critic; full verification; commit.

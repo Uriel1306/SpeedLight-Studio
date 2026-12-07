@@ -51,6 +51,7 @@ class Engine:
         self._preview_tok: CancelToken | None = None         # latest preview wins; older ffmpeg is killed
         self._cleaning: set[str] = set()                     # projects whose cache is being deleted (same-process exclusion)
         self._download: tuple[CancelToken, threading.Thread] | None = None
+        self._import: tuple[CancelToken, threading.Thread] | None = None      # Shorts-library import
         self._job: tuple[str, CancelToken, threading.Thread] | None = None
         self.shutting_down = threading.Event()
 
@@ -130,6 +131,8 @@ class Engine:
             self._preview_tok.cancel()
         if self._download is not None:
             self._download[0].cancel()
+        if self._import is not None:
+            self._import[0].cancel()
         self.ack(c)
         self.shutting_down.set()
 
@@ -311,6 +314,110 @@ class Engine:
         self.emit("persona_saved", re=c.id, path=str(p), sha256=_sha(data))
         self.emit("persona", re=c.id, scope=c.scope, yaml_text=new, is_default=False, errors=[], parsed=persona.model_dump(mode="json"))
 
+    # ---------------------------------------------------------------- global Shorts library (shared by all projects)
+    def _emit_library(self, c: m.Msg) -> None:
+        from ..workspace import shorts_library as lib
+
+        self.emit("short_examples", re=c.id, items=lib.read_items(), library_dir=str(lib.lib_dir()))
+
+    def _sync_library_persona(self) -> None:
+        from ..workspace import shorts_library as lib
+
+        def default() -> str:
+            return self._read_profile("app", PERSONA_FILE)[0]
+        if not lib.sync_persona(self._profile_path("app", PERSONA_FILE), default):
+            self.emit("warning", code="W_PERSONA_SYNC_FAILED", args={}, severity="high")
+
+    def on_list_short_examples(self, c: m.ListShortExamples) -> None:
+        self._emit_library(c)
+
+    def on_update_short_example(self, c: m.UpdateShortExample) -> None:
+        from ..workspace import shorts_library as lib
+
+        lib.update_item(c.short_id, c.fields)
+        self._sync_library_persona()
+        self._emit_library(c)
+
+    def on_delete_short_example(self, c: m.DeleteShortExample) -> None:
+        from ..workspace import shorts_library as lib
+
+        lib.delete_item(c.short_id)
+        self._sync_library_persona()
+        self._emit_library(c)
+
+    def _library_ai(self, want: bool):
+        """-> fn(transcript, is_good, note) | None. One structured call per item; skipped (not failed) when no key is set."""
+        if not want:
+            return None
+        from ..intelligence.llm_client import make_client
+        from ..workspace import shorts_library as lib
+
+        persona, _ = validate_persona_text(self._read_profile("app", PERSONA_FILE)[0])
+        prov = persona.llm.provider if persona else "gemini"
+        model = (persona.llm.gemini.model if prov == "gemini" else persona.llm.anthropic.model) if persona else "gemini-3.8-flash"
+        if not self.keys.get(prov):
+            self.emit("warning", code="W_AI_SKIPPED_NO_KEY", args={"provider": prov}, severity="low")
+            return None
+        client = make_client(prov, model, allow_cloud=True, keys=dict(self.keys), cache_dir=None)
+
+        def ai(text: str, good: bool, note: str):
+            try:
+                return lib.distill(client, text, good, note)
+            except EngineError as e:                       # AI is a bonus: a provider hiccup never loses the imported Short
+                self.emit("warning", code="W_AI_SKIPPED", args={"reason": e.code}, severity="low")
+                return None
+        return ai
+
+    def on_import_short_examples(self, c: m.ImportShortExamples) -> None:
+        from ..workspace import shorts_library as lib
+
+        if not c.items or len(c.items) > 20:
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "items"})
+        for it in c.items:                                 # validate everything BEFORE any download starts
+            lib.classify_source(it.source)
+        with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or (self._import is not None and self._import[1].is_alive()) or self._cleaning:
+                raise EngineError("E_BUSY")
+            if self._download is not None and self._download[1].is_alive():
+                raise EngineError("E_BUSY", details={"reason": "model_download"})
+            token = CancelToken()
+            ai = self._library_ai(c.analyze_with_ai)
+
+            def work() -> None:
+                done: list[str] = []
+                failed: list[dict] = []
+                rules: list[str] = []
+                total = len(c.items)
+                cancelled: Cancelled | None = None
+                for i, it in enumerate(c.items):
+                    try:
+                        token.check("shorts_library")
+                    except Cancelled as e:
+                        cancelled = e
+                        break
+                    self.emit("short_import_progress", re=c.id, index=i + 1, total=total, text_he=f"מייבא שורט {i + 1} מתוך {total}…")
+                    try:
+                        meta = lib.import_one(it.model_dump(), cancel=token, ai=ai)
+                        done.append(meta["id"])
+                        rules.extend(meta.get("suggested_rules") or [])
+                        self.emit("short_import_progress", re=c.id, index=i + 1, total=total, text_he=f"נשמר בספרייה: ״{meta['display_name']}״")
+                    except Cancelled as e:
+                        cancelled = e
+                        break
+                    except EngineError as e:
+                        failed.append({"source": it.source, "code": e.code, "he_message": e.he_message})
+                if done:                                    # what was saved before a cancel is real: keep the persona and the UI in sync
+                    self._sync_library_persona()
+                self._emit_library(c)
+                self.emit("short_import_done", re=c.id, imported=done, failed=failed, suggested_rules=list(dict.fromkeys(rules))[:8])
+                if cancelled is not None:
+                    raise cancelled
+            work.cmd_id = c.id                              # type: ignore[attr-defined]
+            t = threading.Thread(target=lambda: self._run_guarded(work), name="shorts-import", daemon=True)
+            self._import = (token, t)
+            t.start()
+        self.ack(c)
+
     def _assets_base(self, scope: str) -> Path:
         return paths.app_dirs().root if scope == "app" else Path(scope)
 
@@ -334,7 +441,7 @@ class Engine:
     def on_start_job(self, c: m.StartJob) -> None:
         pdir = self._project(c.project_dir)
         with self._job_lock:
-            if (self._job is not None and self._job[2].is_alive()) or self._cleaning:
+            if (self._job is not None and self._job[2].is_alive()) or self._cleaning or (self._import is not None and self._import[1].is_alive()):
                 raise EngineError("E_BUSY")
             if self._download is not None and self._download[1].is_alive():
                 raise EngineError("E_BUSY", details={"reason": "model_download"})        # the model dir is being written
@@ -366,6 +473,8 @@ class Engine:
         self.cancel_active()
         if self._download is not None:
             self._download[0].cancel()
+        if self._import is not None:
+            self._import[0].cancel()
         self.ack(c)
 
     def _decisions(self, pdir: Path):

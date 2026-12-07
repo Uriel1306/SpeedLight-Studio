@@ -122,6 +122,7 @@ class FewShot(Model):
     why_it_worked: str = ""                            # required for a good example
     why_it_failed: str = ""                            # required for a bad example
     why_not: str = ""                                  # older name of why_it_failed
+    library_id: str | None = None                      # set for entries synced from the global Shorts library (managed automatically)
 
     @model_validator(mode="after")
     def _normalise(self) -> "FewShot":
@@ -220,6 +221,27 @@ def patch_persona_text(text: str, fields: dict) -> str:
                 node[part] = {}
             node = node[part]
         node[leaf] = value
+    buf = io.StringIO()
+    y.dump(doc, buf)
+    return buf.getvalue()
+
+
+LIBRARY_MAX_GOOD, LIBRARY_MAX_BAD = 12, 6
+
+
+def sync_library_few_shot(text: str, entries: list[dict]) -> str:
+    """Replace every library-managed `few_shot` entry (those with `library_id`) by `entries`, keeping hand-written ones and all comments.
+    Newest entries win when the library is larger than the prompt budget (12 good + 6 bad)."""
+    import io
+
+    y = YAML()
+    y.allow_unicode = True
+    y.width = 4096
+    doc = y.load(text) or {}
+    kept = [e for e in (doc.get("few_shot") or []) if not (isinstance(e, dict) and e.get("library_id"))]
+    good = [e for e in entries if e.get("is_good")][-LIBRARY_MAX_GOOD:]
+    bad = [e for e in entries if not e.get("is_good")][-LIBRARY_MAX_BAD:]
+    doc["few_shot"] = [*kept, *good, *bad]
     buf = io.StringIO()
     y.dump(doc, buf)
     return buf.getvalue()

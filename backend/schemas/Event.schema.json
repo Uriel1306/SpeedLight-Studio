@@ -3286,6 +3286,265 @@
       "title": "Selection",
       "type": "object"
     },
+    "ShortExamplesEv": {
+      "additionalProperties": false,
+      "description": "The whole global library (newest last). `library_dir` lets the player build a /media or asset URL.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "items": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "library_dir": {
+          "title": "Library Dir",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "short_examples",
+          "default": "short_examples",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "library_dir"
+      ],
+      "title": "ShortExamplesEv",
+      "type": "object"
+    },
+    "ShortImportDone": {
+      "additionalProperties": false,
+      "properties": {
+        "failed": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Failed",
+          "type": "array"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "imported": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Imported",
+          "type": "array"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "suggested_rules": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suggested Rules",
+          "type": "array"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "short_import_done",
+          "default": "short_import_done",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "imported",
+        "failed"
+      ],
+      "title": "ShortImportDone",
+      "type": "object"
+    },
+    "ShortImportProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "index": {
+          "title": "Index",
+          "type": "integer"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "text_he": {
+          "title": "Text He",
+          "type": "string"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "short_import_progress",
+          "default": "short_import_progress",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "total",
+        "text_he"
+      ],
+      "title": "ShortImportProgress",
+      "type": "object"
+    },
     "StageEv": {
       "additionalProperties": false,
       "properties": {
@@ -3846,6 +4105,9 @@
       "project_scan": "#/$defs/ProjectScan",
       "projects": "#/$defs/Projects",
       "review_data": "#/$defs/ReviewDataEv",
+      "short_examples": "#/$defs/ShortExamplesEv",
+      "short_import_done": "#/$defs/ShortImportDone",
+      "short_import_progress": "#/$defs/ShortImportProgress",
       "stage": "#/$defs/StageEv",
       "text": "#/$defs/Text",
       "warning": "#/$defs/Warning_",
@@ -3924,6 +4186,15 @@
     },
     {
       "$ref": "#/$defs/PersonaSaved"
+    },
+    {
+      "$ref": "#/$defs/ShortExamplesEv"
+    },
+    {
+      "$ref": "#/$defs/ShortImportProgress"
+    },
+    {
+      "$ref": "#/$defs/ShortImportDone"
     },
     {
       "$ref": "#/$defs/AssetsMapEv"

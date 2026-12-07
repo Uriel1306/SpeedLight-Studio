@@ -207,6 +207,67 @@
       "title": "CreateProject",
       "type": "object"
     },
+    "DeleteShortExample": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "short_id": {
+          "title": "Short Id",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "delete_short_example",
+          "default": "delete_short_example",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "short_id"
+      ],
+      "title": "DeleteShortExample",
+      "type": "object"
+    },
     "DownloadModel": {
       "additionalProperties": false,
       "description": "Fetch the bundled-manifest ASR model into the app models dir (resumable; `cancel` stops it).",
@@ -502,6 +563,75 @@
       "title": "GetReview",
       "type": "object"
     },
+    "ImportShortExamples": {
+      "additionalProperties": false,
+      "properties": {
+        "analyze_with_ai": {
+          "default": false,
+          "title": "Analyze With Ai",
+          "type": "boolean"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ShortSource"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "import_short_examples",
+          "default": "import_short_examples",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "ImportShortExamples",
+      "type": "object"
+    },
     "Init": {
       "additionalProperties": false,
       "properties": {
@@ -759,6 +889,60 @@
         }
       },
       "title": "ListProjects",
+      "type": "object"
+    },
+    "ListShortExamples": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "list_short_examples",
+          "default": "list_short_examples",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "ListShortExamples",
       "type": "object"
     },
     "LlmRef": {
@@ -1535,6 +1719,49 @@
       "title": "SetApiKeys",
       "type": "object"
     },
+    "ShortSource": {
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Display Name"
+        },
+        "is_good": {
+          "default": true,
+          "title": "Is Good",
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "ShortSource",
+      "type": "object"
+    },
     "ShortsRange": {
       "additionalProperties": false,
       "properties": {
@@ -1989,6 +2216,73 @@
       "title": "UpdateProjectMeta",
       "type": "object"
     },
+    "UpdateShortExample": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "additionalProperties": true,
+          "title": "Fields",
+          "type": "object"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "short_id": {
+          "title": "Short Id",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "update_short_example",
+          "default": "update_short_example",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "short_id",
+        "fields"
+      ],
+      "title": "UpdateShortExample",
+      "type": "object"
+    },
     "ValidatePersona": {
       "additionalProperties": false,
       "properties": {
@@ -2210,14 +2504,17 @@
       "cancel": "#/$defs/Cancel",
       "clean_project_cache": "#/$defs/CleanProjectCache",
       "create_project": "#/$defs/CreateProject",
+      "delete_short_example": "#/$defs/DeleteShortExample",
       "download_model": "#/$defs/DownloadModel",
       "get_assets_map": "#/$defs/GetAssetsMap",
       "get_episode_metrics": "#/$defs/GetEpisodeMetrics",
       "get_persona": "#/$defs/GetPersona",
       "get_review": "#/$defs/GetReview",
+      "import_short_examples": "#/$defs/ImportShortExamples",
       "init": "#/$defs/Init",
       "list_models": "#/$defs/ListModels",
       "list_projects": "#/$defs/ListProjects",
+      "list_short_examples": "#/$defs/ListShortExamples",
       "patch_persona": "#/$defs/PatchPersona",
       "ping": "#/$defs/Ping",
       "preview_request": "#/$defs/PreviewRequest",
@@ -2232,6 +2529,7 @@
       "submit_review": "#/$defs/SubmitReview",
       "test_model": "#/$defs/TestModel",
       "update_project_meta": "#/$defs/UpdateProjectMeta",
+      "update_short_example": "#/$defs/UpdateShortExample",
       "validate_persona": "#/$defs/ValidatePersona",
       "workspace_connect": "#/$defs/WorkspaceConnect",
       "workspace_locate": "#/$defs/WorkspaceLocate"
@@ -2298,6 +2596,18 @@
     },
     {
       "$ref": "#/$defs/PatchPersona"
+    },
+    {
+      "$ref": "#/$defs/ListShortExamples"
+    },
+    {
+      "$ref": "#/$defs/ImportShortExamples"
+    },
+    {
+      "$ref": "#/$defs/UpdateShortExample"
+    },
+    {
+      "$ref": "#/$defs/DeleteShortExample"
     },
     {
       "$ref": "#/$defs/GetAssetsMap"

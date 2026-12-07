@@ -153,6 +153,34 @@ class PatchPersona(Msg):
     fields: dict
 
 
+class ShortSource(Model):
+    source: str                                        # https URL, or a local .mp4 path
+    is_good: bool = True
+    display_name: str | None = None
+    note: str | None = None
+
+
+class ListShortExamples(Msg):
+    type: Literal["list_short_examples"] = "list_short_examples"
+
+
+class ImportShortExamples(Msg):
+    type: Literal["import_short_examples"] = "import_short_examples"
+    items: list[ShortSource]
+    analyze_with_ai: bool = False
+
+
+class UpdateShortExample(Msg):
+    type: Literal["update_short_example"] = "update_short_example"
+    short_id: str
+    fields: dict
+
+
+class DeleteShortExample(Msg):
+    type: Literal["delete_short_example"] = "delete_short_example"
+    short_id: str
+
+
 class GetAssetsMap(Msg):
     type: Literal["get_assets_map"] = "get_assets_map"
     scope: str = "app"
@@ -200,7 +228,7 @@ class Shutdown(Msg):
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
                           UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
-                          SavePersona, PatchPersona, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
+                          SavePersona, PatchPersona, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
 
@@ -440,6 +468,27 @@ class PersonaSaved(Ev):
     sha256: str
 
 
+class ShortExamplesEv(Ev):
+    """The whole global library (newest last). `library_dir` lets the player build a /media or asset URL."""
+    type: Literal["short_examples"] = "short_examples"
+    items: list[dict]
+    library_dir: str
+
+
+class ShortImportProgress(Ev):
+    type: Literal["short_import_progress"] = "short_import_progress"
+    index: int
+    total: int
+    text_he: str
+
+
+class ShortImportDone(Ev):
+    type: Literal["short_import_done"] = "short_import_done"
+    imported: list[str]
+    failed: list[dict]                                 # {source, code, he_message}
+    suggested_rules: list[str] = []
+
+
 class AssetsMapEv(Ev):
     type: Literal["assets_map"] = "assets_map"
     scope: str
@@ -534,7 +583,7 @@ class Heartbeat(Ev):
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
                         ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
-                        PersonaValidation, PersonaSaved, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
+                        PersonaValidation, PersonaSaved, ShortExamplesEv, ShortImportProgress, ShortImportDone, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
                         Progress, LiveThought, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]
 EVENT_ADAPTER: TypeAdapter = TypeAdapter(Event)

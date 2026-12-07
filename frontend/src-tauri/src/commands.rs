@@ -147,6 +147,15 @@ pub async fn pick_folder(app: AppHandle) -> Res<Option<String>> {
     Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))
 }
 
+/// Local MP4 files for the Shorts library (the engine validates them again; this only returns the chosen paths).
+#[tauri::command]
+pub async fn pick_videos(app: AppHandle) -> Res<Option<Vec<String>>> {
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().add_filter("MP4", &["mp4", "m4v", "mov"]).blocking_pick_files())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(picked.map(|v| v.into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned()).collect()))
+}
+
 /// Remember the connected workspace and (re)start watching a project inside it.
 #[tauri::command]
 pub fn set_workspace(path: String, app: AppHandle, workspace: State<'_, Workspace>) -> Res<()> {
@@ -162,6 +171,20 @@ pub fn set_workspace(path: String, app: AppHandle, workspace: State<'_, Workspac
     // the tree is allowed; the scope only grows within a session and the marker check only proves the engine accepted it.)
     scope.forbid_file(p.join(WORKSPACE_MARKER)).map_err(|e| e.to_string())?;
     *workspace.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
+    Ok(())
+}
+
+/// The global Shorts library (`<app data>/profiles/shorts_library`) may be played by the WebView; nothing else outside the workspace.
+#[tauri::command]
+pub fn allow_shorts_library(path: String, app: AppHandle) -> Res<()> {
+    let base = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let want = base.join("profiles").join("shorts_library");
+    let given = PathBuf::from(path);
+    match (want.canonicalize(), given.canonicalize()) {
+        (Ok(w), Ok(g)) if w == g => {}
+        _ => return Err("not_the_library".into()),
+    }
+    app.asset_protocol_scope().allow_directory(&given, true).map_err(|e| e.to_string())?;
     Ok(())
 }
 

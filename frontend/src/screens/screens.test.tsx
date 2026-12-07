@@ -495,3 +495,81 @@ describe("Editor customisation form", () => {
     expect(within(screen.getByTestId("engine-contract")).queryAllByRole("textbox")).toHaveLength(0);
   });
 });
+
+describe("Shorts library (global)", () => {
+  const item = { id: "short_001", display_name: "פתיח חזק", is_good: true, duration_sec: 42, platform: "tiktok", hook: "אתם לא תאמינו", why_it_worked: "שאלה בשנייה הראשונה", why_it_failed: "" };
+  async function open() {
+    render(<App />);
+    await flush();
+    await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+    await act(async () => { nav.go("settings"); });
+    await flush();
+    await emit({ type: "short_examples", items: [item], library_dir: "C:/app/profiles/shorts_library" });
+  }
+  const sent = (t: string) => bridge.sent.filter((c) => c["type"] === t);
+
+  it("lists the saved Shorts and edits name/reason/verdict, deletes after confirmation, and previews through the player", async () => {
+    await open();
+    expect(sent("list_short_examples")).toHaveLength(1);
+    expect(bridge.invoked.find((i) => i.cmd === "allow_shorts_library")?.args).toMatchObject({ path: "C:/app/profiles/shorts_library" });
+    const card = screen.getByTestId("lib-short_001");
+    expect(card.textContent).toContain("👍 שורט טוב");
+    expect(card.textContent).toContain("אתם לא תאמינו");
+    const nameInput = screen.getByLabelText("שם short_001") as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "שם חדש" } });
+    fireEvent.blur(nameInput);
+    fireEvent.change(screen.getByLabelText("סיבה short_001"), { target: { value: "קצר וחד" } });
+    fireEvent.blur(screen.getByLabelText("סיבה short_001"));
+    fireEvent.click(screen.getByRole("button", { name: "החלפה לפחות טוב short_001" }));
+    await flush();
+    const ups = sent("update_short_example").map((c) => c["fields"]);
+    expect(ups).toEqual([{ display_name: "שם חדש" }, { reason: "קצר וחד" }, { is_good: false }]);
+    fireEvent.click(screen.getByRole("button", { name: "נגן short_001" }));
+    await flush();
+    expect(screen.getByTestId("output-player")).toBeInTheDocument();
+    const confirm = window.confirm;
+    window.confirm = () => false;
+    fireEvent.click(screen.getByRole("button", { name: "מחיקה short_001" }));
+    expect(sent("delete_short_example")).toHaveLength(0);
+    window.confirm = () => true;
+    fireEvent.click(screen.getByRole("button", { name: "מחיקה short_001" }));
+    window.confirm = confirm;
+    await flush();
+    expect(sent("delete_short_example")[0]).toMatchObject({ short_id: "short_001" });
+  });
+
+  it("imports URLs and local paths with the chosen verdict, shows progress, failures, and adds suggested rules in one click", async () => {
+    bridge.natives["pick_videos"] = () => ["C:/clips/א.mp4"];
+    await open();
+    fireEvent.change(screen.getByLabelText("קישורים או נתיבי קבצים"), { target: { value: "https://vt.tiktok.com/ZSsTXmYpe/\n\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "בחירת קובצי MP4" }));
+    await flush();
+    expect((screen.getByLabelText("קישורים או נתיבי קבצים") as HTMLTextAreaElement).value).toBe("https://vt.tiktok.com/ZSsTXmYpe/\nC:/clips/א.mp4");
+    fireEvent.click(screen.getByRole("radio", { name: "👎 פחות טוב" }));
+    fireEvent.click(screen.getByLabelText("נסח תובנות אוטומטית עם AI"));
+    fireEvent.click(screen.getByRole("button", { name: "ייבא ושמור לספרייה" }));
+    await flush();
+    const cmd = sent("import_short_examples")[0] as { items: Record<string, unknown>[]; analyze_with_ai: boolean };
+    expect(cmd.analyze_with_ai).toBe(true);
+    expect(cmd.items).toEqual([{ source: "https://vt.tiktok.com/ZSsTXmYpe/", is_good: false }, { source: "C:/clips/א.mp4", is_good: false }]);
+    await emit({ type: "short_import_progress", index: 1, total: 2, text_he: "מייבא שורט 1 מתוך 2…" });
+    expect(screen.getByTestId("lib-progress").textContent).toBe("מייבא שורט 1 מתוך 2…");
+    await emit({ type: "short_import_done", imported: ["short_002"], suggested_rules: ["פתחו בשאלה", "בלי הקדמות"],
+                 failed: [{ source: "https://vt.tiktok.com/ZSsTXmYpe/", code: "E_DOWNLOAD_BLOCKED", he_message: "ההורדה נכשלה או נחסמה" }] });
+    expect(screen.getByTestId("lib-failed").textContent).toContain("ההורדה נכשלה או נחסמה");
+    await emit({ type: "persona", yaml_text: "x", is_default: false, errors: [], parsed: { show: { name: "למי אכפת" }, shorts: { hook_rules: ["כלל קיים"] } } });
+    fireEvent.click(screen.getByRole("button", { name: "הוסף לחוקי השורטס שלי" }));
+    await flush();
+    expect((sent("patch_persona").pop() as { fields: Record<string, unknown> }).fields["shorts.hook_rules"]).toEqual(["כלל קיים", "פתחו בשאלה", "בלי הקדמות"]);
+  });
+
+  it("a single source can be named; the import button is disabled while nothing is entered", async () => {
+    await open();
+    expect((screen.getByRole("button", { name: "ייבא ושמור לספרייה" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("קישורים או נתיבי קבצים"), { target: { value: "C:/a.mp4" } });
+    fireEvent.change(screen.getByLabelText("שם לשורט (אופציונלי)"), { target: { value: "  הדגמה " } });
+    fireEvent.click(screen.getByRole("button", { name: "ייבא ושמור לספרייה" }));
+    await flush();
+    expect((sent("import_short_examples")[0] as { items: unknown[] }).items).toEqual([{ source: "C:/a.mp4", is_good: true, display_name: "הדגמה" }]);
+  });
+});

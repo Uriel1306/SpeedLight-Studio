@@ -259,6 +259,9 @@ export async function bootstrap(): Promise<() => void> {
       void engine.invokeNative("set_workspace", { path: e.path }).catch(() => undefined);         // only a path the engine accepted
       void engine.send({ type: "list_projects" } as never);
     }
+    if (e.type === "short_examples") {
+      void engine.invokeNative("allow_shorts_library", { path: e.library_dir }).catch(() => undefined);     // lets the Tauri player open the saved videos
+    }
     if (e.type === "job_done") {
       const dir = get().jobDir ?? get().currentDir;
       if (dir) {

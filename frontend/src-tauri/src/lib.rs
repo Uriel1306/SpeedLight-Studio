@@ -29,7 +29,9 @@ pub fn run() {
             commands::list_models,
             commands::test_model,
             commands::pick_folder,
+            commands::pick_videos,
             commands::set_workspace,
+            commands::allow_shorts_library,
             commands::watch_project,
             commands::reveal,
         ])

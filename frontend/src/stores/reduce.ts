@@ -46,6 +46,8 @@ export interface AppData {
   startReqId: string | null;                 // the start_job command id: an error answering it fails the job instead of hanging "starting"
   viewer: { path: string; content: string } | null;
   persona: EventOf<"persona"> | null;
+  library: { items: Record<string, any>[]; dir: string } | null;      // eslint-disable-line @typescript-eslint/no-explicit-any
+  libImport: { running: boolean; text: string; done: EventOf<"short_import_done"> | null };
   assets: EventOf<"assets_map"> | null;
   lastError: { code: string; he_message: string; re: string | null } | null;
   review: EventOf<"review_data"> | null;
@@ -67,7 +69,7 @@ export function initialData(): AppData {
   return {
     engine: { health: "starting", reason: null, logPath: null, version: null }, hardware: null,
     workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
-    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, assets: null,
+    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, assets: null,
     lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0,
   };
 }
@@ -120,6 +122,12 @@ export function reduce(s: AppData, e: Event): AppData {
       return { ...d, viewer: { path: e.path, content: e.content } };
     case "persona":
       return { ...d, persona: e, editor: { ...d.editor, personaOk: e.errors.length === 0, personaErrors: e.errors as never } };
+    case "short_examples":
+      return { ...d, library: { items: e.items, dir: e.library_dir } };
+    case "short_import_progress":
+      return { ...d, libImport: { running: true, text: e.text_he, done: null } };
+    case "short_import_done":
+      return { ...d, libImport: { running: false, text: "", done: e } };
     case "persona_validation":
       return { ...d, editor: { ...d.editor, personaOk: e.ok, personaErrors: e.errors as never } };
     case "persona_saved":
@@ -193,7 +201,8 @@ export function reduce(s: AppData, e: Event): AppData {
       for (const k of Object.keys(modelsLoading)) modelsLoading[k] = false;
       const modelTest = Object.fromEntries(Object.entries(d.modelTest).map(([k, v]) => [k, v === "pending" ? null : v]));
       const job = d.job.status === "starting" && e.re && e.re === d.startReqId ? { ...d.job, status: "failed" as JobStatus, error: err } : d.job;
-      return { ...d, job, modelsLoading, modelTest, lastError: { code: e.code, he_message: e.he_message, re: e.re } };
+      const libImport = d.libImport.running ? { ...d.libImport, running: false, text: "" } : d.libImport;      // a cancelled/failed import never leaves the button disabled
+      return { ...d, job, modelsLoading, modelTest, libImport, lastError: { code: e.code, he_message: e.he_message, re: e.re } };
     }
     default:
       return d;

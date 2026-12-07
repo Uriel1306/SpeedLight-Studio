@@ -270,6 +270,18 @@
           "default": null,
           "title": "Kind"
         },
+        "library_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Library Id"
+        },
         "title": {
           "default": "",
           "title": "Title",

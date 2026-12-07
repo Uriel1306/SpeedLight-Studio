@@ -26,6 +26,7 @@ export type Excerpt = string;
 export type Hook = string;
 export type IsGood = boolean | null;
 export type Kind = ("positive" | "negative") | null;
+export type LibraryId = string | null;
 export type Title = string;
 export type TranscriptExcerpt = string;
 export type WhyItFailed = string;
@@ -138,6 +139,7 @@ export interface FewShot1 {
   hook: Hook;
   is_good?: IsGood;
   kind?: Kind;
+  library_id?: LibraryId;
   title?: Title;
   transcript_excerpt?: TranscriptExcerpt;
   why_it_failed?: WhyItFailed;

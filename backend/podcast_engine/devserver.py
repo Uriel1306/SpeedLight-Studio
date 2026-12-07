@@ -65,7 +65,11 @@ def parse_range(header: str | None, size: int) -> tuple[int, int] | None | str:
 
 
 def media_path(raw: str, roots: list[Path]) -> Path | None:
-    """The real file behind `raw`, only when it is an allowed media type under a connected workspace root."""
+    """The real file behind `raw`, only when it is an allowed media type under a connected workspace root
+    or inside the global Shorts library (resolved first, so `..` and links cannot climb out)."""
+    from .workspace import shorts_library
+
+    roots = [*roots, shorts_library.lib_dir()]
     try:
         p = Path(raw).resolve(strict=True)
     except (OSError, ValueError, RuntimeError):
@@ -143,7 +147,7 @@ class App:
             self.command({"type": "test_model", "id": args.get("requestId"), "provider": args.get("provider"),
                           "model_id": args.get("modelId"), "project_dir": args.get("projectDir")})
             return None
-        if cmd in ("engine_status", "pick_folder"):
+        if cmd in ("engine_status", "pick_folder", "pick_videos", "allow_shorts_library"):
             return None
         if cmd in ("engine_restart", "set_workspace", "watch_project", "reveal", "engine_send"):
             return None
