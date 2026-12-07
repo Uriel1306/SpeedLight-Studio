@@ -34,10 +34,12 @@ export type Outputs = string[];
 export type PersonaPath = string | null;
 export type PersonaSha256 = string | null;
 export type PreflightSettleSec = number;
+export type EpisodeTitleIdeasCount = number | null;
 export type MaxCount = number;
 export type MaxDurationSec = number;
 export type MinCount = number;
 export type MinDurationSec = number;
+export type ShortTitleIdeasCount = number | null;
 export type CacheKey = string | null;
 export type FinishedAt = string | null;
 export type Items = {
@@ -119,10 +121,12 @@ export interface LlmRef {
   provider: Provider;
 }
 export interface ShortsRange {
+  episode_title_ideas_count: EpisodeTitleIdeasCount;
   max_count: MaxCount;
   max_duration_sec: MaxDurationSec;
   min_count: MinCount;
   min_duration_sec: MinDurationSec;
+  short_title_ideas_count: ShortTitleIdeasCount;
 }
 export interface Stages {
   [k: string]: StageState;

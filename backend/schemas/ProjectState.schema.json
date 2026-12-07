@@ -363,6 +363,20 @@
     "ShortsRange": {
       "additionalProperties": false,
       "properties": {
+        "episode_title_ideas_count": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Episode Title Ideas Count"
+        },
         "max_count": {
           "default": 8,
           "maximum": 50,
@@ -390,6 +404,20 @@
           "minimum": 5,
           "title": "Min Duration Sec",
           "type": "integer"
+        },
+        "short_title_ideas_count": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Short Title Ideas Count"
         }
       },
       "title": "ShortsRange",

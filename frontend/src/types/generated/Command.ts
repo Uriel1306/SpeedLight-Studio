@@ -291,10 +291,12 @@ export type Outputs = string[];
 export type PersonaPath = string | null;
 export type PersonaSha256 = string | null;
 export type PreflightSettleSec = number;
+export type EpisodeTitleIdeasCount = number | null;
 export type MaxCount = number;
 export type MaxDurationSec = number;
 export type MinCount = number;
 export type MinDurationSec = number;
+export type ShortTitleIdeasCount = number | null;
 export type Ts33 = string | null;
 export type Type33 = "start_job";
 export type UntilStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
@@ -687,10 +689,12 @@ export interface LlmRef {
   provider: Provider2;
 }
 export interface ShortsRange {
+  episode_title_ideas_count?: EpisodeTitleIdeasCount;
   max_count?: MaxCount;
   max_duration_sec?: MaxDurationSec;
   min_count?: MinCount;
   min_duration_sec?: MinDurationSec;
+  short_title_ideas_count?: ShortTitleIdeasCount;
 }
 export interface SubmitReview {
   id?: Id34;
