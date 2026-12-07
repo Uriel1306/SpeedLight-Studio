@@ -262,3 +262,22 @@ def test_rolling_captions_are_short_one_or_two_line_cues():
 
 def test_dev_media_answers_a_range_with_at_most_2mb(tmp_path):
     assert devserver.RANGE_CAP == 2 * 1024 * 1024 and devserver.CHUNK >= 1024 * 1024
+
+
+def test_edit_sheet_is_the_hebrew_rough_cut_format():
+    from types import SimpleNamespace as NS
+
+    from podcast_engine.export import edit_sheet as es
+
+    words = [NS(text=t, start=float(i * 10), end=float(i * 10 + 5)) for i, t in enumerate("אחד שניים שלושה ארבעה חמישה שישה שבעה שמונה תשעה עשרה".split())]
+    words[8].start, words[9].end = 3600 + 614.0, 3600 + 700.0                       # 01:10:14 .. 01:11:40
+    tr = NS(words=words)
+    keeps = [NS(id="K1", w_start=0, w_end=5, tags=[]), NS(id="K2", w_start=8, w_end=9, tags=["sponsor"]), NS(id="K3", w_start=6, w_end=7, tags=[])]
+    out = es.render("למי אכפת – פרק 81", keeps, tr, drop={"K3"})
+    assert out.splitlines()[:3] == ["למי אכפת – פרק 81", "עריכה מהראף", ""]
+    assert "להיכנס 00:00 ״אחד שניים שלושה ארבעה״" in out
+    assert "לצאת 00:55 אחרי ״שלושה ארבעה חמישה שישה״" in out
+    assert "חסות\nלהיכנס 01:10:14 ״תשעה עשרה״" in out and "לצאת 01:11:40 אחרי ״תשעה עשרה״" in out
+    assert "K3" not in out and "שבעה" not in out                                      # dropped keep is not listed
+    assert out.rstrip().endswith("סגיר 💌")
+    assert es.clock(59.9) == "00:59" and es.clock(3600) == "01:00:00"

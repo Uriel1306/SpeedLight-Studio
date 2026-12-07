@@ -457,6 +457,7 @@ class ReviewDataEv(Ev):
     source_duration_sec: float
     warnings: list[str] = []          # stage warning codes worth showing next to the review (e.g. W_AUDIO_SYNC_LOW)
     cues: list[ReviewCue] = []        # transcript sentences: the UI builds the WebVTT subtitle overlay from them
+    edit_sheet: str = ""              # the Hebrew rough-cut sheet (`Edit_Sheet_HE.txt`) for the keeps that are not dropped
 
 
 class PreviewReady(Ev):

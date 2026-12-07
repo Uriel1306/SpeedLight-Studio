@@ -32,7 +32,7 @@ export const STAGE_STATUS_HE = { cached: "מהקאש", running: "רץ", done: "�
 export const MODE_HE = { rough_cut: "ביצוע דוח עריכה (Rough-Cut)", auto: "עריכה אוטומטית עם AI" } as const;
 
 export const OUTPUT_HE: Record<string, string> = {
-  master: "פודקאסט נקי (MP4)", srt_full: "כתוביות (SRT)", transcript_txt: "תמלול (TXT)", report: "דוח זמנים",
+  master: "פודקאסט נקי (MP4)", srt_full: "כתוביות (SRT)", transcript_txt: "תמלול (TXT)", report: "דוח זמנים", edit_sheet: "דוח עריכה מהראף",
   xmeml: "Premiere (XML)", fcpxml: "Final Cut (FCPXML)", otio: "OpenTimelineIO", edl_markers: "סמנים ל-DaVinci (EDL)",
   shorts_rationale: "נימוקי הקליפים", short: "קליפ קצר", other: "קובץ",
 };

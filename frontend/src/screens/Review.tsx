@@ -4,6 +4,7 @@ import { inProject, Thumb } from "../components/common/Thumb";
 import { Badge, Bidi, Button, Card, Loading, Skeleton } from "../components/common/ui";
 import { MoreShortsPanel } from "../components/hub/MoreShortsPanel";
 import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
+import { EditSheet } from "../components/review/EditSheet";
 import { NleTimeline } from "../components/review/NleTimeline";
 import { VideoPlayer } from "../components/player/VideoPlayer";
 import { codeText, formatClock, MARKER_HE, OUTPUT_HE, TAG_HE } from "../i18n/he";
@@ -272,6 +273,7 @@ export function Review() {
                   })}
                 </ul>
               </Card>
+              {review.edit_sheet && <EditSheet text={review.edit_sheet} />}
               {(review.chapters.length > 0 || review.markers.length > 0) && (
                 <Card className="grid gap-4 md:grid-cols-2">
                   <div><h2 className="mb-1 text-[14px] font-semibold">פרקים</h2>

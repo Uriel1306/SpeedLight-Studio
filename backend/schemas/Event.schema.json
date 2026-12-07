@@ -3411,6 +3411,11 @@
           "title": "Drop Shorts",
           "type": "array"
         },
+        "edit_sheet": {
+          "default": "",
+          "title": "Edit Sheet",
+          "type": "string"
+        },
         "id": {
           "anyOf": [
             {

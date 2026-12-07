@@ -9,8 +9,10 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: { 950: "#090B0E", 900: "#11141B", 800: "#171C26", 750: "#1E2430", 700: "#262D3A" },
-        brand: { 400: "#5B9BFF", 500: "#3F7FF0", 600: "#2F6AD9" },
+        // colours are CSS variables (index.css) so `data-theme="light"` re-skins everything
+        ink: { 950: "rgb(var(--ink-950) / <alpha-value>)", 900: "rgb(var(--ink-900) / <alpha-value>)", 800: "rgb(var(--ink-800) / <alpha-value>)", 750: "rgb(var(--ink-750) / <alpha-value>)", 700: "rgb(var(--ink-700) / <alpha-value>)" },
+        slate: { 100: "rgb(var(--sl-100) / <alpha-value>)", 200: "rgb(var(--sl-200) / <alpha-value>)", 300: "rgb(var(--sl-300) / <alpha-value>)", 400: "rgb(var(--sl-400) / <alpha-value>)", 500: "rgb(var(--sl-500) / <alpha-value>)", 600: "rgb(var(--sl-600) / <alpha-value>)" },
+        brand: { 400: "rgb(var(--brand-400) / <alpha-value>)", 500: "rgb(var(--brand-500) / <alpha-value>)", 600: "rgb(var(--brand-600) / <alpha-value>)" },
         ok: "#22c55e",
         warn: "#eab308",
         bad: "#ef4444",

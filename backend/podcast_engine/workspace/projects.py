@@ -23,7 +23,7 @@ OUTPUT_KINDS = {
     "Full_Podcast_Clean.mp4": "master", "Full_Podcast_Clean.srt": "srt_full",
     "Full_Podcast_Transcript.txt": "transcript_txt", "Edit_Timeline_Premiere.xml": "xmeml",
     "Edit_Timeline.fcpxml": "fcpxml", "Edit_Timeline.otio": "otio", "Markers_Resolve.edl": "edl_markers",
-    "timecodes_report.txt": "report", "Shorts_Rationale.md": "shorts_rationale",
+    "timecodes_report.txt": "report", "Edit_Sheet_HE.txt": "edit_sheet", "Shorts_Rationale.md": "shorts_rationale",
 }
 
 

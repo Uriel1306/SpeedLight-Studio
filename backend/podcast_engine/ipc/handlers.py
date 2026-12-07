@@ -642,7 +642,14 @@ class Engine:
         data = review_data.build(review_data.apply(original, ov, drops=False), tr, original, ov)
         for s in data["shorts"]:
             s["thumbnail_path"] = thumbs.short_thumb_rel(pdir, s["id"])
-        self.emit("review_data", re=c.id, project_dir=str(pdir), **data,
+        from ..export import edit_sheet
+
+        try:
+            kept = review_data.apply(original, ov, drops=True).keeps
+        except EngineError:                                   # everything dropped: no sheet until the human restores a segment
+            kept = []
+        sheet = edit_sheet.render(projects.load_meta(pdir).display_name, kept, tr)
+        self.emit("review_data", re=c.id, project_dir=str(pdir), edit_sheet=sheet, **data,
                   warnings=sorted({w for st in state.stages.values() for w in st.warnings if isinstance(w, str)}))
 
     def on_submit_review(self, c: m.SubmitReview) -> None:

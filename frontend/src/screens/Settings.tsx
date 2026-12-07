@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 import { Badge, Bidi, Button, Card } from "../components/common/ui";
+import { AppearanceCard } from "../components/settings/AppearanceCard";
 import { EditorProfileForm } from "../components/settings/EditorProfileForm";
 import { ShortsLibrary } from "../components/settings/ShortsLibrary";
 import { ModelPicker } from "../components/settings/ModelPicker";
@@ -32,6 +33,7 @@ export function Settings() {
         <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה</Button>
       </header>
       <Card className="space-y-3"><h2 className="font-semibold">בינה מלאכותית</h2><ModelPicker /></Card>
+      <AppearanceCard />
       <EditorProfileForm />
       <ShortsLibrary />
       <AssetsStatus />

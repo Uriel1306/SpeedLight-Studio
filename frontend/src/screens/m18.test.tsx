@@ -407,3 +407,34 @@ describe("Review: interactive NLE timeline", () => {
     expect(z()).toContain("1.0");
   });
 });
+
+describe("Edit sheet + appearance", () => {
+  it("Review offers the Hebrew rough-cut sheet with a copy button and a preview", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    await boot([summary({ stage: "awaiting_review" })]);
+    await act(async () => { await nav.open(DIR); });
+    const sheet = "פרק\nעריכה מהראף\n\nלהיכנס 08:35 ״שלום לכולם״\nלצאת 09:30 אחרי ״להתראות״\n\nסגיר 💌\n";
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [], edit_sheet: sheet,
+                 keeps: [{ id: "K01", start_sec: 0, end_sec: 60, confidence: "green", tags: [], w_start: 0, w_end: 600, start_opts: [], end_opts: [], alternatives: [] }] });
+    await flush();
+    expect(screen.getByTestId("edit-sheet-text").textContent).toBe(sheet);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "העתק דוח עריכה (עריכה מהראף)" })); });
+    expect(writeText).toHaveBeenCalledWith(sheet);
+    expect(screen.getByRole("button", { name: "הועתק ✓" })).toBeInTheDocument();
+  });
+
+  it("the theme toggle and the text size persist and set the root attributes", async () => {
+    await boot();
+    fireEvent.click(screen.getByTestId("theme-toggle"));
+    expect(document.documentElement.dataset["theme"]).toBe("light");
+    expect(JSON.parse(localStorage.getItem("ps.appearance")!).theme).toBe("light");
+    await act(async () => { nav.go("settings"); });
+    fireEvent.click(screen.getByRole("radio", { name: "גדול מאוד" }));
+    expect(document.documentElement.style.getPropertyValue("--ts")).toBe("1.3");
+    expect(JSON.parse(localStorage.getItem("ps.appearance")!).text).toBe("xlarge");
+    fireEvent.click(screen.getByRole("radio", { name: "רגיל" }));
+    fireEvent.click(screen.getByTestId("theme-toggle"));
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+  });
+});

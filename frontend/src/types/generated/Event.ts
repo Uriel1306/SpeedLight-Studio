@@ -211,6 +211,7 @@ export type Cues = ReviewCue[];
 export type DriftSec = number;
 export type DropKeeps = string[];
 export type DropShorts = string[];
+export type EditSheet = string;
 export type Id13 = string | null;
 export type Job13 = string | null;
 export type Current = boolean;
@@ -736,6 +737,7 @@ export interface ReviewDataEv {
   drift_sec: DriftSec;
   drop_keeps: DropKeeps;
   drop_shorts: DropShorts;
+  edit_sheet: EditSheet;
   id: Id13;
   job: Job13;
   keeps: Keeps;
