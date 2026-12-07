@@ -42,30 +42,39 @@ def kept_words(tr: Transcript, omap: OffsetMap) -> list[tuple[Fraction, Fraction
     return out
 
 
+CUE_MAX_CHARS = 36            # rolling captions: a cue is at most ~36 characters ...
+CUE_MAX_SEC = 2.2             # ... or ~2.2 seconds, whichever comes first, so it never blankets the picture
+ONE_LINE_CHARS = 20
+
+
+def _balanced_lines(text: str, one_line: int = ONE_LINE_CHARS) -> list[str]:
+    """1 line up to `one_line` characters, otherwise 2 lines split at the word boundary nearest the middle."""
+    toks = text.split()
+    if len(text) <= one_line or len(toks) < 2:
+        return [text]
+    best = min(range(1, len(toks)), key=lambda i: abs(len(" ".join(toks[:i])) - len(" ".join(toks[i:]))))
+    return [" ".join(toks[:best]), " ".join(toks[best:])]
+
+
 def build_cues(words: list[tuple[Fraction, Fraction, str, int]], max_chars: int = 42, max_lines: int = 2,
-               max_cps: float = 17.0) -> list[tuple[Fraction, Fraction, list[str]]]:
+               max_cps: float = 17.0, cue_chars: int = CUE_MAX_CHARS,
+               cue_sec: float = CUE_MAX_SEC) -> list[tuple[Fraction, Fraction, list[str]]]:
     cues, cur = [], []
-    budget = max_chars * max_lines
+    budget = min(cue_chars, max_chars * max_lines)
 
     def flush() -> None:
         if not cur:
             return
         text = " ".join(w[2] for w in cur)
-        lines, line = [], ""
-        for tok in text.split():
-            if line and len(line) + 1 + len(tok) > max_chars:
-                lines.append(line)
-                line = tok
-            else:
-                line = f"{line} {tok}".strip()
-        lines.append(line)
+        lines = _balanced_lines(text, min(ONE_LINE_CHARS, max_chars))
         t0, t1 = cur[0][0], cur[-1][1]
         need = Fraction(int(len(text) / max_cps * 1000), 1000)     # reading speed: stretch short cues
-        cues.append((t0, max(t1, t0 + need), lines[:max_lines] if len(lines) <= max_lines else lines))
+        cues.append((t0, max(t1, t0 + need), lines[:max_lines]))
         cur.clear()
 
     for w in words:
-        if cur and (w[3] != cur[-1][3] or w[0] - cur[-1][1] > GAP_SPLIT_SEC or len(" ".join(x[2] for x in cur + [w])) > budget):
+        if cur and (w[3] != cur[-1][3] or w[0] - cur[-1][1] > GAP_SPLIT_SEC or len(" ".join(x[2] for x in cur + [w])) > budget
+                    or float(w[1] - cur[0][0]) > cue_sec):
             flush()
         cur.append(w)
         if w[2].endswith((".", "?", "!", "…")):

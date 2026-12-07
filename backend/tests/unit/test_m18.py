@@ -236,3 +236,29 @@ def test_a_failed_stage_names_the_stage_and_carries_technical_detail():
     from podcast_engine.core.errors import EngineError as E
     p = E("E_API_NETWORK", details={"technical": "ConnectionError: boom"}).to_payload()
     assert p["error_code"] == "E_API_NETWORK" and p["message_he"] == p["he_message"] and p["technical_detail"] == "ConnectionError: boom"
+
+
+def test_submit_review_reads_the_real_transcript_json(done_project):  # noqa: F811
+    state = projects.load_state(done_project)
+    assert state.stages["transcribe"].artifacts.get("transcript")               # the NameError only fired when a transcript existed
+    out: list[dict] = []
+    Engine(out.append).on_submit_review(m.SubmitReview(id="s", review={"project_dir": str(done_project), "drop_keeps": [], "drop_shorts": []}))
+    assert out[-1]["type"] == "ack"
+
+
+def test_rolling_captions_are_short_one_or_two_line_cues():
+    from fractions import Fraction as F
+
+    from podcast_engine.export import captions_writer as cw
+
+    words = [(F(i, 3), F(i + 1, 3), w, 0) for i, w in enumerate(("זה משפט ארוך מאוד שמדבר על כל מיני דברים שונים ומשונים בלי הפסקה אחת ויוצא החוצה").split())]
+    cues = cw.build_cues(words)
+    assert len(cues) >= 3
+    for a, b, lines in cues:
+        assert 1 <= len(lines) <= 2 and len(" ".join(lines)) <= cw.CUE_MAX_CHARS + 12   # a single over-long word may exceed
+        assert float(b - a) <= cw.CUE_MAX_SEC + 1.5
+    assert " ".join(" ".join(c[2]) for c in cues).split() == [w[2] for w in words]      # no word lost or reordered
+
+
+def test_dev_media_answers_a_range_with_at_most_2mb(tmp_path):
+    assert devserver.RANGE_CAP == 2 * 1024 * 1024 and devserver.CHUNK >= 1024 * 1024

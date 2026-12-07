@@ -36,6 +36,7 @@ from .models import ipc as m
 BIND_HOST = "127.0.0.1"                       # never 0.0.0.0, never configurable
 MAX_BODY = 2 * 1024 * 1024
 CHUNK = 1024 * 1024
+RANGE_CAP = 2 * 1024 * 1024          # one 206 never carries more than 2 MB: a seek is answered at once, the player asks for the next slice
 MEDIA_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska",
                ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".aac": "audio/aac", ".srt": "text/plain; charset=utf-8",
                ".vtt": "text/vtt; charset=utf-8",
@@ -360,6 +361,8 @@ def make_handler(app: App):
                 self.end_headers()
                 return
             first, last = rng if isinstance(rng, tuple) else (0, size - 1)
+            if isinstance(rng, tuple):
+                last = min(last, first + RANGE_CAP - 1)
             length = last - first + 1 if size else 0
             self.send_response(206 if isinstance(rng, tuple) else 200)
             self._cors()

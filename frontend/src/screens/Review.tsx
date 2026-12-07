@@ -4,6 +4,7 @@ import { inProject, Thumb } from "../components/common/Thumb";
 import { Badge, Bidi, Button, Card, Loading, Skeleton } from "../components/common/ui";
 import { MoreShortsPanel } from "../components/hub/MoreShortsPanel";
 import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
+import { NleTimeline } from "../components/review/NleTimeline";
 import { VideoPlayer } from "../components/player/VideoPlayer";
 import { codeText, formatClock, MARKER_HE, OUTPUT_HE, TAG_HE } from "../i18n/he";
 import * as engine from "../engine";
@@ -77,6 +78,8 @@ export function Review() {
   const [stage, setStage] = useState<StageSrc>(null);
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [selKeep, setSelKeep] = useState<string | null>(null);
+  const [clock, setClock] = useState<number | null>(null);          // player media time (clip-relative) while a source preview plays
+  const [seekReq, setSeekReq] = useState<{ t: number; n: number } | null>(null);
 
   useEffect(() => {
     if (currentDir) void actions.send({ type: "get_review", project_dir: currentDir } as never);
@@ -140,6 +143,17 @@ export function Review() {
   const clipCues = useMemo(() => (preview ? (review?.cues ?? []).map((c) => ({ ...c, start: c.start - preview.src_in, end: c.end - preview.src_in })) : []), [review, preview]);
   const clipMarkers = useMemo(() => (preview ? cutMarkers(all.filter((k) => !dropKeeps.has(k.id)).map((k) => ({ start: k.start_sec, end: k.end_sec })), preview.src_in, preview.src_out) : []),
     [all, dropKeeps, preview]);
+  const tlKeeps = useMemo(() => all.map((k) => ({
+    id: k.id, dropped: dropKeeps.has(k.id), reason: k.tags.map((t) => TAG_HE[t] ?? t).join(" · ") || "ללא תיוג",
+    start: timeOf(k, "start", wordOf(k, "start", edits)) ?? k.start_sec, end: timeOf(k, "end", wordOf(k, "end", edits)) ?? k.end_sec,
+  })), [all, dropKeeps, edits]);
+  const tlDuration = Math.max(review?.source_duration_sec ?? 0, ...all.map((k) => k.end_sec), 1);
+  const seekSource = (t: number) => {                       // inside the playing clip: just seek; otherwise open a short source preview from there
+    if (stage?.kind === "preview" && preview && t >= preview.src_in && t <= preview.src_out) setSeekReq({ t: t - preview.src_in, n: (seekReq?.n ?? 0) + 1 });
+    else { setSelKeep(null); playSource(t, Math.min(tlDuration, t + 30), false); }
+  };
+  const playKeep = (id: string) => { const k = tlKeeps.find((x) => x.id === id); if (k) { setSelKeep(id); playSource(k.start, k.end, false); } };
+  useEffect(() => { if (selKeep) document.querySelector(`[data-keep="${selKeep}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [selKeep]);
   const allDropped = !!review && review.keeps.length > 0 && review.keeps.every((k) => dropKeeps.has(k.id));
   const strip = m ? metricStrip(m) : null;
   const canMore = !!p && p.stage === "done" && p.outputs.some((o) => o.kind === "master");
@@ -150,7 +164,7 @@ export function Review() {
     player = file.src ? <VideoPlayer src={file.src} cues={file.cues} label={stage.label} /> : <Skeleton className="aspect-video w-full !rounded-xl" testId="player-loading" />;
   } else if (stage?.kind === "preview") {
     player = previewSrc && preview
-      ? <VideoPlayer src={previewSrc} range={{ start: 0, end: preview.src_out - preview.src_in }} cues={clipCues} markers={clipMarkers} loopable={stage.loop} label="נגן בדיקה" />
+      ? <VideoPlayer src={previewSrc} range={{ start: 0, end: preview.src_out - preview.src_in }} cues={clipCues} markers={clipMarkers} loopable={stage.loop} label="נגן בדיקה" onClock={setClock} seekTo={seekReq} />
       : <Skeleton className="aspect-video w-full !rounded-xl" testId="player-loading" />;
   } else {
     player = (
@@ -205,6 +219,12 @@ export function Review() {
                   ))}
                 </div>
               )}
+              <Card>
+                <NleTimeline duration={tlDuration} keeps={tlKeeps} selectedId={selKeep} playhead={stage?.kind === "preview" && preview && clock !== null ? preview.src_in + clock : null}
+                             sponsors={review.sponsor_blocks.map((b) => ({ start: b.start_sec, end: b.end_sec }))}
+                             shorts={shorts.map((x) => ({ id: x.id, start: x.start_sec, end: x.end_sec }))}
+                             onSeek={seekSource} onSelect={playKeep} onPreview={playKeep} onToggle={(id) => toggle(dropKeeps, id, setDropKeeps)} />
+              </Card>
               <Card className="space-y-2" data-testid="keeps">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-[15px] font-semibold">קטעים שנשארו ({review.keeps.length}) · <span data-testid="total-dur"><Bidi mono>{totalSec.toFixed(1)}</Bidi> ש׳</span></h2>
@@ -223,7 +243,7 @@ export function Review() {
                         onClick={() => move(k.id, e, w)}><Bidi mono>{d < 0 ? "−1" : "+1"}</Bidi></button>;
                     };
                     return (
-                      <li key={k.id} onClick={(e) => fromRow(e, go)} aria-current={selKeep === k.id ? "true" : undefined}
+                      <li key={k.id} data-keep={k.id} onClick={(e) => fromRow(e, go)} aria-current={selKeep === k.id ? "true" : undefined}
                           className={`cursor-pointer space-y-1 rounded-md border-s-2 px-2.5 py-1.5 text-[13px] hover:bg-white/[0.04] ${selKeep === k.id ? "border-brand-400 bg-ink-800" : "border-transparent"} ${dropKeeps.has(k.id) ? "opacity-40" : ""}`}>
                         <div className="flex items-center gap-3">
                           <span role="img" aria-label={{ green: "ביטחון גבוה", yellow: "ביטחון בינוני", red: "ביטחון נמוך" }[k.confidence as "green" | "yellow" | "red"]} className={`h-2.5 w-2.5 rounded-full ${DOT[k.confidence as keyof typeof DOT]}`} />

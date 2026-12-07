@@ -647,6 +647,7 @@ class Engine:
 
     def on_submit_review(self, c: m.SubmitReview) -> None:
         """Stores the human's drops; the UI then re-runs `from_stage=review` (cache keys include the overrides)."""
+        from ..models.transcript import Transcript
         from ..pipeline import review_data
 
         if not c.review.get("project_dir"):

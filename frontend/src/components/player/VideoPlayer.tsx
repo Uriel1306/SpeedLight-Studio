@@ -13,10 +13,14 @@ export interface VideoPlayerProps {
   markers?: Span[];
   loopable?: boolean;
   label?: string;
+  /** Called with the media time while playing / seeking (the Review timeline's live playhead). */
+  onClock?: (t: number) => void;
+  /** Seek on demand: a new `n` jumps to `t` (media time, clamped to the range). */
+  seekTo?: { t: number; n: number } | null;
 }
 
 /** Hebrew player: speed, ±5 s, volume, loop, live WebVTT subtitles, cut markers, Space / ArrowLeft / ArrowRight. */
-export function VideoPlayer({ src, range = null, cues = [], markers = [], loopable = false, label = "נגן וידאו" }: VideoPlayerProps) {
+export function VideoPlayer({ src, range = null, cues = [], markers = [], loopable = false, label = "נגן וידאו", onClock, seekTo = null }: VideoPlayerProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const [t, setT] = useState(0);
   const [dur, setDur] = useState(0);
@@ -41,6 +45,7 @@ export function VideoPlayer({ src, range = null, cues = [], markers = [], loopab
     v.currentTime = clamp(to, lo, hi || to);
     setT(v.currentTime);
   }, [lo, hi]);
+  useEffect(() => { if (seekTo) seek(seekTo.t); }, [seekTo?.n]);             // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = useCallback(() => {
     const v = ref.current;
     if (!v) return;
@@ -70,6 +75,7 @@ export function VideoPlayer({ src, range = null, cues = [], markers = [], loopab
     const v = ref.current;
     if (!v) return;
     setT(v.currentTime);
+    onClock?.(v.currentTime);
     const end = atRangeEnd(v.currentTime, range, loop);
     if (end === "loop") v.currentTime = lo;
     else if (end === "stop") { v.pause(); v.currentTime = hi; }

@@ -185,3 +185,9 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - UI: `ErrorBanner` (top of Processing, Shorts-library importer; copy + retry + collapsible technical log), model pill on Processing (live on auto-fallback), `Telemetry` drawer (pipeline counters, system resources, last-5 event feed); heartbeat now carries free RAM / CPU threads / encoder.
 - Not emitted by the engine, so not shown (nothing fabricated): utterance ranges, audio duration, decide window/candidate/sponsor counts, LUFS, output file list. Home cards / Review still show the short code text rather than ErrorBanner.
 - Manual: restart `npm run dev` and the dev-server; desktop visual pass pending.
+
+## M18.2 - submit-review fix, rolling captions, faster local media, NLE timeline
+- `on_submit_review` imported `Transcript` locally (NameError on "אשר וייצא סופית"); test `test_submit_review_reads_the_real_transcript_json`.
+- Captions: `captions_writer.build_cues` now cuts rolling cues (<= 36 chars or 2.2 s, 1-2 balanced lines, word boundaries); `video::cue` in `index.css` = compact dark pill at the bottom. Existing exports keep their old long cues until re-exported.
+- Streaming: dev-server was already `ThreadingHTTPServer` + HTTP/1.1 keep-alive, `+faststart` already on preview/master/Shorts muxes, preview clips cached by key; added: each `206` carries at most 2 MB (`RANGE_CAP`, 1 MB write chunks) so a seek answers at once.
+- Review: `components/review/NleTimeline.tsx` above the keep list (wheel zoom at cursor, +/-/fit, drag pan, ruler click seeks, keeps / auto-cuts hatched / sponsors / Shorts lanes, live playhead from `VideoPlayer.onClock`, selected-block bar with the `השאר בפרק` / `חתוך מהפרק` switch + preview). The keep list below stays in sync (`data-keep`, scroll into view). Auto-cut gaps are not toggleable (the engine has no keep data for them); the playhead shows only for source previews, not the rendered master.

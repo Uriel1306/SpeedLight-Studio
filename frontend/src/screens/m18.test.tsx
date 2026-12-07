@@ -356,3 +356,54 @@ describe("Processing: top error banner, active model pill, live telemetry", () =
     expect(feed[0]!.textContent).toMatch(/\d\d:\d\d:\d\d/);
   });
 });
+
+describe("Review: interactive NLE timeline", () => {
+  const keeps = [
+    { id: "K01", start_sec: 0, end_sec: 100, confidence: "green", tags: [], w_start: 0, w_end: 50, start_opts: [], end_opts: [], alternatives: [] },
+    { id: "K02", start_sec: 200, end_sec: 400, confidence: "yellow", tags: [], w_start: 60, w_end: 90, start_opts: [], end_opts: [], alternatives: [] },
+  ];
+  async function open() {
+    await boot([summary({ stage: "awaiting_review" })]);
+    await act(async () => { await nav.open(DIR); });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [],
+                 sponsor_blocks: [{ start_sec: 120, end_sec: 150 }], keeps, shorts: [{ id: "Short_01", title_he: "א", virality: 90, start_sec: 210, end_sec: 240, fit: "in_range", rationale_line: "x", thumbnail_path: null }] });
+    await flush();
+  }
+
+  it("draws keeps, automatic cuts, sponsors and shorts on a timecode ruler", async () => {
+    await open();
+    const tl = screen.getByTestId("nle-timeline");
+    expect(within(tl).getByTestId("tl-keep-K01")).toBeInTheDocument();
+    expect(within(tl).getAllByTestId("tl-cut")).toHaveLength(2);                       // the gaps 100-200 and 400-600
+    expect(within(tl).getAllByTestId("tl-sponsor")).toHaveLength(1);
+    expect(within(tl).getAllByTestId("tl-short")).toHaveLength(1);
+    expect(within(tl).getByTestId("tl-ruler").textContent).toContain("00:00");
+  });
+
+  it("selecting a block seeks the player to its start, and the switch cuts it from the episode", async () => {
+    await open();
+    expect(screen.queryByTestId("tl-selected")).toBeNull();
+    fireEvent.click(screen.getByTestId("tl-keep-K02"));
+    await flush();
+    expect(bridge.commands("preview_request").at(-1)).toMatchObject({ src_in: 200, src_out: 400 });
+    const bar = screen.getByTestId("tl-selected");
+    expect(bar.textContent).toContain("השאר בפרק");
+    fireEvent.click(within(bar).getByRole("switch"));
+    expect(screen.getByTestId("tl-switch-label").textContent).toBe("חתוך מהפרק");
+    expect((screen.getByLabelText("לכלול K02") as HTMLInputElement).checked).toBe(false);     // the synced list row follows
+    expect(screen.getByTestId("tl-keep-K02").getAttribute("aria-label")).toContain("חתוך");
+  });
+
+  it("clicking the ruler opens a source preview from that time; the zoom buttons and fit work", async () => {
+    await open();
+    fireEvent.click(screen.getByTestId("tl-ruler"), { clientX: 0 });
+    await flush();
+    expect(bridge.commands("preview_request").at(-1)).toMatchObject({ src_in: 0 });
+    const z = () => screen.getByTestId("tl-zoom").textContent;
+    expect(z()).toContain("1.0");
+    fireEvent.click(screen.getByRole("button", { name: "הגדלה" }));
+    expect(z()).toContain("1.3");
+    fireEvent.click(screen.getByRole("button", { name: "התאם למסך" }));
+    expect(z()).toContain("1.0");
+  });
+});
