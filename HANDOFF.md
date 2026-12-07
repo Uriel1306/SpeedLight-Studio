@@ -225,4 +225,4 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 ## M21 — ₪ spending cap + intelligence folder
 - `intelligence/budget.py`: ledger `<app>/profiles/budget_ledger.json` (cap_ils, spent_ils, usd_to_ils 3.7, last 500 calls), `MODEL_PRICING_USD_PER_1M` (+ family/conservative fallback). `GeminiClient._call` runs `budget.check()` before the request (`E_BUDGET_CAP_REACHED`, no socket) and `budget.record()` from `usage_metadata` after it. Gemini only.
 - IPC: `get_budget` / `set_budget{cap_ils,usd_to_ils,reset}` -> `budget_status`; `open_intelligence_folder` (sidecar `os.startfile`); `intelligence_status.dir`. Sync/save/synthesize call `ch.ci_dir()` first (mkdir). A cap hit during synthesis shows as `warnings: ["E_BUDGET_CAP_REACHED"]` -> red banner in the intelligence section.
-- UI: `BudgetCard` in Settings; "פתח תיקיית תובנות" button. No top-bar pill (not built).
+- UI: `BudgetCard` in Settings; "פתח תיקיית תובנות" button; top-bar `BudgetPill` (only with a cap; amber >=80 %, red at cap). `budget.set_listener` makes the engine push `budget_status` after every accounted call (live).

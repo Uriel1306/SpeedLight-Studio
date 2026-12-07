@@ -88,3 +88,15 @@ def test_the_intelligence_folder_is_created_on_demand_and_listed_in_the_status()
     shutil.rmtree(d)
     assert ch.ci_dir() == d and d.is_dir()                                  # every accessor re-creates it
     assert ch.file_status() and d.is_dir()
+
+
+def test_every_accounted_call_notifies_the_listener_and_a_failing_listener_is_harmless():
+    seen: list[float] = []
+    budget.set_listener(lambda: seen.append(budget.status()["spent_ils"]))
+    try:
+        budget.record("gemini-2.5-flash", 1000, 1000)
+        assert len(seen) == 1 and seen[0] > 0
+        budget.set_listener(lambda: 1 / 0)
+        assert budget.record("gemini-2.5-flash", 1000, 1000) > 0
+    finally:
+        budget.set_listener(None)

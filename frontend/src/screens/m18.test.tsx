@@ -656,3 +656,19 @@ describe("budget cap card + intelligence folder button", () => {
     expect(screen.getByTestId("intel-budget").textContent).toContain("הגעת לתקרת התקציב");
   });
 });
+
+describe("top-bar budget pill", () => {
+  it("appears only with a cap, turns amber at 80 % and red at the cap", async () => {
+    await boot();
+    expect(screen.queryByTestId("budget-pill")).toBeNull();
+    await emit({ type: "budget_status", cap_ils: 35, spent_ils: 4.2, usd_to_ils: 3.7, calls: 1 });
+    expect(screen.getByTestId("budget-pill").textContent).toContain("₪4.20/₪35");
+    expect(screen.getByTestId("budget-pill").className).toContain("text-slate-400");
+    await emit({ type: "budget_status", cap_ils: 35, spent_ils: 30, usd_to_ils: 3.7, calls: 2 });
+    expect(screen.getByTestId("budget-pill").className).toContain("amber");
+    await emit({ type: "budget_status", cap_ils: 35, spent_ils: 35.5, usd_to_ils: 3.7, calls: 3 });
+    expect(screen.getByTestId("budget-pill").className).toContain("red");
+    await emit({ type: "budget_status", cap_ils: null, spent_ils: 35.5, usd_to_ils: 3.7, calls: 3 });
+    expect(screen.queryByTestId("budget-pill")).toBeNull();
+  });
+});

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from ..core import paths
@@ -25,6 +26,12 @@ MODEL_PRICING_USD_PER_1M: dict[str, tuple[float, float]] = {
 FAMILY_PRICING_USD_PER_1M = (("lite", (0.10, 0.40)), ("flash", (0.50, 3.00)), ("pro", (2.00, 12.00)))
 FALLBACK_PRICING_USD_PER_1M = (2.00, 12.00)          # unknown / new ids: price like the dearest family, never under-count
 _LOCK = threading.RLock()
+_listener: Callable[[], None] | None = None          # the engine pushes `budget_status` to the UI after every accounted call
+
+
+def set_listener(fn: Callable[[], None] | None) -> None:
+    global _listener
+    _listener = fn
 
 
 def pricing(model: str) -> tuple[float, float]:
@@ -108,4 +115,9 @@ def record(model: str, input_tokens: int, output_tokens: int) -> float:
                            "output_tokens": int(output_tokens), "cost_ils": round(c, 6)})
         d["calls"] = d["calls"][-MAX_LOGGED_CALLS:]
         _write(d)
+    if _listener:
+        try:
+            _listener()
+        except Exception:                               # noqa: BLE001 — a UI push must never lose a paid reply
+            pass
     return c

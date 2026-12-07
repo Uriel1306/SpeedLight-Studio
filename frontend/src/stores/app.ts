@@ -429,6 +429,7 @@ function restoreSession(): void {
   void engine.send({ type: "get_persona", scope: "app" } as never).catch(() => undefined);
   void engine.send({ type: "list_short_examples" } as never).catch(() => undefined);
   void intelligence.status().catch(() => undefined);
+  void budget.get().catch(() => undefined);
   void pollGpu();
   const ses = loadSession(storage());
   pendingRestore = { projectDir: ses.projectDir };

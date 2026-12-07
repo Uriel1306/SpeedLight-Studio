@@ -44,6 +44,9 @@ def _sha(data: bytes) -> str:
 class Engine:
     def __init__(self, send: Callable[[dict], None]):
         self._send = send
+        from ..intelligence import budget as _budget
+
+        _budget.set_listener(self._emit_budget)
         self.keys: dict[str, str | None] = {"gemini": None, "anthropic": None}   # memory only, never persisted/logged
         self.roots: list[Path] = []
         self.connected: list[Path] = []                     # ONLY workspace_connect adds here: the read-only file viewer is scoped to it
