@@ -1,7 +1,7 @@
 # HANDOFF.md
 
 ## State (2026-12-07)
-- **M0-M5 backend done** (Critic-approved, then audited). Final counts: Python unit 338 + integration 50 passed (one VFR e2e test failed once while unit suites ran concurrently — the known RAM-tier/thread drift — and passes alone; run the integration suite on an idle machine); frontend tsc clean, 159 vitest, vite build OK; Rust static tests included in unit (IPC, E2E rough-cut, mocked-LLM auto+Shorts E2E with a Hebrew workspace, `E_LOCAL_ONLY`). `gen_schemas.py --check` clean (also writes `frontend/src/types/generated/errorCatalog.json`).
+- **M0-M5 backend done** (Critic-approved, then audited). Final counts: Python unit 347 + integration 50 passed (integration e2e envs now pin `PODCASTSTUDIO_FAKE_FREE_RAM_GB=16` + `NO_HOTWORDS`, so load can no longer change transcripts); frontend tsc clean, 161 vitest, vite build OK; Rust static tests included in unit (IPC, E2E rough-cut, mocked-LLM auto+Shorts E2E with a Hebrew workspace, `E_LOCAL_ONLY`). `gen_schemas.py --check` clean (also writes `frontend/src/types/generated/errorCatalog.json`).
 - M5 delivered: provider-neutral `LlmClient` (Gemini default, Anthropic), live `list_models`/`test_model`, sliding-window map-reduce (`intelligence/windows.py`, `auto_edit.py`), deterministic `guardrails.py` (sentence snapping, duration fitting on the cleaned duration, Sponsor Shield, count bounds, LLM removal cap 50 %), Shorts render, `Shorts_Rationale.md`, `Episode_Metrics.json`, cache cleanup, review overrides (drop-only) + pause-for-review flow, resumable SHA256 ASR model downloader.
 - **M7 frontend done**: tsc clean, 118 vitest tests, `vite build` OK. `src/lib/tauriBridge.ts` is the single typed seam (dev bridge outside Tauri).
 - **M6 Rust code-complete, NOT compiled** (no cargo here). Static guarantees are tested by `backend/tests/unit/test_rust_shell_static.py`. M8 packaging scripts written and unit-tested with a mocked PyInstaller.
@@ -30,6 +30,44 @@
 ## Second pass (after the audit) — also fixed
 - External recorder audio is now aligned to the camera by FFT cross-correlation (`pipeline/audio_sync.py`; `media_info.audio_sync_method/confidence`; `W_AUDIO_SYNC_LOW` when unreliable). Unit tests (±offsets, unrelated audio) + an ffmpeg integration test (1.5 s recorder lead).
 - Persona `asr.hotwords` now reach faster-whisper (and the transcribe cache key). Watchdog is 30 s; cancel escalation (no `job_cancelled` within 5 s -> Job Object kill + `cancel_timeout` status). Cloud-sync folder warning (OneDrive/Dropbox/...) on the Hub.
+
+## 30-question self-audit (product / video / UI) — results
+PASS = verified in code, FIXED = gap found and fixed with a regression test (`backend/tests/unit/test_audit2.py`, frontend tests), TOMORROW = needs Rust / a real LGPL build / a live key.
+
+| Q | Result | Evidence / fix |
+|---|---|---|
+| 1 LGPL H.264 fallback | PASS (static) + TOMORROW | `ingest.py` conforms with `vsync cfr`, `yuv420p`, `+faststart`; `master_render` `-r`+`yuv420p`+final `+faststart`; test `test_every_h264_site_is_yuv420p...`. Real LGPL encoder output unverified |
+| 2 Audio continuity | PASS | equal-power crossfade in `master_render.py`; `test_render.py::test_audio_has_exact_length_and_no_clicks_at_joins`; nudges go through the same offset map |
+| 3 NLE after review edits | FIXED (test) | `test_a_review_nudge_flows_into_the_offset_map_and_every_nle_file_with_exact_frames` (was untested end to end) |
+| 4 Hebrew SRT | PASS | `captions_writer.write_srt` BOM+RLM, used for full and every Short (`shorts_render.py:48`); persona may opt out |
+| 5 Audio-sync failure | FIXED | `W_AUDIO_SYNC_LOW` showed only in Processing; now also a warning banner in Review (`review_data.warnings`) |
+| 6 Prompt separation | PASS | engine prompts are constants + schema-enforced JSON + id validation; persona is appended data |
+| 7 80 % overlap dedup | PASS | `windows.overlap/dedup`, `test_overlap_coefficient_dedup...` (containment + tie-break) |
+| 8 Sponsor Shield | PASS | `guardrails.fit` checks the shield on the initial range and on every expansion; Shorts boundaries are not user-nudgeable |
+| 9 Free-AI fallback | PASS | completed windows live in memory and in the per-model disk cache; fallback tested (`test_m10.py`) |
+| 10 Rationale | PASS | `rationale.render` (why / trimmed / rejected), opens as `.md` in the viewer |
+| 11 First launch | PASS | Hub welcome line + folder button + manual path field; Setup shows missing-key badge |
+| 12 Hebrew / raw English | FIXED | review tags (`sponsor`, `both_frames`) and marker categories were raw English; now `TAG_HE`/`MARKER_HE` (+test) |
+| 13 Review loop | FIXED | nudging the selected keep now re-renders the preview at the new boundary; durations/payload were already live |
+| 14 Quiet X-Ray | PASS | tested (`Live Processing 'Quiet X-Ray'`, live-thought, auto model in drawer) |
+| 15 Readiness + inherit | PASS | `readiness.ts`, `loadChoices` inheritance (tests in `setup.test.ts`/`screens.test.tsx`) |
+| 16 Shortcut safety | PASS (+test) | player ignores keys from input/select/textarea/button; new test |
+| 17 Range streaming | PASS | 1 MiB chunks, HEAD, 416 (`test_devserver.py`) |
+| 18 `/media` traversal | PASS | `resolve(strict)` + connected-root + extension allow-list (tests) |
+| 19 VTT overlay | FIXED | object URL was created in `useMemo` (dead under StrictMode); now created/revoked in one effect (+test) |
+| 20 SSE recovery | FIXED | a full subscriber queue now ends that stream (EventSource reconnects) instead of silently dropping events (+test) |
+| 21 Cache cleanup | PASS | `clean_cache` only `.studio/cache`; `cache_cleaned` updates the card |
+| 22 Cancel / resume | PASS | Job Object + `procs.run` tree kill; `test_kill_mid_asr_then_resume...` |
+| 23 Cloud sync / settle | PASS | `cloud_sync_provider` banner; 5 s settle in preflight/readiness |
+| 24 Metrics accuracy | PASS | `metrics.py` reads `load_decisions` (with overrides) |
+| 25 Empty inputs | PASS (+test) | zero Shorts requested -> no ask, no Shorts; empty plan -> `E_TIMELINE_EMPTY` |
+| 26 `allow_cloud:false` | PASS | `client_for`, `generate`, list/test (UI passes `project_dir`) check it first; model download is the only explicit user-requested network action |
+| 27 Key leak | FIXED | SDK errors could echo a key into stderr / `E_INTERNAL`; `Engine._scrub` (+test). Keys never in state/localStorage |
+| 28 Hebrew paths | PASS | `paths.native_safe` for the C++ model loader; Hebrew workspace in e2e tests |
+| 29 IPC parity | FIXED (test) | new test: every command the UI sends exists in the protocol with an `on_*` handler; Rust `list_models/test_model` payloads match the models; browser can no longer send `set_api_keys` |
+| 30 Installer readiness | FIXED + TOMORROW | added WebView2 `embedBootstrapper` (no prerequisite) and asset: in CSP `connect-src` (SRT fetch); size/real build verified tomorrow |
+
+Also fixed: the load-flaky `test_vfr_goes_through_rough_cut_to_a_frame_exact_master` (pinned tier + no hotwords in the integration envs).
 
 ## Known gaps NOT fixed (need a product decision or are larger features)
 - NLE J-cut keeps the previous clip's audio on its own track through the lead frames (editor-friendly overlap; the master crossfades). Not a drift bug.
