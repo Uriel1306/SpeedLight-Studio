@@ -63,6 +63,7 @@ export interface AppData {
   library: { items: Record<string, any>[]; dir: string } | null;      // eslint-disable-line @typescript-eslint/no-explicit-any
   libImport: { running: boolean; text: string; done: EventOf<"short_import_done"> | null };
   budget: EventOf<"budget_status"> | null;
+  learning: EventOf<"learning_catalog"> | null;
   intel: { status: EventOf<"intelligence_status"> | null; running: boolean; text: string; done: EventOf<"intelligence_done"> | null; file: EventOf<"intelligence_file"> | null };
   moreShorts: { re: string; dir: string; running: boolean; percent: number; text: string; shorts: Record<string, any>[] | null; rendered: boolean } | null;      // eslint-disable-line @typescript-eslint/no-explicit-any
   inputCopy: { re: string; name: string; copied: number; total: number } | null;      // the raw video being copied into <project>/input/
@@ -89,7 +90,7 @@ export function initialData(): AppData {
   return {
     engine: { health: "starting", reason: null, logPath: null, version: null, mode: null }, hardware: null, gpu: null, gpuPending: false,
     workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
-    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, budget: null, intel: { status: null, running: false, text: "", done: null, file: null }, inputCopy: null, moreShorts: null, assets: null,
+    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, budget: null, learning: null, intel: { status: null, running: false, text: "", done: null, file: null }, inputCopy: null, moreShorts: null, assets: null,
     lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0, projectsLoaded: false,
   };
 }
@@ -170,6 +171,8 @@ export function reduce(s: AppData, e: Event): AppData {
       return { ...d, intel: { ...d.intel, running: true, text: e.text_he, done: null } };
     case "intelligence_done":
       return { ...d, intel: { ...d.intel, running: false, text: "", done: e } };
+    case "learning_catalog":
+      return { ...d, learning: e };
     case "budget_status":
       return { ...d, budget: e };
     case "intelligence_file":

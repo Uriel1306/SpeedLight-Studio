@@ -143,9 +143,31 @@ def youtube_watch_meta(vid: str, fetch: Callable[[str], str] = _http_get) -> dic
     return {"title": vd.get("title") or "", "description": vd.get("shortDescription") or "", "view_count": int(vd["viewCount"]) if str(vd.get("viewCount", "")).isdigit() else None}
 
 
+META_VERSION = 1
+MAX_COMMENTS = 12
+
+
+def _int(v) -> int | None:
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
+
+
+def meta_from_info(info: dict, plat: str) -> dict:
+    """yt-dlp info -> the rich per-video metadata. Anything missing is None / []: a video is never failed for lacking a counter or comments."""
+    views, likes = _int(info.get("view_count")), _int(info.get("like_count"))
+    raw = [c for c in (info.get("comments") or []) if isinstance(c, dict) and str(c.get("text") or "").strip()]
+    raw.sort(key=lambda c: -(_int(c.get("like_count")) or 0))
+    return {"platform": plat, "thumbnail_url": info.get("thumbnail") or None, "upload_date": info.get("upload_date"), "view_count": views, "like_count": likes,
+            "comment_count": _int(info.get("comment_count")), "share_count": _int(info.get("repost_count") if info.get("repost_count") is not None else info.get("share_count")),
+            "engagement_rate": round(likes / views, 4) if views and likes is not None else None,
+            "top_comments": [" ".join(str(c["text"]).split())[:200] for c in raw[:MAX_COMMENTS]], "meta_v": META_VERSION}
+
+
+_YT_ARGS = ["--extractor-args", "youtube:player_client=android,web", "--extractor-args", f"youtube:max_comments={MAX_COMMENTS},{MAX_COMMENTS},0,0;comment_sort=top", "--write-comments"]
+
+
 def _youtube_item(vid: str, cancel, runner, fetch: Callable[[str], str] = _http_get) -> dict:
     cmd = [*_base(), "--skip-download", "--dump-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20",
-           "--extractor-args", "youtube:player_client=android,web", "--", f"https://www.youtube.com/watch?v={vid}"]
+           *_YT_ARGS, "--", f"https://www.youtube.com/watch?v={vid}"]
     res = runner(cmd, cancel=cancel, timeout=120, check=False, stage="intelligence")
     d = _json(res.text)
     if res.returncode != 0 or not d:
@@ -155,8 +177,8 @@ def _youtube_item(vid: str, cancel, runner, fetch: Callable[[str], str] = _http_
             log("intelligence", "yt-dlp blocked, used the public watch page", level="WARN", video=vid)
         except (OSError, ValueError) as e:
             raise EngineError("E_DOWNLOAD_BLOCKED", details={"technical": f"{tail} | html: {e}"[-400:]}) from None
-    return {"id": vid, "title": d.get("title") or "", "description": (d.get("description") or "")[:6000], "upload_date": d.get("upload_date"),
-            "view_count": d.get("view_count"), "url": d.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}"}
+    return {**meta_from_info(d, "youtube"), "id": vid, "title": d.get("title") or "", "description": (d.get("description") or "")[:6000],
+            "url": d.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}"}
 
 
 def _tiktok_item(entry: dict, cancel, runner, transcribe: Callable) -> dict:
@@ -164,7 +186,7 @@ def _tiktok_item(entry: dict, cancel, runner, transcribe: Callable) -> dict:
     tmp = Path(tempfile.mkdtemp(prefix="ci_tt_"))
     try:
         cmd = [*_base(), "--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "he,iw", "--sub-format", "vtt/srt/best",
-               "--print-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20", "-o", str(tmp / "v.%(ext)s"), "--", url]
+               "--write-comments", "--print-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20", "-o", str(tmp / "v.%(ext)s"), "--", url]
         res = runner(cmd, cancel=cancel, timeout=120, check=False, stage="intelligence")
         info = _json(res.text)
         if res.returncode != 0 and not info:
@@ -186,10 +208,39 @@ def _tiktok_item(entry: dict, cancel, runner, transcribe: Callable) -> dict:
             words, _ = transcribe(audio, tmp, cancel, 1)
             audio.unlink(missing_ok=True)
             text, src = " ".join(w["text"] for w in words), "whisper"
-        return {"id": vid, "title": info.get("title") or info.get("description") or entry.get("title") or "", "view_count": info.get("view_count"),
+        return {**meta_from_info(info, "tiktok"), "id": vid, "title": info.get("title") or info.get("description") or entry.get("title") or "",
                 "duration": info.get("duration"), "url": info.get("webpage_url") or url, "transcript": text[:6000], "text_source": src}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def backfill_metadata(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, int], None] | None = None, runner: Callable = run,
+                      fetch: Callable[[str], str] = _http_get) -> int:
+    """One-time upgrade of items scraped before the rich metadata existed: a metadata-only call per video (no subtitles / audio). -> items updated."""
+    todo = [(p, i) for p in ("youtube", "tiktok") for i in ch.read_catalog(p) if i.get("meta_v") != META_VERSION and (i.get("meta_tries") or 0) < 2]
+    for n, (plat, it) in enumerate(todo, 1):
+        if cancel:
+            cancel.check("intelligence")
+        if on_progress:
+            on_progress(f"משלים נתוני צפיות ותגובות {n}/{len(todo)}...", n, len(todo))
+        url = it.get("url") or (f"https://www.youtube.com/watch?v={it['id']}" if plat == "youtube" else "")
+        cmd = [*_base(), "--skip-download", "--dump-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20",
+               *(_YT_ARGS if plat == "youtube" else ["--write-comments"]), "--", url]
+        try:
+            res = runner(cmd, cancel=cancel, timeout=120, check=False, stage="intelligence")
+            d = _json(res.text) if res.returncode == 0 else {}
+            if not d and plat == "youtube":
+                d = youtube_watch_meta(it["id"], fetch)
+        except Cancelled:
+            raise
+        except Exception as ex:                                # noqa: BLE001 — metadata is a bonus, never a failure
+            log("intelligence", f"metadata backfill skipped: {it.get('id')}", level="WARN", exc=ex, technical=technical(ex))
+            d = {}
+        if d:
+            ch.update_catalog_item(plat, it["id"], {k: v for k, v in meta_from_info(d, plat).items() if k != "upload_date" or v})
+        else:
+            ch.update_catalog_item(plat, it["id"], {"meta_tries": (it.get("meta_tries") or 0) + 1})
+    return len(todo)
 
 
 def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, int], None] | None = None, runner: Callable = run,

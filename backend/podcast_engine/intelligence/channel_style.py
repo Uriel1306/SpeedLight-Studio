@@ -52,10 +52,10 @@ def ensure_playbook() -> None:
 
 
 def stamp() -> str:
-    """Changes whenever a guide changes: part of the decide cache key."""
+    """Changes whenever a guide or a catalog rating changes: part of the decide cache key."""
     out = []
-    for g in ch.GUIDES:
-        f = ch.ci_dir() / f"{g}.md"
+    for g in (*ch.GUIDES, "youtube_catalog.json", "tiktok_catalog.json"):
+        f = ch.ci_dir() / (g if g.endswith(".json") else f"{g}.md")
         out.append(f"{f.stat().st_size}:{int(f.stat().st_mtime)}" if f.is_file() else "-")
     return "|".join(out)
 
@@ -73,10 +73,109 @@ def channel_context() -> str:
         parts = [(g, _read(g)) for g in ch.GUIDES]
     except OSError:
         return ""
+    pack = contrastive_pack()
     if not any(t for g, t in parts if g != "editor_thinking_playbook"):
-        return ""
+        return pack
     head = {"youtube_style_guide": "סגנון כותרות ותקצירים ביוטיוב", "tiktok_shorts_insights": "תובנות שורטס מטיקטוק", "editor_thinking_playbook": "איך לחשוב כעורך"}
-    return "תובנות הערוץ (נלמדו מהפלייליסטים שלו):\n" + "\n\n".join(f"## {head[g]}\n{_cut(t, CONTEXT_CHARS[g])}" for g, t in parts if t)
+    guides = "תובנות הערוץ (נלמדו מהפלייליסטים שלו):\n" + "\n\n".join(f"## {head[g]}\n{_cut(t, CONTEXT_CHARS[g])}" for g, t in parts if t)
+    return guides + ("\n\n" + pack if pack else "")
+
+
+# ------------------------------------------------------------------------------------------------ contrastive few-shot pack
+WINNERS, LOSERS, PACK_CHARS = 5, 3, 2600
+
+
+def _count(n) -> str:
+    return "—" if n is None else f"{n / 1000:.1f}K" if n >= 1000 else str(n)
+
+
+def _pool() -> list[dict]:
+    """Rated catalog items + the editor's Shorts library, one shape: {title, rating, editor, rel, line, why}."""
+    out = []
+    for i in ch.catalog_all():
+        r = ch.effective_rating(i)
+        if r is None:
+            continue
+        eng = i.get("engagement_rate")
+        why = (i.get("editor_note") or i.get("ai_explanation") or "").strip()
+        out.append({"title": str(i.get("title") or "")[:90], "rating": r, "editor": i.get("editor_rating") is not None, "rel": i.get("rel_views") or 0,
+                    "metrics": f"{_count(i.get('view_count'))} צפיות" + (f", מעורבות {eng * 100:.1f}%" if eng is not None else ""), "why": why[:220]})
+    try:
+        from ..workspace import shorts_library as lib
+
+        for it in lib.read_items():
+            out.append({"title": str(it.get("display_name") or "")[:90], "rating": it["rating"], "editor": True, "rel": 0, "metrics": "ספריית השורטס",
+                        "why": str(it.get("reason") or "")[:220]})
+    except Exception:                                           # noqa: BLE001 — no library yet / unreadable: the catalog alone is fine
+        pass
+    return out
+
+
+def contrastive_pack() -> str:
+    """Top winners (4-5 stars) and a few underperformers (1-2 stars), the editor's own ratings first: what works AND what to avoid."""
+    pool = _pool()
+    win = sorted((p for p in pool if p["rating"] >= 4), key=lambda p: (not p["editor"], -p["rating"], -p["rel"]))[:WINNERS]
+    lose = sorted((p for p in pool if p["rating"] <= 2), key=lambda p: (not p["editor"], p["rating"], p["rel"]))[:LOSERS]
+    if not win and not lose:
+        return ""
+
+    def line(p: dict) -> str:
+        return f"- ★{p['rating']}{' [העורכת]' if p['editor'] else ''} ״{p['title']}״ ({p['metrics']})" + (f": {p['why']}" if p["why"] else "")
+
+    parts = ["דוגמאות מנוגדות מהערוץ (למד מה עובד ומה להימנע ממנו):"]
+    if win:
+        parts += ["מנצחים:", *map(line, win)]
+    if lose:
+        parts += ["פחות הצליחו:", *map(line, lose)]
+    return "\n".join(parts)[:PACK_CHARS]
+
+
+# ------------------------------------------------------------------------------------------------ AI auto-rating
+class VideoRating(BaseModel):
+    id: str
+    ai_rating: int = Field(ge=1, le=5)
+    ai_explanation: str = Field(max_length=900)
+
+
+class RatingBatch(BaseModel):
+    items: list[VideoRating]
+
+
+RATE_SYSTEM = ("אתה אנליסט ביצועים של ערוץ יוטיוב/טיקטוק בעברית. לכל סרטון קיבלת: כותרת, מדדים (צפיות ואחוז מעורבות, וכן יחס לחציון הערוץ באותה פלטפורמה), "
+               "תמלול או תיאור, ותגובות מובילות. החזר JSON: items = לכל סרטון {id, ai_rating (מספר שלם 1-5: 5 = הצליח הרבה מעל חציון הערוץ, 3 = בסביבת החציון, 1 = נכשל), "
+               "ai_explanation (פסקה אחת בעברית: למה הצליח או לא, לפי ההוק, הנושא, המדדים ותגובות הקהל)}. החזר בדיוק פריט אחד לכל id שקיבלת. הסתמך רק על הנתונים.")
+RATE_BATCH = 12
+
+
+def _rate_row(i: dict) -> str:
+    eng, rel = i.get("engagement_rate"), i.get("rel_views")
+    body = str(i.get("transcript") or i.get("description") or "")[:280].replace("\n", " ")
+    com = " | ".join(c[:90] for c in (i.get("top_comments") or [])[:5])
+    return (f"[{i['id']}] {i['platform']} ״{str(i.get('title') or '')[:110]}״ צפיות={_count(i.get('view_count'))} יחס_לחציון={rel if rel is not None else '?'} "
+            f"מעורבות={'?' if eng is None else f'{eng * 100:.1f}%'} תגובות={_count(i.get('comment_count'))}\n  טקסט: {body}\n  תגובות מובילות: {com or '—'}")
+
+
+def unrated() -> list[dict]:
+    return [i for i in ch.catalog_all() if ch.effective_rating(i) is None]
+
+
+def rate_catalog(client, progress: Callable[[str], None] | None = None, batch: int = RATE_BATCH) -> dict:
+    """AI-rate every video that has neither an editor nor an AI rating, `batch` per call. Each batch is saved before the next call, so a budget
+    stop (`E_BUDGET_CAP_REACHED` from the client) keeps everything rated so far. Only `ai_*` fields are ever written: editor fields are untouched."""
+    say = progress or (lambda _t: None)
+    todo = unrated()
+    done = 0
+    for k in range(0, len(todo), batch):
+        chunk = todo[k:k + batch]
+        say(f"מדרג ומנתח עם AI ({done}/{len(todo)})...")
+        out = client.generate(RATE_SYSTEM, "\n\n".join(_rate_row(i) for i in chunk), RatingBatch)
+        by = {(i["platform"], i["id"]) for i in chunk}
+        plat_of = {i["id"]: i["platform"] for i in chunk}
+        for r in out.items:
+            plat = plat_of.get(r.id)
+            if plat and (plat, r.id) in by and ch.update_catalog_item(plat, r.id, {"ai_rating": r.ai_rating, "ai_explanation": r.ai_explanation.strip(), "ai_rated_at": ch.now_iso()}):
+                done += 1
+    return {"rated": done, "remaining": len(unrated())}
 
 
 # ------------------------------------------------------------------------------------------------ synthesis

@@ -688,6 +688,60 @@
       "title": "GetIntelligenceStatus",
       "type": "object"
     },
+    "GetLearningCatalog": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "get_learning_catalog",
+          "default": "get_learning_catalog",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "GetLearningCatalog",
+      "type": "object"
+    },
     "GetPersona": {
       "additionalProperties": false,
       "properties": {
@@ -1596,6 +1650,60 @@
       "title": "PreviewText",
       "type": "object"
     },
+    "RateCatalogVideos": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "rate_catalog_videos",
+          "default": "rate_catalog_videos",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "RateCatalogVideos",
+      "type": "object"
+    },
     "ReadIntelligenceFile": {
       "additionalProperties": false,
       "properties": {
@@ -1922,6 +2030,100 @@
         "yaml_text"
       ],
       "title": "SaveAssetsMap",
+      "type": "object"
+    },
+    "SaveCatalogRating": {
+      "additionalProperties": false,
+      "properties": {
+        "editor_note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Editor Note"
+        },
+        "editor_rating": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Editor Rating"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "platform": {
+          "enum": [
+            "youtube",
+            "tiktok"
+          ],
+          "title": "Platform",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "save_catalog_rating",
+          "default": "save_catalog_rating",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "video_id": {
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "platform",
+        "video_id"
+      ],
+      "title": "SaveCatalogRating",
       "type": "object"
     },
     "SavePersona": {
@@ -3290,6 +3492,7 @@
       "get_budget": "#/$defs/GetBudget",
       "get_episode_metrics": "#/$defs/GetEpisodeMetrics",
       "get_intelligence_status": "#/$defs/GetIntelligenceStatus",
+      "get_learning_catalog": "#/$defs/GetLearningCatalog",
       "get_persona": "#/$defs/GetPersona",
       "get_review": "#/$defs/GetReview",
       "import_input_video": "#/$defs/ImportInputVideo",
@@ -3303,9 +3506,11 @@
       "ping": "#/$defs/Ping",
       "preview_request": "#/$defs/PreviewRequest",
       "preview_text": "#/$defs/PreviewText",
+      "rate_catalog_videos": "#/$defs/RateCatalogVideos",
       "read_intelligence_file": "#/$defs/ReadIntelligenceFile",
       "render_more_shorts": "#/$defs/RenderMoreShorts",
       "save_assets_map": "#/$defs/SaveAssetsMap",
+      "save_catalog_rating": "#/$defs/SaveCatalogRating",
       "save_persona": "#/$defs/SavePersona",
       "save_playlist_sources": "#/$defs/SavePlaylistSources",
       "scan_project": "#/$defs/ScanProject",
@@ -3403,6 +3608,15 @@
     },
     {
       "$ref": "#/$defs/SyncPlaylists"
+    },
+    {
+      "$ref": "#/$defs/GetLearningCatalog"
+    },
+    {
+      "$ref": "#/$defs/RateCatalogVideos"
+    },
+    {
+      "$ref": "#/$defs/SaveCatalogRating"
     },
     {
       "$ref": "#/$defs/OpenIntelligenceFolder"

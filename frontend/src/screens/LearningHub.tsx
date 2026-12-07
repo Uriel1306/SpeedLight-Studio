@@ -1,0 +1,104 @@
+import { useEffect, useState } from "react";
+
+import { ErrorBanner } from "../components/common/ErrorBanner";
+import { Badge, Bidi, Button, Card, Loading, StarRating } from "../components/common/ui";
+import { learning, useApp } from "../stores/app";
+
+interface Row {
+  id: string; platform: "youtube" | "tiktok"; url: string; title: string; thumbnail_url: string | null; upload_date: string | null;
+  view_count: number | null; like_count: number | null; comment_count: number | null; engagement_rate: number | null;
+  ai_rating: number | null; ai_explanation: string | null; editor_rating: number | null; editor_note: string | null;
+}
+type Filter = "all" | "tiktok" | "youtube";
+type Sort = "date" | "views" | "rating";
+
+const num = (n: number | null) => (n === null || n === undefined ? "—" : n.toLocaleString("en-US"));
+const date = (d: string | null) => (d && /^\d{8}$/.test(d) ? `${d.slice(6)}/${d.slice(4, 6)}/${d.slice(0, 4)}` : "—");
+const eff = (r: Row) => r.editor_rating ?? r.ai_rating ?? 0;
+const pill = "inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 text-[11px] text-slate-400";
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return <span className={pill}>{label} <Bidi mono><span className="tabular-nums text-slate-200">{value}</span></Bidi></span>;
+}
+
+function VideoRow({ r }: { r: Row }) {
+  const [note, setNote] = useState(r.editor_note ?? "");
+  const [thumbBroken, setThumbBroken] = useState(false);
+  useEffect(() => { setNote(r.editor_note ?? ""); }, [r.editor_note]);
+  const rating = eff(r);
+  return (
+    <li data-testid="learning-row" className="flex gap-3 rounded-lg bg-ink-800 p-3 shadow-hair">
+      <a href={r.url} target="_blank" rel="noreferrer" aria-label={`פתח את הסרטון: ${r.title}`} className="relative block h-20 w-14 shrink-0 overflow-hidden rounded-md bg-ink-950 ring-1 ring-white/10">
+        {r.thumbnail_url && !thumbBroken
+          ? <img src={r.thumbnail_url} alt="" loading="lazy" onError={() => setThumbBroken(true)} className="h-full w-full object-cover" />
+          : <span aria-hidden="true" data-testid="thumb-fallback" className="flex h-full w-full items-center justify-center text-xl text-slate-600">▶</span>}
+      </a>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={r.platform === "youtube" ? "info" : "warn"}>{r.platform === "youtube" ? <Bidi>YouTube</Bidi> : <Bidi>TikTok</Bidi>}</Badge>
+          <h3 className="min-w-0 flex-1 truncate text-[14px] font-medium text-slate-100" title={r.title}>{r.title || r.id}</h3>
+          <span className="text-[11px] text-slate-500"><Bidi mono>{date(r.upload_date)}</Bidi></span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Metric label="צפיות" value={num(r.view_count)} />
+          <Metric label="לייקים" value={num(r.like_count)} />
+          <Metric label="תגובות" value={num(r.comment_count)} />
+          <Metric label="אחוז מעורבות" value={r.engagement_rate === null ? "—" : `${(r.engagement_rate * 100).toFixed(1)}%`} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <StarRating label={`דירוג ${r.title || r.id}`} value={rating} onChange={(n) => void learning.rate(r.platform, r.id, { editor_rating: n })} />
+          {r.editor_rating !== null && <Badge tone="ok" testId="editor-badge">נערך ע״י העורכת</Badge>}
+          {r.editor_rating === null && r.ai_rating !== null && <span className="text-[11px] text-slate-500">דירוג <Bidi>AI</Bidi></span>}
+        </div>
+        {r.ai_explanation && <p data-testid="ai-explanation" className="text-[12px] leading-relaxed text-slate-300">{r.ai_explanation}</p>}
+        <textarea aria-label={`הערת העורכת ${r.title || r.id}`} rows={1} placeholder="ההערה שלי (נשמרת מיד)" value={note} maxLength={600}
+                  onChange={(e) => setNote(e.target.value)} onBlur={() => note !== (r.editor_note ?? "") && void learning.rate(r.platform, r.id, { editor_note: note })}
+                  className="w-full rounded-md border border-ink-700 bg-ink-950 px-2 py-1 text-[12px]" />
+      </div>
+    </li>
+  );
+}
+
+/** מאגר למידה: the scraped channel catalog, read-only stats + the editor's own 1-5 rating / note per video (feeds the AI's contrastive examples). */
+export function LearningHub() {
+  const { learning: cat, intel, lastError } = useApp();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<Sort>("date");
+  useEffect(() => { void learning.get(); }, []);
+  const items = ((cat?.items ?? []) as unknown as Row[]).filter((r) => filter === "all" || r.platform === filter);
+  const sorted = [...items].sort((a, b) => sort === "views" ? (b.view_count ?? 0) - (a.view_count ?? 0) : sort === "rating" ? eff(b) - eff(a) : String(b.upload_date ?? "").localeCompare(String(a.upload_date ?? "")));
+  const FILTERS: [Filter, string][] = [["all", "הכול"], ["tiktok", "TikTok"], ["youtube", "YouTube"]];
+  const budgetHit = lastError?.code === "E_BUDGET_CAP_REACHED";
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-4 p-6" data-testid="learning-hub">
+      <header className="space-y-3">
+        <h1 className="text-2xl font-bold">מאגר למידה</h1>
+        <p data-testid="learning-summary" className="text-[13px] text-slate-400">
+          סה״כ סרטונים <Bidi mono>{cat?.total ?? 0}</Bidi> · <Bidi>TikTok</Bidi> <Bidi mono>{cat?.tiktok ?? 0}</Bidi> · <Bidi>YouTube</Bidi> <Bidi mono>{cat?.youtube ?? 0}</Bidi> · מדורגים <Bidi mono>{cat?.rated ?? 0}</Bidi>
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <div role="group" aria-label="סינון לפי פלטפורמה" className="inline-flex gap-1 rounded-lg bg-ink-950 p-1 shadow-hair">
+            {FILTERS.map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}
+                      className={`h-7 rounded-md px-3 text-[13px] ${filter === id ? "bg-brand-500 text-white" : "text-slate-400 hover:text-slate-100"}`}>{id === "all" ? label : <Bidi>{label}</Bidi>}</button>
+            ))}
+          </div>
+          <label className="flex items-center gap-2 text-[13px] text-slate-400">מיון
+            <select aria-label="מיון" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="px-2 py-1 text-[13px]">
+              <option value="date">תאריך</option><option value="views">צפיות</option><option value="rating">דירוג</option>
+            </select>
+          </label>
+          <span className="flex-1" />
+          {intel.running && <span role="status" data-testid="learning-progress" className="text-[12px] text-slate-300">{intel.text}</span>}
+          <Button glow disabled={intel.running || (cat?.total ?? 0) === 0 || (cat?.rated ?? 0) >= (cat?.total ?? 0)} onClick={() => void learning.aiRate()}>דרג ונתח עם <Bidi>AI</Bidi></Button>
+        </div>
+      </header>
+
+      {budgetHit && <ErrorBanner testId="learning-budget" code="E_BUDGET_CAP_REACHED" message={lastError!.he_message} />}
+      {!cat ? <Loading label="טוען את מאגר הלמידה"><div className="h-24" /></Loading>
+        : sorted.length === 0 ? <Card className="text-[13px] text-slate-400">אין עדיין סרטונים במאגר. סנכרנו פלייליסטים במסך ההגדרות (למידת סגנון).</Card>
+        : <ul data-testid="learning-list" className="space-y-2.5">{sorted.map((r) => <VideoRow key={`${r.platform}:${r.id}`} r={r} />)}</ul>}
+    </div>
+  );
+}

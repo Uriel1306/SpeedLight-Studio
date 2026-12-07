@@ -214,6 +214,22 @@ class SyncPlaylists(Msg):
     insights_only: bool = False         # "רענן תובנות": re-run the AI synthesis over the existing catalogs, no scraping
 
 
+class GetLearningCatalog(Msg):
+    type: Literal["get_learning_catalog"] = "get_learning_catalog"
+
+
+class RateCatalogVideos(Msg):
+    type: Literal["rate_catalog_videos"] = "rate_catalog_videos"      # AI-rates the videos that have no rating yet (budget-capped)
+
+
+class SaveCatalogRating(Msg):
+    type: Literal["save_catalog_rating"] = "save_catalog_rating"
+    platform: Literal["youtube", "tiktok"]
+    video_id: str
+    editor_rating: int | None = None    # 1-5; None = leave as is
+    editor_note: str | None = None      # None = leave as is; "" clears it
+
+
 class OpenIntelligenceFolder(Msg):
     type: Literal["open_intelligence_folder"] = "open_intelligence_folder"
 
@@ -292,7 +308,7 @@ class Shutdown(Msg):
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
                           ImportInputVideo, GenerateMoreShorts, RenderMoreShorts, UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
-                          SavePersona, PatchPersona, GetIntelligenceStatus, SavePlaylistSources, SyncPlaylists, OpenIntelligenceFolder, GetBudget, SetBudget, ReadIntelligenceFile, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
+                          SavePersona, PatchPersona, GetIntelligenceStatus, SavePlaylistSources, SyncPlaylists, GetLearningCatalog, RateCatalogVideos, SaveCatalogRating, OpenIntelligenceFolder, GetBudget, SetBudget, ReadIntelligenceFile, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
 
@@ -599,6 +615,15 @@ class IntelligenceStatusEv(Ev):
     dir: str = ""                       # the self-contained folder (for "פתח תיקיית תובנות")
 
 
+class LearningCatalogEv(Ev):
+    type: Literal["learning_catalog"] = "learning_catalog"
+    items: list[dict]                   # slim catalog rows (no transcripts) with rel_views / effective ratings
+    total: int = 0
+    youtube: int = 0
+    tiktok: int = 0
+    rated: int = 0
+
+
 class BudgetStatusEv(Ev):
     type: Literal["budget_status"] = "budget_status"
     cap_ils: float | None = None
@@ -732,7 +757,7 @@ class Heartbeat(Ev):
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
                         ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
-                        PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, MoreShortsProgress, MoreShortsReady, ShortExamplesEv, ShortImportProgress, ShortImportDone, IntelligenceStatusEv, BudgetStatusEv, IntelligenceProgress, IntelligenceDone, IntelligenceFileEv, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
+                        PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, MoreShortsProgress, MoreShortsReady, ShortExamplesEv, ShortImportProgress, ShortImportDone, IntelligenceStatusEv, LearningCatalogEv, BudgetStatusEv, IntelligenceProgress, IntelligenceDone, IntelligenceFileEv, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
                         Progress, LiveThought, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]
 EVENT_ADAPTER: TypeAdapter = TypeAdapter(Event)

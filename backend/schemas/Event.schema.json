@@ -2104,6 +2104,103 @@
       "title": "JobDone",
       "type": "object"
     },
+    "LearningCatalogEv": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "items": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "rated": {
+          "default": 0,
+          "title": "Rated",
+          "type": "integer"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "tiktok": {
+          "default": 0,
+          "title": "Tiktok",
+          "type": "integer"
+        },
+        "total": {
+          "default": 0,
+          "title": "Total",
+          "type": "integer"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "learning_catalog",
+          "default": "learning_catalog",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "youtube": {
+          "default": 0,
+          "title": "Youtube",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "LearningCatalogEv",
+      "type": "object"
+    },
     "LiveThought": {
       "additionalProperties": false,
       "description": "A throttled, human-readable Hebrew sentence about what the engine is doing right now (grey status line).",
@@ -5170,6 +5267,7 @@
       "job_accepted": "#/$defs/JobAccepted",
       "job_cancelled": "#/$defs/JobCancelled",
       "job_done": "#/$defs/JobDone",
+      "learning_catalog": "#/$defs/LearningCatalogEv",
       "live_thought": "#/$defs/LiveThought",
       "log": "#/$defs/Log",
       "model_download": "#/$defs/ModelDownloadEv",
@@ -5293,6 +5391,9 @@
     },
     {
       "$ref": "#/$defs/IntelligenceStatusEv"
+    },
+    {
+      "$ref": "#/$defs/LearningCatalogEv"
     },
     {
       "$ref": "#/$defs/BudgetStatusEv"

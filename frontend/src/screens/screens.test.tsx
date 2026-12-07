@@ -711,7 +711,7 @@ describe("Shorts library (global)", () => {
   it("the Explorer picker adds one row per file (named after the file); a typed link joins with Enter; rows can be removed", async () => {
     bridge.natives["pick_videos"] = () => ["C:/clips/א.mp4", "C:/clips/ב.mov"];
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "בחר קבצי וידאו (MP4)" }));
+    fireEvent.click(screen.getByRole("button", { name: "בחר קובץ MP4" }));
     await flush();
     expect(rowsOf()).toHaveLength(2);
     expect((screen.getByLabelText("שם ייחודי 1") as HTMLInputElement).value).toBe("א");
@@ -771,7 +771,7 @@ describe("Workstation chrome + honest engine status", () => {
     const top = screen.getByTestId("top-bar");
     expect(top.className).toContain("h-11");                                               // 44px workstation bar
     const navBar = within(top).getByRole("navigation", { name: "ניווט ראשי" });
-    expect(within(navBar).getAllByRole("button").map((b) => b.textContent)).toEqual(["פרויקטים", "הגדרות"]);   // no pipeline tabs
+    expect(within(navBar).getAllByRole("button").map((b) => b.textContent)).toEqual(["פרויקטים", "מאגר למידה", "הגדרות"]);   // no pipeline tabs
     for (const t of ["הגדרת פרק", "עיבוד", "סקירה"]) expect(within(top).queryByRole("button", { name: t })).toBeNull();
     expect(within(navBar).getByRole("button", { name: "פרויקטים" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByTestId("breadcrumb").textContent).toContain("פרק 81");

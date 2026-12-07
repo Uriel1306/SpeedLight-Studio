@@ -94,10 +94,10 @@ describe("Home: media cards, skeletons, the one primary action", () => {
     expect(within(old!).queryByRole("img")).toBeNull();
   });
 
-  it("'+ פתיחת פרויקט חדש' opens the New Project screen; the top bar keeps only two places", async () => {
+  it("'+ פתיחת פרויקט חדש' opens the New Project screen; the top bar keeps only three places", async () => {
     await boot();
     const nav_ = screen.getByRole("navigation", { name: "ניווט ראשי" });
-    expect(within(nav_).getAllByRole("button").map((b) => b.textContent)).toEqual(["פרויקטים", "הגדרות"]);
+    expect(within(nav_).getAllByRole("button").map((b) => b.textContent)).toEqual(["פרויקטים", "מאגר למידה", "הגדרות"]);
     fireEvent.click(screen.getByRole("button", { name: "+ פתיחת פרויקט חדש" }));
     expect(useApp.getState().screen).toBe("new");
     expect(screen.getByTestId("breadcrumb").textContent).toContain("פרויקט חדש");
@@ -670,5 +670,62 @@ describe("top-bar budget pill", () => {
     expect(screen.getByTestId("budget-pill").className).toContain("red");
     await emit({ type: "budget_status", cap_ils: null, spent_ils: 35.5, usd_to_ils: 3.7, calls: 3 });
     expect(screen.queryByTestId("budget-pill")).toBeNull();
+  });
+});
+
+describe("single-item Shorts add + מאגר למידה", () => {
+  it("adds ONE Short straight from the form with its stars and explanation, and still stages a multi-line paste", async () => {
+    await boot();
+    await act(async () => { nav.go("settings"); });
+    const input = screen.getByLabelText("הדבקת קישור או נתיב קובץ");
+    expect(screen.getByRole("button", { name: "הוסף לספרייה" })).toBeDisabled();
+    expect(within(screen.getByTestId("add-one")).getByRole("radio", { name: /5 כוכבים/ }).getAttribute("aria-checked")).toBe("true");     // default 5
+    fireEvent.change(input, { target: { value: "https://www.tiktok.com/@a/video/1" } });
+    fireEvent.click(within(screen.getByTestId("add-one")).getByRole("radio", { name: /3 כוכבים/ }));
+    fireEvent.change(screen.getByLabelText("למה השורט הזה עבד / לא עבד?"), { target: { value: "הפתיח איטי" } });
+    fireEvent.click(screen.getByRole("button", { name: "הוסף לספרייה" }));
+    await flush();
+    expect(bridge.commands("import_short_examples").at(-1)).toMatchObject({ items: [{ source: "https://www.tiktok.com/@a/video/1", rating: 3, reason: "הפתיח איטי" }] });
+    expect((input as HTMLInputElement).value).toBe("");
+    expect(screen.queryAllByTestId("staged-row")).toHaveLength(0);
+    fireEvent.paste(input, { clipboardData: { getData: () => "C:/a.mp4\nC:/b.mp4" } });                  // batch import still works
+    expect(screen.getAllByTestId("staged-row")).toHaveLength(2);
+  });
+
+  const cat = (over: object = {}) => ({ id: "v1", platform: "tiktok", url: "https://www.tiktok.com/@a/video/1", title: "שורט ראשון", thumbnail_url: null, upload_date: "20260105", view_count: 12000,
+    like_count: 600, comment_count: 30, share_count: null, engagement_rate: 0.05, rel_views: 2, ai_rating: 4, ai_explanation: "הפתיח חד והנושא בוער", editor_rating: null, editor_note: null, ...over });
+
+  it("the learning page lists stats, filters, sorts, saves the editor's stars/note and runs the AI rating", async () => {
+    await boot();
+    fireEvent.click(screen.getByRole("button", { name: "מאגר למידה" }));
+    await flush();
+    expect(bridge.commands("get_learning_catalog").length).toBeGreaterThan(0);
+    await emit({ type: "learning_catalog", total: 2, tiktok: 1, youtube: 1, rated: 1, items: [cat(), cat({ id: "y1", platform: "youtube", title: "פרק ארוך", view_count: 90000, upload_date: "20250101", ai_rating: null, ai_explanation: null, thumbnail_url: "https://i/x.jpg" })] });
+    expect(screen.getByTestId("learning-summary").textContent).toMatch(/סה״כ סרטונים\s*2.*TikTok\s*1.*YouTube\s*1.*מדורגים\s*1/);
+    const rows = () => screen.getAllByTestId("learning-row");
+    expect(rows()[0]!.textContent).toContain("שורט ראשון");                                                // newest first
+    expect(rows()[0]!.textContent).toMatch(/צפיות\s*12,000/); expect(rows()[0]!.textContent).toMatch(/אחוז מעורבות\s*5\.0%/);
+    expect(within(rows()[0]!).getByTestId("thumb-fallback")).toBeInTheDocument();
+    expect(within(rows()[0]!).getByTestId("ai-explanation").textContent).toContain("הפתיח חד");
+    expect(within(rows()[0]!).queryByTestId("editor-badge")).toBeNull();
+    fireEvent.change(screen.getByLabelText("מיון"), { target: { value: "views" } });
+    expect(rows()[0]!.textContent).toContain("פרק ארוך");
+    fireEvent.click(screen.getByRole("button", { name: "TikTok" }));
+    expect(rows()).toHaveLength(1);
+    fireEvent.click(within(rows()[0]!).getByRole("radio", { name: /2 כוכבים/ }));
+    await flush();
+    expect(bridge.commands("save_catalog_rating").at(-1)).toMatchObject({ platform: "tiktok", video_id: "v1", editor_rating: 2 });
+    const note = screen.getByLabelText(/הערת העורכת/);
+    fireEvent.change(note, { target: { value: "לא עבד" } });
+    fireEvent.blur(note);
+    await flush();
+    expect(bridge.commands("save_catalog_rating").at(-1)).toMatchObject({ video_id: "v1", editor_note: "לא עבד" });
+    await emit({ type: "learning_catalog", total: 2, tiktok: 1, youtube: 1, rated: 1, items: [cat({ editor_rating: 2, editor_note: "לא עבד" })] });
+    expect(screen.getByTestId("editor-badge").textContent).toBe("נערך ע״י העורכת");
+    fireEvent.click(screen.getByRole("button", { name: "דרג ונתח עם AI" }));
+    await flush();
+    expect(bridge.commands("rate_catalog_videos")).toHaveLength(1);
+    await emit({ type: "error", re: "x", code: "E_BUDGET_CAP_REACHED", he_message: "הגעת לתקרת התקציב שהגדרת (₪35.00 מתוך ₪35.00).", retryable: false, details: {} });
+    expect(screen.getByTestId("learning-budget").textContent).toContain("הגעת לתקרת התקציב");
   });
 });

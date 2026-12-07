@@ -441,6 +441,53 @@ class Engine:
 
         self.emit("budget_status", re=getattr(c, "id", None), **budget.status())
 
+    CATALOG_KEYS = ("id", "platform", "url", "title", "thumbnail_url", "upload_date", "view_count", "like_count", "comment_count", "share_count", "engagement_rate",
+                    "rel_views", "ai_rating", "ai_explanation", "editor_rating", "editor_note")
+
+    def _emit_catalog(self, c=None) -> None:
+        from ..intelligence import channel as ch
+
+        items = ch.catalog_all()
+        slim = [{k: i.get(k) for k in self.CATALOG_KEYS} for i in items]
+        self.emit("learning_catalog", re=getattr(c, "id", None), items=slim, total=len(items), youtube=sum(1 for i in items if i["platform"] == "youtube"),
+                  tiktok=sum(1 for i in items if i["platform"] == "tiktok"), rated=sum(1 for i in items if ch.effective_rating(i) is not None))
+
+    def on_get_learning_catalog(self, c: m.GetLearningCatalog) -> None:
+        self._emit_catalog(c)
+
+    def on_save_catalog_rating(self, c: m.SaveCatalogRating) -> None:
+        from ..intelligence import channel as ch
+
+        if not ch.set_editor_rating(c.platform, c.video_id, c.editor_rating, c.editor_note, set_note=c.editor_note is not None):
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "video_id"})
+        self._emit_catalog(c)
+
+    def on_rate_catalog_videos(self, c: m.RateCatalogVideos) -> None:
+        from ..intelligence import channel_style
+
+        with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or (self._import is not None and self._import[1].is_alive()) or self._cleaning:
+                raise EngineError("E_BUSY")
+            client = self._intel_client()
+            if client is None:
+                raise EngineError("E_API_KEY_MISSING", details={"provider": "gemini"})
+            token = CancelToken()
+
+            def work() -> None:
+                try:
+                    res = channel_style.rate_catalog(client, lambda t: self.emit("intelligence_progress", re=c.id, text_he=t, index=0, total=0))
+                    self._emit_catalog(c)
+                    self.emit("intelligence_done", re=c.id, he_message=f"דורגו {res['rated']} סרטונים" + (f" ({res['remaining']} נותרו)" if res["remaining"] else ""),
+                              up_to_date=False, new=int(res["rated"]), failed=0, written=[], warnings=[])
+                finally:                                        # a budget stop keeps every batch rated so far
+                    self._emit_catalog(c)
+                    self._emit_budget(c)
+            work.cmd_id = c.id                              # type: ignore[attr-defined]
+            t = threading.Thread(target=lambda: self._run_guarded(work), name="catalog-rating", daemon=True)
+            self._import = (token, t)
+            t.start()
+        self.ack(c)
+
     def on_get_budget(self, c: m.GetBudget) -> None:
         self._emit_budget(c)
 
@@ -522,6 +569,7 @@ class Engine:
                 try:
                     if not c.insights_only:
                         res = channel_scrape.sync(cancel=token, on_progress=progress)
+                        channel_scrape.backfill_metadata(cancel=token, on_progress=progress)      # one-time upgrade of older catalog items
                     if c.insights_only or res["new"] > 0:
                         client = self._intel_client()
                         if client is None:
@@ -541,6 +589,7 @@ class Engine:
                 finally:
                     self._emit_intelligence(c)
                     self._emit_budget(c)
+                    self._emit_catalog(c)
             work.cmd_id = c.id                              # type: ignore[attr-defined]
             t = threading.Thread(target=lambda: self._run_guarded(work), name="intelligence-sync", daemon=True)
             self._import = (token, t)

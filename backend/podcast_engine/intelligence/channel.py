@@ -118,10 +118,66 @@ def read_catalog(platform: str) -> list[dict]:
     return [i for i in items if isinstance(i, dict)]
 
 
+PRESERVED = ("editor_rating", "editor_note", "ai_rating", "ai_explanation", "ai_rated_at")     # a re-scrape never touches the ratings
+
+
 def append_catalog(platform: str, item: dict) -> None:
+    old = next((i for i in read_catalog(platform) if i.get("id") == item.get("id")), {})
+    item = {**item, **{k: old[k] for k in PRESERVED if k in old}}
     items = [i for i in read_catalog(platform) if i.get("id") != item.get("id")]
     items.append(item)
     write_json_atomic(ci_dir() / CATALOGS[platform], {"items": items}, indent=None)
+
+
+def update_catalog_item(platform: str, vid: str, fields: dict) -> bool:
+    """Read-modify-write one catalog entry in place (rating / metadata updates). -> whether the id exists."""
+    items = read_catalog(platform)
+    hit = next((i for i in items if i.get("id") == vid), None)
+    if hit is None:
+        return False
+    hit.update(fields)
+    write_json_atomic(ci_dir() / CATALOGS[platform], {"items": items}, indent=None)
+    return True
+
+
+def effective_rating(i: dict) -> int | None:
+    """The editor's own rating always wins over the AI's."""
+    r = i.get("editor_rating") if i.get("editor_rating") is not None else i.get("ai_rating")
+    return r if isinstance(r, int) and 1 <= r <= 5 else None
+
+
+def median(vals: list[float]) -> float:
+    v = sorted(x for x in vals if isinstance(x, (int, float)) and x >= 0)
+    if not v:
+        return 0.0
+    mid = len(v) // 2
+    return float(v[mid]) if len(v) % 2 else (v[mid - 1] + v[mid]) / 2
+
+
+def catalog_all() -> list[dict]:
+    """Both catalogs, each item tagged with its platform and with `rel_views` / `rel_engagement` vs. the channel (per-platform) median."""
+    out: list[dict] = []
+    for plat in ("youtube", "tiktok"):
+        items = [{**i, "platform": plat} for i in read_catalog(plat)]
+        mv = median([i.get("view_count") for i in items if i.get("view_count")])
+        me = median([i.get("engagement_rate") for i in items if i.get("engagement_rate") is not None])
+        for i in items:
+            v, e = i.get("view_count"), i.get("engagement_rate")
+            i["rel_views"] = round(v / mv, 2) if v and mv else None
+            i["rel_engagement"] = round(e / me, 2) if e is not None and me else None
+        out += items
+    return out
+
+
+def set_editor_rating(platform: str, vid: str, rating: int | None, note: str | None, *, set_note: bool) -> bool:
+    fields: dict = {}
+    if rating is not None:
+        if not 1 <= rating <= 5:
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "editor_rating"})
+        fields["editor_rating"] = rating
+    if set_note:
+        fields["editor_note"] = (note or "").strip()[:600] or None
+    return update_catalog_item(platform, vid, fields)
 
 
 def delta(listing_ids: list[str], st: dict, max_failures: int = 3) -> list[str]:

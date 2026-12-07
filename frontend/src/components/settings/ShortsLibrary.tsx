@@ -50,6 +50,8 @@ export function ShortsLibrary() {
   const { library, libImport, persona } = useApp();
   const [rows, setRows] = useState<Row[]>([]);
   const [draft, setDraft] = useState("");
+  const [oneRating, setOneRating] = useState(5);
+  const [oneReason, setOneReason] = useState("");
   const [ai, setAi] = useState(false);
   const [play, setPlay] = useState<{ path: string; label: string } | null>(null);
   const [added, setAdded] = useState(false);
@@ -71,7 +73,16 @@ export function ShortsLibrary() {
   const pasteOrEnter = () => { addSources(draft.split(/\s*[\n\r]+\s*/)); setDraft(""); };
   const pick = async () => {
     const picked = await actions.pickNative<string[]>("pick_videos");
-    if (picked?.length) addSources(picked, picked.map(stem));
+    if (picked?.length === 1) setDraft(picked[0]!);         // one file = the add form below; several = one staged row each
+    else if (picked?.length) addSources(picked, picked.map(stem));
+  };
+  /** One Short, saved immediately with its own stars and explanation (the staged list below stays for batches). */
+  const addOne = () => {
+    const source = draft.trim();
+    if (!source || /[\n\r]/.test(source)) return;
+    void actions.send({ type: "import_short_examples", analyze_with_ai: ai,
+      items: [{ source, rating: oneRating, ...(oneReason.trim() ? { reason: oneReason.trim() } : {}) }] } as never);
+    setDraft(""); setOneReason(""); setOneRating(5);
   };
   const patchRow = (key: number, p: Partial<Row>) => setRows((cur) => cur.map((r) => (r.key === key ? { ...r, ...p } : r)));
 
@@ -109,8 +120,14 @@ export function ShortsLibrary() {
                  }}
                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); pasteOrEnter(); } }}
                  placeholder="הדביקו קישור או נתיב (שורה לכל שורט)" className={`${field} min-w-64 flex-1 font-mono`} />
-          <Button variant="ghost" onClick={pasteOrEnter} disabled={!draft.trim()}>הוספה לרשימה</Button>
-          <Button variant="ghost" onClick={() => void pick()}>בחר קבצי וידאו (MP4)</Button>
+          <Button variant="ghost" onClick={() => void pick()}>בחר קובץ MP4</Button>
+        </div>
+        <div data-testid="add-one" className="flex flex-wrap items-center gap-3">
+          <StarRating label="דירוג השורט להוספה" value={oneRating} onChange={setOneRating} />
+          <input aria-label="למה השורט הזה עבד / לא עבד?" value={oneReason} maxLength={300} placeholder="למה השורט הזה עבד / לא עבד?"
+                 onChange={(e) => setOneReason(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addOne(); } }} className={`${field} min-w-64 flex-1`} />
+          <Button onClick={addOne} disabled={!draft.trim() || libImport.running}>הוסף לספרייה</Button>
+          <Button variant="ghost" onClick={pasteOrEnter} disabled={!draft.trim()}>הוספה לרשימה (ייבוא מרוכז)</Button>
         </div>
 
         {rows.length === 0 ? <p className="text-[12px] text-slate-500">עוד לא נוספו שורטס. הדביקו קישורים (שורה לכל קישור) או בחרו קבצים.</p> : (

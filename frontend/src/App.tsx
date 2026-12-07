@@ -9,18 +9,20 @@ import { Hub } from "./screens/Hub";
 import { NewProject } from "./screens/NewProject";
 import { Processing } from "./screens/Processing";
 import { Review } from "./screens/Review";
+import { LearningHub } from "./screens/LearningHub";
 import { Settings } from "./screens/Settings";
 import { Setup } from "./screens/Setup";
 import { actions, bootstrap, nav, useApp, type Screen } from "./stores/app";
 import { aiModeLabel } from "./stores/setup";
 import { APP_NAME, COPYRIGHT, codeText } from "./i18n/he";
 
-/** Two places only: the projects and the settings. Pipeline stages are reached through a project, never through the top bar. */
-const NAV: { id: "hub" | "settings"; label: string }[] = [
+/** Three places only: the projects, the learning library and the settings. Pipeline stages are reached through a project, never through the top bar. */
+const NAV: { id: "hub" | "learning" | "settings"; label: string }[] = [
   { id: "hub", label: "פרויקטים" },
+  { id: "learning", label: "מאגר למידה" },
   { id: "settings", label: "הגדרות" },
 ];
-const SCREEN_HE: Record<Screen, string> = { hub: "פרויקטים", new: "פרויקט חדש", setup: "הגדרת פרק", processing: "עיבוד", review: "תוצאות", settings: "הגדרות" };
+const SCREEN_HE: Record<Screen, string> = { hub: "פרויקטים", new: "פרויקט חדש", setup: "הגדרת פרק", processing: "עיבוד", review: "תוצאות", settings: "הגדרות", learning: "מאגר למידה" };
 const MODE_TAG: Record<string, string> = { http: "שרת מקומי", tauri: "דסקטופ" };
 const lastSegment = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
@@ -47,8 +49,8 @@ function EnginePill() {
 
 function TopBar() {
   const { screen, workspace, projects, currentDir } = useApp();
-  const project = screen === "hub" || screen === "settings" || screen === "new" ? undefined : projects.find((p) => p.dir === currentDir);
-  const navActive = screen === "settings" ? "settings" : "hub";
+  const project = screen === "hub" || screen === "settings" || screen === "learning" || screen === "new" ? undefined : projects.find((p) => p.dir === currentDir);
+  const navActive = screen === "settings" || screen === "learning" ? screen : "hub";
   return (
     <header data-testid="top-bar" className="relative z-10 flex h-11 shrink-0 items-center gap-5 bg-ink-900 px-4 shadow-elev-1">
       <button className="flex items-center gap-2 text-[14px] font-semibold text-slate-100" onClick={() => nav.go("hub")}>
@@ -121,6 +123,7 @@ export function App({ splash = true }: { splash?: boolean }) {
         {screen === "processing" && <Processing />}
         {screen === "review" && <Review />}
         {screen === "settings" && <Settings />}
+        {screen === "learning" && <LearningHub />}
       </main>
       <StatusBar />
     </div>

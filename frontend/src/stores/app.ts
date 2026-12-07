@@ -6,7 +6,7 @@ import { blankJob, engineDown, initialData, reduce, type AppData } from "./reduc
 import { loadSession, saveSession } from "./session";
 import { DEFAULT_CHOICES, loadChoices, loadPrefs, saveChoices, savePrefs, toRunSettings, type SetupChoices, type StorageLike } from "./setup";
 
-export type Screen = "hub" | "new" | "setup" | "processing" | "review" | "settings";
+export type Screen = "hub" | "new" | "setup" | "processing" | "review" | "settings" | "learning";
 
 /** "צור והתחל עיבוד": create the project -> copy the raw video into input/ -> select it -> start. Each step answers with an event. */
 export interface Launch {
@@ -63,7 +63,7 @@ export const nav = {
     }
     set({ screen, viewer: null, ...(screen === "hub" ? { lastCleaned: null } : {}) });
     if (screen === "hub") saveSession(storage(), { screen, projectDir: null });          // the editor left the project: restart on the project list
-    else if (screen !== "processing") saveSession(storage(), { screen });
+    else if (screen !== "processing" && screen !== "learning") saveSession(storage(), { screen });
   },
   /** Back to a run that kept going in the background. */
   watchJob(): void {
@@ -106,6 +106,12 @@ async function sendJob(cmd: Record<string, unknown>): Promise<void> {
     useApp.setState((s) => ({ job: { ...s.job, status: "failed", error: { code: "E_ENGINE_DOWN", he_message: "המנוע אינו זמין. הפעילו אותו מחדש ונסו שוב.", stage: null, retryable: true, details: {}, technical: "engine unreachable (send failed)" } }, lastError: lastErrorOf(err) }) as Partial<Store>);
   }
 }
+
+export const learning = {
+  get: () => engine.send({ type: "get_learning_catalog" } as never),
+  aiRate: () => engine.send({ type: "rate_catalog_videos" } as never),
+  rate: (platform: string, video_id: string, f: { editor_rating?: number; editor_note?: string }) => engine.send({ type: "save_catalog_rating", platform, video_id, ...f } as never),
+};
 
 export const budget = {
   get: () => engine.send({ type: "get_budget" } as never),
