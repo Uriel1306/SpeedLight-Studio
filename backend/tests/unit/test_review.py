@@ -145,7 +145,7 @@ def test_preview_clip_validates_range_and_caches(tmp_path, monkeypatch):
             preview.preview_clip(pdir, a, b)
     p, a, b = preview.preview_clip(pdir, 10, 9999)
     assert b == 10 + preview.MAX_PREVIEW_SEC and p.suffix == ".mp4" and p.parent.name == "preview"
-    assert "scale=-2:480" in calls[0]
+    assert "scale=-2:480:flags=lanczos" in calls[0]
     p2, *_ = preview.preview_clip(pdir, 10, 9999)
     assert p2 == p and len(calls) == 1
 

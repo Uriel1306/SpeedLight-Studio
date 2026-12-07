@@ -206,6 +206,24 @@ def ffmpeg_threads() -> int | None:
 _NO_SPACE = ("no space left", "disk full", "not enough space", "there is not enough space")
 
 
+def _run_with_fallback(cmd: list, cancel, line, stage):
+    """A failing hardware encode (10-bit source, driver glitch, no GPU after all) is retried once on the software encoder: exports never fail for that."""
+    try:
+        return run(cmd, cancel=cancel, on_stdout_line=line, stage=stage)
+    except Cancelled:
+        raise
+    except EngineError as first:
+        from . import encoders
+
+        soft = encoders.downgrade_args(cmd)
+        if soft is None:
+            raise
+        import sys as _sys
+
+        print(f"[ffmpeg] WARN hardware encode failed ({first.code}); retrying this clip on {encoders.software_encoder()} CRF 18", file=_sys.stderr, flush=True)
+        return run(soft, cancel=cancel, on_stdout_line=line, stage=stage)
+
+
 def run_ffmpeg(args: Sequence[str | Path], *, duration_sec: float | None = None, cancel: CancelToken | None = None,
                on_progress: Callable[[float], None] | None = None, stage: str | None = None) -> Result:
     """ffmpeg with `-progress pipe:1`; `on_progress` receives 0..1 when `duration_sec` is known."""
@@ -219,7 +237,7 @@ def run_ffmpeg(args: Sequence[str | Path], *, duration_sec: float | None = None,
     cap = ["-filter_threads", str(_ffmpeg_threads), "-filter_complex_threads", str(_ffmpeg_threads)] if _ffmpeg_threads else []
     cmd = [find_tool("ffmpeg"), "-nostdin", "-hide_banner", "-v", "error", "-y", "-progress", "pipe:1", "-nostats", *cap, *args]
     try:
-        return run(cmd, cancel=cancel, on_stdout_line=line, stage=stage)
+        return _run_with_fallback(cmd, cancel, line, stage)
     except EngineError as e:
         if e.code == "E_INTERNAL":
             if any(m in str(e.details.get("stderr", "")).lower() for m in _NO_SPACE):

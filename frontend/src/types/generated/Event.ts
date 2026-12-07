@@ -593,6 +593,19 @@ export type Type45 = "error";
 export type V45 = number;
 export type CpuThreads = number | null;
 export type Encoder = string | null;
+export type AsrDevice1 = "cuda" | "cpu";
+export type AsrLabel = string;
+export type CpuThreads1 = number;
+export type Driver = string;
+export type FallbackEncoder = string;
+export type GpuDetected = boolean;
+export type GpuName = string;
+export type HwAccel = boolean;
+export type MemoryLabel = string;
+export type QsvLookAhead = boolean;
+export type QualityTier = "high";
+export type Vendor = "nvidia" | "intel" | "amd" | "cpu";
+export type VideoEncoder = string;
 export type Id49 = string | null;
 export type Job46 = string | null;
 export type RamFreeGb1 = number | null;
@@ -1267,6 +1280,7 @@ export interface Details {
 export interface Heartbeat {
   cpu_threads: CpuThreads;
   encoder: Encoder;
+  gpu: HardwareProfile | null;
   id: Id49;
   job: Job46;
   ram_free_gb: RamFreeGb1;
@@ -1275,4 +1289,19 @@ export interface Heartbeat {
   ts: Ts46;
   type: Type46;
   v: V46;
+}
+export interface HardwareProfile {
+  asr_device: AsrDevice1;
+  asr_label: AsrLabel;
+  cpu_threads: CpuThreads1;
+  driver: Driver;
+  fallback_encoder: FallbackEncoder;
+  gpu_detected: GpuDetected;
+  gpu_name: GpuName;
+  hw_accel: HwAccel;
+  memory_label: MemoryLabel;
+  qsv_look_ahead: QsvLookAhead;
+  quality_tier: QualityTier;
+  vendor: Vendor;
+  video_encoder: VideoEncoder;
 }

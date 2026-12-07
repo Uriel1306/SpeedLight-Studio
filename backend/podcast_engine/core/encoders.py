@@ -15,8 +15,8 @@ from .errors import EngineError
 from .procs import ffmpeg_threads, find_tool
 
 PREFERENCE = ("libx264", "libopenh264", "h264_nvenc", "h264_qsv", "h264_amf", "h264_mf")
-# (libx264 CRF, bitrate for the others) per purpose
-QUALITY = {"master": (14, "40M"), "preview": (28, "2M")}
+# (libx264 CRF, bitrate for the others) per purpose; `master` hardware/libx264 presets live in `quality_args` (CRF 18 / CQ 19)
+QUALITY = {"master": (18, "40M"), "preview": (28, "2M")}
 
 
 def parse_encoders(text: str) -> set[str]:
@@ -59,11 +59,81 @@ def pick(available: set[str] | frozenset[str] | None = None, *, verify: bool | N
     raise EngineError("E_ENCODER_MISSING", details={"tried": list(PREFERENCE), "listed": sorted(set(PREFERENCE) & set(have))})
 
 
+FALLBACK = "libx264"
+HW_ORDER = ("h264_nvenc", "h264_qsv", "h264_amf")
+_ENC_FLAGS = ("-profile:v", "high", "-pix_fmt", "yuv420p")
+
+
+def quality_args(enc: str, *, look_ahead: bool = False) -> list[str] | None:
+    """Quality-first presets for the final video (never a driver's default low bitrate). None = no CRF-style preset for this encoder."""
+    if enc == "h264_nvenc":
+        return ["-c:v", enc, "-rc", "vbr", "-cq", "19", "-preset", "p5", *_ENC_FLAGS]
+    if enc == "h264_qsv":
+        return ["-c:v", enc, "-global_quality", "19", "-preset", "medium", *(["-look_ahead", "1"] if look_ahead else []), *_ENC_FLAGS]
+    if enc == "h264_amf":
+        return ["-c:v", enc, "-rc", "cqp", "-qp_i", "19", "-qp_p", "19", "-quality", "quality", *_ENC_FLAGS]
+    if enc == FALLBACK:
+        return ["-c:v", enc, "-preset", "medium", "-crf", "18", *_ENC_FLAGS]
+    return None
+
+
+def preferred() -> str:
+    """The encoder exports use: forced (tests) -> the verified hardware profile -> the classic picker."""
+    forced = os.environ.get("PODCASTSTUDIO_H264_ENCODER")
+    if forced:
+        return forced
+    try:
+        from .. import hardware
+
+        return hardware.probe().video_encoder
+    except Exception:  # noqa: BLE001 — a failing probe must never fail an export
+        return pick()
+
+
+def lanczos_scale(width: int, height: int) -> str:
+    """Sharp `scale` filter with even output dimensions (9:16 Shorts = 1080x1920); width/height may be -2 to keep the aspect."""
+    ev = lambda v: v if v < 0 else v - (v % 2)  # noqa: E731
+    return f"scale={ev(width)}:{ev(height)}:flags=lanczos"
+
+
 def h264_args(purpose: str = "master", *, encoder: str | None = None) -> list[str]:
-    """`-c:v ... <quality>` for the chosen encoder; callers add pix_fmt, GOP flags, etc."""
-    enc = encoder or pick()
+    """`-c:v ... <quality>` for the chosen encoder; callers add GOP flags, etc. `master` = final quality (CRF 18 / CQ 19), `preview` = small."""
+    enc = encoder or preferred()
     crf, bitrate = QUALITY[purpose]
     cap = ["-threads", str(ffmpeg_threads())] if ffmpeg_threads() and enc in ("libx264", "libopenh264") else []
+    if purpose == "master":
+        look = False
+        if enc == "h264_qsv":
+            from .. import hardware
+
+            prof = hardware.cached()
+            look = bool(prof and prof.qsv_look_ahead)
+        q = quality_args(enc, look_ahead=look)
+        if q:
+            return [*q, *cap]
     if enc == "libx264":
         return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), *cap]
     return ["-c:v", enc, "-b:v", bitrate, *cap]
+
+
+def software_encoder() -> str:
+    """libx264 when the build has it, else the LGPL build's own software encoder (never a hardware one)."""
+    have = _installed(find_tool("ffmpeg"))
+    for name in (FALLBACK, "libopenh264", "h264_mf"):
+        if name in have:
+            return name
+    return FALLBACK
+
+
+def downgrade_args(args: list) -> list | None:
+    """The same ffmpeg arguments with the hardware encoder block swapped for software CRF 18, or None when there is no hardware block."""
+    a = [str(x) for x in args]
+    for hw in HW_ORDER:
+        for look in (True, False):
+            for purpose in QUALITY:
+                block = h264_args(purpose, encoder=hw) if not (purpose == "master" and hw == "h264_qsv") else (quality_args(hw, look_ahead=look) or [])
+                n = len(block)
+                for i in range(len(a) - n + 1):
+                    if n and a[i:i + n] == block:
+                        return [*a[:i], *h264_args("master", encoder=software_encoder()), *a[i + n:]]
+    return None

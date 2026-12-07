@@ -115,6 +115,9 @@ class Channel:
         stop = threading.Event()
 
         def beat() -> None:
+            from .. import hardware
+
+            hardware.warm()                                      # the one-time GPU / encoder probe, in the background
             proc = psutil.Process()
             encoder: str | None = None
             probed = False
@@ -129,7 +132,8 @@ class Channel:
                         encoder = None
                 self.send({"type": "heartbeat", "rss_mb": round(proc.memory_info().rss / 2**20, 1),
                            "ram_free_gb": round(psutil.virtual_memory().available / 2**30, 2), "cpu_threads": psutil.cpu_count(logical=True),
-                           "encoder": encoder})
+                           "encoder": (hardware.cached().video_encoder if hardware.cached() else encoder),
+                           "gpu": hardware.cached().model_dump() if hardware.cached() else None})
 
         threading.Thread(target=beat, name="heartbeat", daemon=True).start()
         return stop

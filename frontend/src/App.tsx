@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { Bidi } from "./components/common/ui";
 import { Splash } from "./components/common/Splash";
+import { GpuPill } from "./components/common/GpuPill";
 import { ThemeToggle } from "./components/settings/AppearanceCard";
 import { Hub } from "./screens/Hub";
 import { NewProject } from "./screens/NewProject";
@@ -67,6 +68,7 @@ function TopBar() {
         <li className="truncate text-slate-300 before:me-1.5 before:text-slate-600 before:content-['‹']">{SCREEN_HE[screen]}</li>
       </ol>
       <ThemeToggle />
+      <GpuPill />
       <EnginePill />
     </header>
   );

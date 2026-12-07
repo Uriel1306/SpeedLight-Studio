@@ -271,7 +271,7 @@ def test_h264_encoder_selection_for_gpl_and_lgpl_builds(monkeypatch):
     with pytest.raises(EngineError) as e:
         enc.pick({"mpeg4"})
     assert e.value.code == "E_ENCODER_MISSING"
-    assert enc.h264_args("master", encoder="libx264") == ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14"]
+    assert enc.h264_args("master", encoder="libx264") == ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-profile:v", "high", "-pix_fmt", "yuv420p"]
     assert enc.h264_args("preview", encoder="libopenh264") == ["-c:v", "libopenh264", "-b:v", "2M"]
     monkeypatch.setenv("PODCASTSTUDIO_H264_ENCODER", "h264_mf")
     assert enc.pick(set()) == "h264_mf"

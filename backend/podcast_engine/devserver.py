@@ -308,7 +308,10 @@ def make_handler(app: App):
                 return
             u = urlparse(self.path)
             if u.path == "/health":
-                self._json(200, {"ok": True})
+                from . import hardware
+
+                prof = hardware.cached()
+                self._json(200, {"ok": True, "hardware": prof.model_dump() if prof else None})
             elif u.path == "/events":
                 if self.command == "HEAD":
                     self._json(405, {"error": "GET only"})
@@ -394,6 +397,9 @@ def make_handler(app: App):
 def make_server(port: int) -> tuple[ThreadingHTTPServer, App]:
     app = App(port)
     srv = ThreadingHTTPServer((BIND_HOST, port), make_handler(app))
+    from . import hardware
+
+    hardware.warm()                                           # GPU / encoder probe in the background, /health reads the cache
     srv.daemon_threads = True
     app.port = srv.server_address[1]                          # port 0 = pick a free one (tests)
     return srv, app

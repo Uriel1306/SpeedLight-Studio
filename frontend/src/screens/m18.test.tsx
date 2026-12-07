@@ -530,3 +530,36 @@ describe("Channel Style Intelligence: Settings + Review", () => {
     expect((screen.getByLabelText("כותרת Short_01") as HTMLInputElement).value).toBe("רעיון טיקטוק");
   });
 });
+
+describe("Top bar: GPU pill", () => {
+  const gpu = (over: Record<string, unknown> = {}) => ({ type: "heartbeat", rss_mb: 100, gpu: {
+    gpu_detected: true, gpu_name: "Intel(R) Arc(TM) 140T GPU", vendor: "intel", driver: "32.0", memory_label: "משותף עם זיכרון המערכת (32 GB)", video_encoder: "h264_qsv", hw_accel: true,
+    asr_device: "cpu", asr_label: "CPU int8", cpu_threads: 8, qsv_look_ahead: true, fallback_encoder: "libx264", quality_tier: "high", ...over } });
+
+  it("shows nothing until the probe finishes, then `GPU פעיל` with the details on hover and on keyboard focus", async () => {
+    await boot();
+    expect(screen.queryByTestId("gpu-pill")).toBeNull();
+    await emit(gpu());
+    const pill = screen.getByTestId("gpu-pill");
+    expect(pill.textContent).toContain("GPU פעיל");
+    expect(screen.queryByTestId("gpu-popover")).toBeNull();
+    fireEvent.mouseEnter(pill.parentElement!);
+    const pop = screen.getByTestId("gpu-popover");
+    for (const t of ["Intel(R) Arc(TM) 140T GPU", "משותף עם זיכרון המערכת (32 GB)", "h264_qsv", "איכות גבוהה", "CPU int8", "האצת חומרה פעילה לקידוד הפרק והשורטס"]) expect(pop.textContent).toContain(t);
+    fireEvent.mouseLeave(pill.parentElement!);
+    expect(screen.queryByTestId("gpu-popover")).toBeNull();
+    fireEvent.focus(pill);
+    expect(screen.getByTestId("gpu-popover")).toBeInTheDocument();
+    fireEvent.keyDown(pill, { key: "Escape" });
+    expect(screen.queryByTestId("gpu-popover")).toBeNull();
+  });
+
+  it("is a muted `CPU בלבד` pill when no GPU encoder works", async () => {
+    await boot();
+    await emit(gpu({ gpu_detected: false, gpu_name: "", vendor: "cpu", memory_label: "", video_encoder: "libx264", hw_accel: false }));
+    const pill = screen.getByTestId("gpu-pill");
+    expect(pill.textContent).toContain("CPU בלבד");
+    fireEvent.focus(pill);
+    expect(screen.getByTestId("gpu-popover").textContent).toContain("לא זוהה");
+  });
+});

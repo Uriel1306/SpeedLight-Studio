@@ -9,6 +9,7 @@ from typing import Annotated, Literal, Union
 
 from pydantic import Field, TypeAdapter
 
+from ..hardware import HardwareProfile
 from .base import Model
 from .state import Mode, ProjectMeta, ProjectSummary, RunSettings, Selection, SummaryStage
 from .transcript import Transcript  # noqa: F401  (re-export for schema bundling)
@@ -701,6 +702,7 @@ class Heartbeat(Ev):
     rss_mb: float
     ram_free_gb: float | None = None      # live free RAM of the machine (the Processing telemetry; `hardware` is only sent once)
     cpu_threads: int | None = None
+    gpu: HardwareProfile | None = None   # the verified GPU / encoder profile (None until the one-time probe has finished)
     encoder: str | None = None            # the H.264 encoder FFmpeg will really use (for example h264_mf), None until probed
 
 

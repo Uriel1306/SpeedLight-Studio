@@ -773,6 +773,88 @@
       "title": "Hardware",
       "type": "object"
     },
+    "HardwareProfile": {
+      "properties": {
+        "asr_device": {
+          "default": "cpu",
+          "enum": [
+            "cuda",
+            "cpu"
+          ],
+          "title": "Asr Device",
+          "type": "string"
+        },
+        "asr_label": {
+          "default": "CPU int8",
+          "title": "Asr Label",
+          "type": "string"
+        },
+        "cpu_threads": {
+          "default": 0,
+          "title": "Cpu Threads",
+          "type": "integer"
+        },
+        "driver": {
+          "default": "",
+          "title": "Driver",
+          "type": "string"
+        },
+        "fallback_encoder": {
+          "default": "libx264",
+          "title": "Fallback Encoder",
+          "type": "string"
+        },
+        "gpu_detected": {
+          "default": false,
+          "title": "Gpu Detected",
+          "type": "boolean"
+        },
+        "gpu_name": {
+          "default": "",
+          "title": "Gpu Name",
+          "type": "string"
+        },
+        "hw_accel": {
+          "default": false,
+          "title": "Hw Accel",
+          "type": "boolean"
+        },
+        "memory_label": {
+          "default": "",
+          "title": "Memory Label",
+          "type": "string"
+        },
+        "qsv_look_ahead": {
+          "default": false,
+          "title": "Qsv Look Ahead",
+          "type": "boolean"
+        },
+        "quality_tier": {
+          "const": "high",
+          "default": "high",
+          "title": "Quality Tier",
+          "type": "string"
+        },
+        "vendor": {
+          "default": "cpu",
+          "enum": [
+            "nvidia",
+            "intel",
+            "amd",
+            "cpu"
+          ],
+          "title": "Vendor",
+          "type": "string"
+        },
+        "video_encoder": {
+          "default": "libx264",
+          "title": "Video Encoder",
+          "type": "string"
+        }
+      },
+      "title": "HardwareProfile",
+      "type": "object"
+    },
     "Heartbeat": {
       "additionalProperties": false,
       "properties": {
@@ -799,6 +881,17 @@
           ],
           "default": null,
           "title": "Encoder"
+        },
+        "gpu": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HardwareProfile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "id": {
           "anyOf": [

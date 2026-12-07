@@ -6,6 +6,7 @@ import os
 import threading
 from pathlib import Path
 
+from ..core import encoders
 from ..core.encoders import h264_args
 from ..core.errors import EngineError
 from ..core.procs import run_ffmpeg
@@ -44,7 +45,7 @@ def preview_clip(project_dir: Path, src_in: float, src_out: float, cancel=None) 
 def _render(src: Path, src_in: float, src_out: float, out: Path, cancel=None) -> None:
     tmp = out.with_name(f"{out.stem}.{os.getpid()}.{threading.get_ident()}.part")
     try:
-        run_ffmpeg(["-ss", f"{src_in:.3f}", "-t", f"{src_out - src_in:.3f}", "-i", str(src), "-vf", "scale=-2:480",
+        run_ffmpeg(["-ss", f"{src_in:.3f}", "-t", f"{src_out - src_in:.3f}", "-i", str(src), "-vf", encoders.lanczos_scale(-2, 480),
                     *h264_args("preview"), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
                     "-movflags", "+faststart", "-f", "mp4", str(tmp)], cancel=cancel)
         os.replace(tmp, out)
