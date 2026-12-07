@@ -211,3 +211,9 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - Deliberate deviations: `-movflags +faststart` stays on the final mux / previews only (it is an mp4-muxer option and would break the mpegts / concat intermediates); audio stays AAC 256k (>= the requested 192k); there is no 9:16 render yet, so `lanczos_scale(1080, 1920)` is ready but unused beyond the preview. Master libx264 moved from CRF 14 veryfast to CRF 18 medium (slower on CPU-only machines); two tests updated for that.
 - UI: `GpuPill` next to the engine pill (`⚡ GPU פעיל` only when a GPU encoder really works, else `CPU בלבד`), hover / focus card with GPU, memory, video encoder, ASR engine and a one-line note.
 - Not verified on real hardware here (mocked probes only).
+
+## M19.2 - UI fixes: GPU pill race, edit-sheet card button, ready intelligence tabs
+- GPU pill: `stores/app.ts#pollGpu` (started once from `restoreSession`, http / tauri bridges only) asks the dev server's `/health` (`Bridge.hardware`) every 1.5 s, max 15 s, until `hardware` is set; `gpuPending` shows a muted `בודק GPU...` pill meanwhile. The heartbeat `gpu` still fills it in Tauri (no `/health` there) and clears the pending state.
+- Project cards: the raw `דוח זמנים` button is replaced by `דוח עריכה (להיכנס/לצאת)` (disabled with a hint until the project has `Edit_Sheet_HE.txt`); it opens the existing read-only viewer, which now shows a `העתק לוואטסאפ / דוקס` button for that file.
+- Settings -> playlists: the first tab (`מדריך סגנון יוטיוב`) auto-opens as soon as any guide or scraped item exists; tabs with ready content get a green dot.
+- Backend untouched (no pytest run needed); frontend: tsc, 261 tests, build green.

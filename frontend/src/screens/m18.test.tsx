@@ -563,3 +563,67 @@ describe("Top bar: GPU pill", () => {
     expect(screen.getByTestId("gpu-popover").textContent).toContain("לא זוהה");
   });
 });
+
+describe("GPU pending pill, edit-sheet card button, ready tabs", () => {
+  it("shows `בודק GPU...` while the probe is pending and replaces it by the real pill when the profile arrives", async () => {
+    await boot();
+    act(() => { useApp.setState({ gpuPending: true } as never); });
+    expect(screen.getByTestId("gpu-pending").textContent).toContain("בודק");
+    expect(screen.queryByTestId("gpu-pill")).toBeNull();
+    await emit({ type: "heartbeat", rss_mb: 1, gpu: { gpu_detected: false, gpu_name: "", vendor: "cpu", driver: "", memory_label: "", video_encoder: "libx264", hw_accel: false, asr_device: "cpu", asr_label: "CPU int8", cpu_threads: 4, qsv_look_ahead: false, fallback_encoder: "libx264", quality_tier: "high" } });
+    expect(screen.queryByTestId("gpu-pending")).toBeNull();
+    expect(screen.getByTestId("gpu-pill").textContent).toContain("CPU בלבד");
+  });
+
+  it("pollGpu asks /health every 1.5 s until the hardware profile is there", async () => {
+    vi.useFakeTimers();
+    const { pollGpu } = await import("../stores/app");
+    const lib = await import("../lib/tauriBridge");
+    vi.spyOn(lib, "bridgeMode").mockReturnValue("http");
+    const answers = [null, null, { gpu_name: "X", hw_accel: true, video_encoder: "h264_qsv", asr_label: "CPU int8" }];
+    (bridge as unknown as { hardware: () => Promise<unknown> }).hardware = vi.fn(async () => answers.shift() ?? null);
+    const p = pollGpu(1500, 10);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useApp.getState().gpuPending).toBe(true);
+    await vi.advanceTimersByTimeAsync(3100);
+    await p;
+    expect(useApp.getState().gpu).toMatchObject({ gpu_name: "X" });
+    expect(useApp.getState().gpuPending).toBe(false);
+    vi.restoreAllMocks();
+  });
+
+  const sheetOut = { kind: "edit_sheet", name: "Edit_Sheet_HE.txt", path: "output/Edit_Sheet_HE.txt", size: 1, mtime: 1 };
+  it("the project card offers `דוח עריכה (להיכנס/לצאת)` (disabled with a hint before the export) and opens it with a WhatsApp/Docs copy button", async () => {
+    await boot([summary({ stage: "awaiting_review", outputs: [] })]);
+    expect(screen.getByRole("button", { name: /דוח עריכה \(להיכנס\/לצאת\)/ })).toBeDisabled();
+    expect(screen.queryByText("דוח זמנים")).toBeNull();
+    await emit({ type: "projects", root: "C:/ws", items: [summary({ stage: "done", outputs: [sheetOut] })] });
+    await flush();
+    const btn = screen.getByRole("button", { name: "דוח עריכה (להיכנס/לצאת)" });
+    expect(btn).toBeEnabled();
+    fireEvent.click(btn);
+    await flush();
+    expect(bridge.commands("preview_text").at(-1)).toMatchObject({ path: expect.stringContaining("Edit_Sheet_HE.txt") });
+    const NL = String.fromCharCode(10);
+    const sheet = ["פרק", "עריכה מהראף", "", "להיכנס 08:35 ״שלום״", "לצאת 09:30 אחרי ״להתראות״", "", "סגיר 💌", ""].join(NL);
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    await emit({ type: "text", path: `${DIR}/output/Edit_Sheet_HE.txt`, content: sheet });
+    expect(screen.getByTestId("viewer-text").textContent).toContain("להיכנס 08:35");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "העתק לוואטסאפ / דוקס" })); });
+    expect(writeText).toHaveBeenCalledWith(sheet);
+    expect(screen.getByRole("button", { name: "הועתק ✓" })).toBeInTheDocument();
+  });
+
+  it("Settings auto-opens the first guide when any intelligence file exists and marks ready tabs with a dot", async () => {
+    await boot();
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "intelligence_status", busy: false, youtube_items: 0, tiktok_items: 0, synced_at: null, sources: [],
+                 files: [{ name: "youtube_style_guide", exists: true, mtime: 1 }, { name: "tiktok_shorts_insights", exists: false, mtime: null }, { name: "editor_thinking_playbook", exists: false, mtime: null }] });
+    await flush();
+    expect(screen.getByRole("tab", { name: /מדריך סגנון יוטיוב/ }).getAttribute("aria-selected")).toBe("true");
+    expect(bridge.commands("read_intelligence_file").at(-1)).toMatchObject({ name: "youtube_style_guide" });
+    expect(screen.getByTestId("ready-youtube_style_guide")).toBeInTheDocument();
+    expect(screen.queryByTestId("ready-tiktok_shorts_insights")).toBeNull();
+  });
+});

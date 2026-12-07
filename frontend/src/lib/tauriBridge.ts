@@ -123,6 +123,10 @@ export function createHttpBridge(base: string = DEV_BRIDGE_URL): Bridge {
       return (await post("/invoke", { cmd, args: args ?? {} })).result as T;
     },
     fileUrl: async (path) => `${base}/media?path=${encodeURIComponent(path)}`,
+    hardware: async () => {
+      const r = await fetch(base + "/health", { signal: AbortSignal.timeout(2500) });
+      return r.ok ? ((await r.json()) as { hardware?: unknown }).hardware ?? null : null;
+    },
     ping: async () => (await serverUp(base)) && (!stream || stream.readyState !== EventSource.CLOSED),   // green needs a live event stream too
   };
 }

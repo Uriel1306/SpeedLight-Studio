@@ -26,6 +26,9 @@ export function IntelligenceSection() {
   const urls = sources.map((s) => s.url);
   const items = (intel.file && intel.file.name === "catalog" ? intel.file.items : []) as unknown as Item[];
   const open = (id: (typeof TABS)[number]["id"]) => { setTab(id); void intelligence.read(id); };
+  const ready = (id: string) => id === "catalog" ? (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) > 0 : !!st?.files.some((f) => (f as unknown as { name: string; exists: boolean }).name === id && (f as unknown as { exists: boolean }).exists);
+  const anyReady = TABS.some((t) => ready(t.id));
+  useEffect(() => { if (tab === null && anyReady) open("youtube_style_guide"); }, [anyReady]);       // eslint-disable-line react-hooks/exhaustive-deps
   const add = () => { if (url.trim()) { void intelligence.save([...urls, url.trim()]); setUrl(""); } };
   const file = intel.file && intel.file.name === tab ? intel.file : null;
 
@@ -66,7 +69,7 @@ export function IntelligenceSection() {
       <div role="tablist" aria-label="קבצי הלמידה" className="flex flex-wrap gap-1">
         {TABS.map((t) => (
           <button key={t.id} role="tab" type="button" aria-selected={tab === t.id} onClick={() => open(t.id)}
-                  className={`h-7 rounded-md px-3 text-[12px] ${tab === t.id ? "bg-ink-750 text-slate-100 shadow-hair" : "text-slate-400 hover:text-slate-200"}`}>{t.label}</button>
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[12px] ${tab === t.id ? "bg-ink-750 text-slate-100 shadow-hair" : "text-slate-400 hover:text-slate-200"}`}>{t.label}{ready(t.id) && <span aria-hidden="true" title="מוכן" data-testid={`ready-${t.id}`} className="h-1.5 w-1.5 rounded-full bg-ok" />}</button>
         ))}
       </div>
       {tab && tab !== "catalog" && (

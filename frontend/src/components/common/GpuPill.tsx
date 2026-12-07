@@ -5,10 +5,10 @@ import { Bidi } from "./ui";
 
 /** Top-bar hardware pill: `⚡ GPU פעיל` when a GPU encoder really works, otherwise `CPU בלבד`. Hover / focus opens the details card. */
 export function GpuPill() {
-  const { gpu } = useApp();
+  const { gpu, gpuPending } = useApp();
   const [open, setOpen] = useState(false);
   const id = useId();
-  if (!gpu) return null;
+  if (!gpu) return gpuPending ? <span data-testid="gpu-pending" role="status" className="inline-flex h-6 items-center rounded-full bg-white/[0.04] px-2.5 text-[12px] text-slate-500 ring-1 ring-inset ring-white/10">בודק <Bidi>GPU</Bidi>...</span> : null;
   const on = gpu.hw_accel;
   const tone = on ? "bg-emerald-500/10 text-emerald-300 ring-emerald-400/25" : "bg-white/[0.04] text-slate-400 ring-white/10";
   const row = "flex items-baseline justify-between gap-4";

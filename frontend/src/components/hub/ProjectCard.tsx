@@ -27,7 +27,7 @@ export function ProjectCard({ p, onPlay }: { p: ProjectSummary; onPlay?: (t: Pla
   const bg = jobDir === p.dir && (job.status === "running" || job.status === "starting");
   const st = bg ? { text: "בעיבוד", tone: "info" as const } : STAGE_TEXT[p.stage] ?? { text: p.stage, tone: "neutral" as const };
   const rationale = p.outputs.find((o) => o.kind === "shorts_rationale");
-  const report = p.outputs.find((o) => o.kind === "report");
+  const sheet = p.outputs.find((o) => o.kind === "edit_sheet");
   const hasMaster = p.outputs.some((o) => o.kind === "master");
   const shorts = p.outputs.filter((o) => o.kind === "short").length;
   const canMore = hasMaster && !p.locked_by && !RUNNING.has(p.stage) && !bg;
@@ -75,7 +75,9 @@ export function ProjectCard({ p, onPlay }: { p: ProjectSummary; onPlay?: (t: Pla
                                onClick={() => onPlay({ path: inProject(p.dir, o.path), label: `${OUTPUT_HE[o.kind] ?? o.name}`, srtPath: srt ? inProject(p.dir, srt.path) : undefined })}>▶ נגן פודקאסט</Button>;
               })}
               {rationale && <Button variant="quiet" className="!px-2 !py-1 text-[12px]" onClick={() => void actions.view(inProject(p.dir, rationale.path))}>נימוקי הקליפים</Button>}
-              {report && <Button variant="quiet" className="!px-2 !py-1 text-[12px]" onClick={() => void actions.view(inProject(p.dir, report.path))}>דוח זמנים</Button>}
+              {sheet
+                ? <Button variant="quiet" className="!px-2 !py-1 text-[12px]" onClick={() => void actions.view(inProject(p.dir, sheet.path))}>דוח עריכה (להיכנס/לצאת)</Button>
+                : <Button variant="quiet" disabled title="הדוח נוצר אחרי הייצוא הסופי של הפרויקט" className="!px-2 !py-1 text-[12px]">דוח עריכה (להיכנס/לצאת) · אחרי ייצוא</Button>}
             </div>
           </>
         )}

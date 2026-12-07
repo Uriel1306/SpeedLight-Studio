@@ -45,6 +45,7 @@ export interface AppData {
   /** `health` is driven by a live connection check (hello / `GET /health` poll / any failed call), never assumed. `mode` = how the UI reaches the engine. */
   engine: { health: EngineHealth; reason: string | null; logPath: string | null; version: string | null; mode: "tauri" | "http" | "mock" | "injected" | null };
   hardware: EventOf<"hardware"> | null;
+  gpuPending: boolean;                                    // the one-time probe is still running: the top bar shows "בודק GPU..."
   gpu: EventOf<"heartbeat">["gpu"];                       // the verified GPU / encoder profile (from the heartbeat once probed)
   workspace: { path: string | null; id: string | null; marker: boolean; cloudSync: string | null };
   projects: ProjectSummary[];
@@ -85,7 +86,7 @@ export function blankJob(): JobView {
 
 export function initialData(): AppData {
   return {
-    engine: { health: "starting", reason: null, logPath: null, version: null, mode: null }, hardware: null, gpu: null,
+    engine: { health: "starting", reason: null, logPath: null, version: null, mode: null }, hardware: null, gpu: null, gpuPending: false,
     workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
     modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, intel: { status: null, running: false, text: "", done: null, file: null }, inputCopy: null, moreShorts: null, assets: null,
     lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0, projectsLoaded: false,
@@ -132,7 +133,7 @@ export function reduce(s: AppData, e: Event): AppData {
     case "ack":
     case "heartbeat":
       return e.type === "heartbeat"
-        ? { ...d, gpu: e.gpu ?? d.gpu, job: { ...d.job, rssMb: e.rss_mb, freeRamGb: e.ram_free_gb ?? d.job.freeRamGb,
+        ? { ...d, gpu: e.gpu ?? d.gpu, gpuPending: e.gpu ? false : d.gpuPending, job: { ...d.job, rssMb: e.rss_mb, freeRamGb: e.ram_free_gb ?? d.job.freeRamGb,
                          sys: { cpuThreads: e.cpu_threads ?? d.job.sys.cpuThreads, encoder: e.encoder ?? d.job.sys.encoder } }, rawEvents: s.rawEvents } : d;
     case "project_scan":
       return { ...d, projects: upsertProject(d.projects, e.summary) };

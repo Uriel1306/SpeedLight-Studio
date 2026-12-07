@@ -401,6 +401,19 @@ let stop: (() => void) | null = null;
 let pendingRestore: { projectDir: string | null } | null = null;
 let restoreTried = false;
 
+/** The GPU probe runs a few seconds after the engine starts: poll `/health` every 1.5 s (max 15 s) until it reports, so the pill never needs a refresh. */
+export async function pollGpu(every = 1500, tries = 10): Promise<void> {
+  const { bridgeMode } = await import("../lib/tauriBridge");
+  if (get().gpu || (bridgeMode() !== "http" && bridgeMode() !== "tauri")) return;
+  useApp.setState((s) => ({ ...s, gpuPending: true }) as Store);
+  for (let i = 0; i < tries && !get().gpu; i++) {
+    const p = await engine.hardwareProfile();                        // Tauri has no /health: the heartbeat delivers it, this just waits
+    if (p) { useApp.setState((s) => ({ ...s, gpu: p as Store["gpu"], gpuPending: false }) as Store); return; }
+    await new Promise((r) => setTimeout(r, every));
+  }
+  useApp.setState((s) => ({ ...s, gpuPending: false }) as Store);
+}
+
 /** After every (re)start: load the persona + Shorts library so Settings and Setup are filled at once, reconnect the last workspace
  *  (unless the engine already has one: the dev server replays it) and reopen the last project. Once per page load. */
 function restoreSession(): void {
@@ -409,6 +422,7 @@ function restoreSession(): void {
   void engine.send({ type: "get_persona", scope: "app" } as never).catch(() => undefined);
   void engine.send({ type: "list_short_examples" } as never).catch(() => undefined);
   void intelligence.status().catch(() => undefined);
+  void pollGpu();
   const ses = loadSession(storage());
   pendingRestore = { projectDir: ses.projectDir };
   setTimeout(() => {

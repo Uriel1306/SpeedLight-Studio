@@ -15,6 +15,8 @@ export interface Bridge {
   fileUrl(path: string): Promise<string>;
   /** Is the engine really reachable right now? (`GET /health` in the browser, `engine_status` in Tauri.) Absent = cannot tell (tests). */
   ping?(): Promise<boolean>;
+  /** The dev server's `/health` hardware profile (null while its one-time probe is still running). Absent = the profile only arrives with the heartbeat. */
+  hardware?(): Promise<unknown | null>;
 }
 
 /** A call that never reached the engine (server down, socket closed), as opposed to an engine-side error reply. */
@@ -102,6 +104,11 @@ export function resetBridge(): void {
 export async function ping(): Promise<boolean | null> {
   const b = await getBridge();
   return b.ping ? b.ping().catch(() => false) : null;
+}
+
+export async function hardwareProfile(): Promise<unknown | null> {
+  const b = await getBridge();
+  return b.hardware ? b.hardware().catch(() => null) : null;
 }
 
 export async function fileUrl(path: string): Promise<string> {
