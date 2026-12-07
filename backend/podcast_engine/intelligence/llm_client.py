@@ -25,6 +25,8 @@ from ..core.log import log, register_secret, scrub, technical
 T = TypeVar("T", bound=BaseModel)
 
 MODEL_ID_RE = re.compile(r"^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
+QUICK_SWITCH_AFTER = 2
+FLASH_FALLBACKS = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
 MAX_RETRIES = 5
 BASE_DELAY = 1.0
 MAX_DELAY = 60.0
@@ -76,6 +78,7 @@ class LlmClient(ABC):
         self.cache_dir, self._sleep, self._rng = cache_dir, sleep, rng or random.Random(0)
         self.calls = 0                                          # real provider calls (cache hits excluded)
         self.max_retries = MAX_RETRIES
+        self.fallback_models: list[str] = []                    # tried in order when the current model stays 503/504 after QUICK_SWITCH_AFTER attempts
         self.max_output_tokens: int | None = None               # None = provider default (tests of a model use a tiny cap)
 
     @property
@@ -143,6 +146,11 @@ class LlmClient(ABC):
                 if e.status in (401, 403) or (e.status == 400 and re.search(r"api[ _-]?key", str(raw), re.I)
                                               and re.search(r"invalid|not valid|expired", str(raw), re.I)):
                     raise EngineError("E_API_AUTH", details=det) from None
+                if e.status in (503, 504) and attempt + 1 >= QUICK_SWITCH_AFTER and self.fallback_models:
+                    nxt = self.fallback_models.pop(0)
+                    log("llm", f"{self.model} stays unavailable (HTTP {e.status}); switching to fallback model {nxt}", level="WARN", model=self.model, to=nxt)
+                    self.model, attempt = nxt, 0
+                    continue
                 retryable = e.status in (429, 500, 502, 503, 504, 529) or e.network
                 if not retryable:
                     # Only an explicit block (see GeminiClient._check_block) is a "refusal". A rejected request is a bad request, anything else unexpected.
@@ -262,9 +270,10 @@ class GeminiClient(LlmClient):
     def _list_raw(self) -> list[dict]:
         from google import genai  # noqa: F401
 
+        client = self._client()                                  # a fresh client per call, held for the WHOLE lazy pager (a temporary was GC-closed mid-iteration)
         return [{"id": m.name, "display_name": getattr(m, "display_name", None), "input": getattr(m, "input_token_limit", None),
                  "output": getattr(m, "output_token_limit", None), "actions": list(getattr(m, "supported_actions", None) or [])}
-                for m in self._client().models.list()]
+                for m in list(client.models.list())]
 
     SAFETY_CATEGORIES = ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH", "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
 

@@ -449,14 +449,16 @@ class Engine:
 
     def _intel_client(self):
         """The Gemini client for the synthesis (None + a warning when no key is set: the catalogs still sync)."""
-        from ..intelligence.llm_client import make_client
+        from ..intelligence.llm_client import FLASH_FALLBACKS, make_client
 
         persona, _ = validate_persona_text(self._read_profile("app", PERSONA_FILE)[0])
         model = persona.llm.gemini.model if persona else "gemini-3.8-flash"
         if not self.keys.get("gemini"):
             self.emit("warning", code="W_AI_SKIPPED_NO_KEY", args={"provider": "gemini"}, severity="low")
             return None
-        return make_client("gemini", model, allow_cloud=True, keys=dict(self.keys), cache_dir=None)
+        client = make_client("gemini", model, allow_cloud=True, keys=dict(self.keys), cache_dir=None)
+        client.fallback_models = [f for f in FLASH_FALLBACKS if f != model]
+        return client
 
     def on_sync_playlists(self, c: m.SyncPlaylists) -> None:
         from ..intelligence import channel as ch

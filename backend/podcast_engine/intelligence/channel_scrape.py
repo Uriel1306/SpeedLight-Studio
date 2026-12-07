@@ -12,6 +12,8 @@ import re
 import shutil
 import tempfile
 import time
+import urllib.request
+from urllib.parse import quote
 from pathlib import Path
 from typing import Callable
 
@@ -43,7 +45,63 @@ def _json(text: str) -> dict:
     return {}
 
 
-def list_playlist(url: str, cancel: CancelToken | None, runner: Callable = run) -> list[dict]:
+_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+_MIX = re.compile(r"/@([^/]+)/(?:playlist|collection)/[^/]*?-(\d{8,})/?$")
+_TT_VIDEO = re.compile(r"/@([\w.\-]+)/video/(\d{10,})")
+
+
+def _http_get(url: str, timeout: int = 20) -> str:
+    """Plain public GET with a browser User-Agent (no cookies, no download). Raises OSError on any failure."""
+    req = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:                       # noqa: S310 — https only (normalised upstream)
+        return r.read(3_000_000).decode("utf-8", "replace")
+
+
+def tiktok_mix_id(url: str) -> tuple[str, str] | None:
+    """`.../@user/playlist/<name>-<mix_id>` -> (user, mix_id); yt-dlp cannot list these, TikTok's web API can."""
+    from urllib.parse import unquote, urlparse
+
+    m = _MIX.search(unquote(urlparse(url).path))
+    return (m.group(1), m.group(2)) if m else None
+
+
+def tiktok_playlist(url: str, fetch: Callable[[str], str] = _http_get, max_pages: int = 20) -> list[dict]:
+    """Video list of a TikTok playlist: the web `mix/item_list` JSON (paged), else the ids found in the playlist HTML."""
+    ident = tiktok_mix_id(url)
+    if not ident:
+        raise EngineError("E_DOWNLOAD_BLOCKED", "לא הצלחתי לזהות את מזהה הפלייליסט בטיקטוק", details={"url": url})
+    user, mix = ident
+    out: dict[str, dict] = {}
+    cursor, err = 0, ""
+    try:
+        for _ in range(max_pages):
+            d = json.loads(fetch(f"https://www.tiktok.com/api/mix/item_list/?aid=1988&mixId={mix}&count=30&cursor={cursor}"))
+            for it in d.get("itemList") or []:
+                vid = str(it.get("id") or "")
+                if vid:
+                    u = (it.get("author") or {}).get("uniqueId") or user
+                    out.setdefault(vid, {"id": vid, "url": f"https://www.tiktok.com/@{u}/video/{vid}", "title": str(it.get("desc") or "")[:200]})
+            if not d.get("hasMore") or int(d.get("cursor") or 0) <= cursor:
+                break
+            cursor = int(d["cursor"])
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        err = f"{type(e).__name__}: {e}"[:200]
+        log("intelligence", "tiktok playlist JSON failed, trying the HTML", level="WARN", error=err)
+    if not out:
+        try:
+            html = fetch(f"https://www.tiktok.com/@{quote(user)}/playlist/x-{mix}")        # SIGI_STATE / __UNIVERSAL_DATA_FOR_REHYDRATION__ embed the video links
+            for u, vid in _TT_VIDEO.findall(html):
+                out.setdefault(vid, {"id": vid, "url": f"https://www.tiktok.com/@{u}/video/{vid}", "title": ""})
+        except OSError as e:
+            err = err or f"{type(e).__name__}: {e}"[:200]
+    if not out:
+        raise EngineError("E_DOWNLOAD_BLOCKED", "טיקטוק חסם את קריאת הפלייליסט (נסו שוב מאוחר יותר)", details={"url": url, "technical": err or "empty playlist"})
+    return list(out.values())
+
+
+def list_playlist(url: str, cancel: CancelToken | None, runner: Callable = run, fetch: Callable[[str], str] = _http_get) -> list[dict]:
+    if tiktok_mix_id(url):
+        return tiktok_playlist(url, fetch)
     cmd = [*_base(), "--flat-playlist", "--dump-single-json", "--no-warnings", "--no-config", "--socket-timeout", "20", "--", url]
     res = runner(cmd, cancel=cancel, timeout=180, check=False, stage="intelligence")
     d = _json(res.text)
@@ -70,13 +128,33 @@ def vtt_to_text(vtt: str) -> str:
     return " ".join(lines)
 
 
-def _youtube_item(vid: str, cancel, runner) -> dict:
-    cmd = [*_base(), "--skip-download", "--dump-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20", "--",
-           f"https://www.youtube.com/watch?v={vid}"]
+_JSON_VAL = re.compile(r"ytInitialPlayerResponse\s*=\s*")
+
+
+def youtube_watch_meta(vid: str, fetch: Callable[[str], str] = _http_get) -> dict:
+    """Public watch page -> `videoDetails` (title + shortDescription); no download, no cookies."""
+    html = fetch(f"https://www.youtube.com/watch?v={vid}&hl=en")
+    m = _JSON_VAL.search(html)
+    if not m:
+        raise OSError("ytInitialPlayerResponse not found")
+    vd = json.JSONDecoder().raw_decode(html, m.end())[0].get("videoDetails") or {}
+    if not vd:
+        raise OSError("videoDetails missing")
+    return {"title": vd.get("title") or "", "description": vd.get("shortDescription") or "", "view_count": int(vd["viewCount"]) if str(vd.get("viewCount", "")).isdigit() else None}
+
+
+def _youtube_item(vid: str, cancel, runner, fetch: Callable[[str], str] = _http_get) -> dict:
+    cmd = [*_base(), "--skip-download", "--dump-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20",
+           "--extractor-args", "youtube:player_client=android,web", "--", f"https://www.youtube.com/watch?v={vid}"]
     res = runner(cmd, cancel=cancel, timeout=120, check=False, stage="intelligence")
     d = _json(res.text)
     if res.returncode != 0 or not d:
-        raise EngineError("E_DOWNLOAD_BLOCKED", details={"technical": res.stderr.decode("utf-8", "replace")[-300:]})
+        tail = res.stderr.decode("utf-8", "replace")[-300:]
+        try:                                                  # bot check / sign-in wall: the public page still carries title + description
+            d = youtube_watch_meta(vid, fetch)
+            log("intelligence", "yt-dlp blocked, used the public watch page", level="WARN", video=vid)
+        except (OSError, ValueError) as e:
+            raise EngineError("E_DOWNLOAD_BLOCKED", details={"technical": f"{tail} | html: {e}"[-400:]}) from None
     return {"id": vid, "title": d.get("title") or "", "description": (d.get("description") or "")[:6000], "upload_date": d.get("upload_date"),
             "view_count": d.get("view_count"), "url": d.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}"}
 
@@ -115,7 +193,8 @@ def _tiktok_item(entry: dict, cancel, runner, transcribe: Callable) -> dict:
 
 
 def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, int], None] | None = None, runner: Callable = run,
-         transcribe: Callable | None = None, sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None) -> dict:
+         transcribe: Callable | None = None, sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None,
+         fetch: Callable[[str], str] = _http_get) -> dict:
     """-> {up_to_date, new, youtube, tiktok, failed, he_message}. Raises `Cancelled` (state already checkpointed)."""
     from ..workspace import shorts_library as lib
 
@@ -131,7 +210,7 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
             cancel.check("intelligence")
         try:
             plat, url = ch.normalize_url(url)
-            entries = list_playlist(url, cancel, runner)
+            entries = list_playlist(url, cancel, runner, fetch)
         except Cancelled:
             raise
         except EngineError as e:
@@ -161,7 +240,7 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
             n += 1
             say(f"מעבד {n}/{total}...", n, total)
             try:
-                item = _youtube_item(e["id"], cancel, runner) if plat == "youtube" else _tiktok_item(e, cancel, runner, transcribe)
+                item = _youtube_item(e["id"], cancel, runner, fetch) if plat == "youtube" else _tiktok_item(e, cancel, runner, transcribe)
             except Cancelled:
                 raise
             except Exception as ex:                          # noqa: BLE001 — one bad video never aborts the batch

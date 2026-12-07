@@ -281,3 +281,40 @@ def test_allow_cloud_can_be_a_live_callable():
     flag["on"] = False
     with pytest.raises(EngineError):
         c.generate("s", "u2", Out)
+
+
+def test_gemini_list_models_keeps_its_fresh_client_alive_while_paging(monkeypatch):
+    class Page:
+        def __init__(self, owner):
+            self.owner = owner
+
+        def __iter__(self):
+            assert not self.owner.closed, "Cannot send a request, as the client has been closed."
+            return iter([type("M", (), {"name": "models/gemini-2.5-flash", "display_name": "F", "supported_actions": ["generateContent"]})()])
+
+    made = []
+
+    class FakeClient:
+        def __init__(self):
+            self.closed = False
+            self.models = type("Ms", (), {"list": lambda s: Page(self)})()
+            made.append(self)
+
+        def __del__(self):
+            self.closed = True
+
+    c = lc.GeminiClient(allow_cloud=True, api_key="K", model="gemini-2.5-flash")
+    monkeypatch.setattr(lc.GeminiClient, "_client", lambda self: FakeClient())
+    assert [m.id for m in c.list_models(force_refresh=True)] == ["gemini-2.5-flash"]
+    c.list_models(force_refresh=True)
+    assert len(made) == 2                                           # a fresh client per call
+
+
+def test_503_after_two_quick_attempts_switches_to_the_next_flash_model():
+    class Boom(Exception):
+        status_code = 503
+
+    c = Fake([Boom("UNAVAILABLE"), Boom("UNAVAILABLE"), '{"n": 1}'])
+    c.fallback_models = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    assert c.generate("s", "u", Out, cache=False).n == 1
+    assert c.model == "gemini-2.5-flash" and c.fallback_models == ["gemini-2.5-flash-lite"] and len(c.sleeps) == 1

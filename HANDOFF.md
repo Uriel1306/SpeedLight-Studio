@@ -217,3 +217,7 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - Project cards: the raw `דוח זמנים` button is replaced by `דוח עריכה (להיכנס/לצאת)` (disabled with a hint until the project has `Edit_Sheet_HE.txt`); it opens the existing read-only viewer, which now shows a `העתק לוואטסאפ / דוקס` button for that file.
 - Settings -> playlists: the first tab (`מדריך סגנון יוטיוב`) auto-opens as soon as any guide or scraped item exists; tabs with ready content get a green dot.
 - Backend untouched (no pytest run needed); frontend: tsc, 261 tests, build green.
+
+## M20 — backend log fixes
+- `llm_client`: `GeminiClient._list_raw` holds its fresh `genai.Client` for the whole `models.list()` pager (a temporary was GC-closed → "client has been closed"). `LlmClient.fallback_models`: after 2 attempts of 503/504 the model switches (logged `switching to fallback model`) through `FLASH_FALLBACKS`; wired in `_intel_client` for the channel-style synthesis.
+- `channel_scrape`: TikTok `/playlist/<name>-<mix_id>` is listed via the web `mix/item_list` JSON (HTML regex fallback, graceful `E_DOWNLOAD_BLOCKED`); `_youtube_item` uses `player_client=android,web` and falls back to the public watch page (`ytInitialPlayerResponse.videoDetails`). `sync(fetch=...)` is injectable; tests disable the network.

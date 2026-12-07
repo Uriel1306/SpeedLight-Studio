@@ -103,8 +103,6 @@ def test_tiktok_uses_subtitles_first_then_audio_only_whisper_and_deletes_the_tem
     temp_audio: list = []
 
     def runner(cmd, **kw):
-        if "--flat-playlist" in cmd:
-            return res(json.dumps({"entries": [{"id": "1", "url": "https://www.tiktok.com/@a/video/1"}, {"id": "2", "url": "https://www.tiktok.com/@a/video/2"}]}))
         out = cmd[cmd.index("-o") + 1]
         folder = __import__("pathlib").Path(out).parent
         if "--write-subs" in cmd:
@@ -121,7 +119,8 @@ def test_tiktok_uses_subtitles_first_then_audio_only_whisper_and_deletes_the_tem
         seen["beam"] = beam
         return [{"text": "טקסט"}, {"text": "מוויספר"}], 5.0
 
-    out = cs.sync(runner=runner, transcribe=transcribe, sleep=lambda s: seen.setdefault("sleeps", []).append(s), rng=random.Random(1))
+    listing = json.dumps({"itemList": [{"id": "1", "author": {"uniqueId": "a"}}, {"id": "2", "author": {"uniqueId": "a"}}], "hasMore": False})
+    out = cs.sync(runner=runner, transcribe=transcribe, sleep=lambda s: seen.setdefault("sleeps", []).append(s), rng=random.Random(1), fetch=lambda u: listing)
     items = {i["id"]: i for i in ch.read_catalog("tiktok")}
     assert out["tiktok"] == 2
     assert items["1"]["transcript"] == "שלום לכולם" and items["1"]["text_source"] == "subtitles"
@@ -203,3 +202,59 @@ def test_ipc_status_save_and_read_commands():
     assert out[-1]["type"] == "error" and out[-1]["code"] == "E_INVALID_ARGUMENT"
     e.handle(m.ReadIntelligenceFile(id="4", name="catalog"))
     assert out[-1]["type"] == "intelligence_file" and out[-1]["items"] == []
+
+
+# --------------------------------------------------------------------------- M20 backend fixes
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    def boom(url, *a, **k):
+        raise OSError("network disabled in tests")
+
+    monkeypatch.setattr(cs, "_http_get", boom)
+    monkeypatch.setattr(cs.list_playlist, "__defaults__", (cs.run, boom))
+    monkeypatch.setattr(cs._youtube_item, "__defaults__", (boom,))
+    monkeypatch.setattr(cs.sync, "__kwdefaults__", {**cs.sync.__kwdefaults__, "fetch": boom})
+
+
+TT_PL = "https://www.tiktok.com/@einatholland/playlist/%D7%9C%D7%9E%D7%99%20%D7%90%D7%9B%D7%A4%D7%AA-7674155325377366805"
+
+
+def test_tiktok_playlist_mix_id_is_extracted_and_listed_through_the_web_json():
+    assert cs.tiktok_mix_id(TT_PL) == ("einatholland", "7674155325377366805")
+    assert cs.tiktok_mix_id("https://www.youtube.com/playlist?list=PLabc") is None
+    seen: list[str] = []
+
+    def fetch(u):
+        seen.append(u)
+        page = 1 if "cursor=0" in u else 2
+        return json.dumps({"itemList": [{"id": f"76000000000000000{page}", "desc": f"d{page}", "author": {"uniqueId": "einatholland"}}], "hasMore": page == 1, "cursor": 30})
+
+    out = cs.list_playlist(TT_PL, None, fetch=fetch)
+    assert [e["id"] for e in out] == ["760000000000000001", "760000000000000002"]
+    assert out[0]["url"] == "https://www.tiktok.com/@einatholland/video/760000000000000001"
+    assert all("mixId=7674155325377366805" in u for u in seen)
+
+
+def test_tiktok_playlist_falls_back_to_the_html_then_fails_gracefully_when_blocked():
+    def fetch(u):
+        if "item_list" in u:
+            raise OSError("blocked")
+        return '<script id="SIGI_STATE">{"x":"/@einatholland/video/7600000000000000011"}</script>'
+
+    assert [e["id"] for e in cs.list_playlist(TT_PL, None, fetch=fetch)] == ["7600000000000000011"]
+    with pytest.raises(EngineError) as ei:
+        cs.list_playlist(TT_PL, None, fetch=lambda u: (_ for _ in ()).throw(OSError("403")))
+    assert ei.value.code == "E_DOWNLOAD_BLOCKED"
+
+
+def test_youtube_bot_check_falls_back_to_the_public_watch_page_description():
+    html = 'x<script>var ytInitialPlayerResponse = {"videoDetails": {"title": "כותרת", "shortDescription": "תיאור מלא", "viewCount": "42"}};</script>'
+
+    def runner(cmd, **kw):
+        assert "youtube:player_client=android,web" in cmd
+        return res("", 1, "Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication")
+
+    item = cs._youtube_item("abc", None, runner, fetch=lambda u: html)
+    assert item["title"] == "כותרת" and item["description"] == "תיאור מלא" and item["view_count"] == 42
+    with pytest.raises(EngineError):
+        cs._youtube_item("abc", None, runner, fetch=lambda u: "<html>consent</html>")
