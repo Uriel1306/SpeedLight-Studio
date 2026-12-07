@@ -441,7 +441,7 @@ class Engine:
 
         self.emit("budget_status", re=getattr(c, "id", None), **budget.status())
 
-    CATALOG_KEYS = ("id", "platform", "url", "title", "thumbnail_url", "upload_date", "view_count", "like_count", "comment_count", "share_count", "engagement_rate",
+    CATALOG_KEYS = ("id", "platform", "url", "title", "thumbnail_url", "upload_date", "duration_sec", "view_count", "like_count", "comment_count", "share_count", "engagement_rate",
                     "rel_views", "ai_rating", "ai_explanation", "editor_rating", "editor_note")
 
     def _emit_catalog(self, c=None) -> None:
@@ -567,9 +567,14 @@ class Engine:
                 written: list[str] = []
                 warns: list[str] = []
                 try:
+                    if c.force_refresh_metadata:
+                        n = channel_scrape.backfill_metadata(force=True, cancel=token, on_progress=progress)
+                        self._emit_catalog(c)
+                        self.emit("intelligence_done", re=c.id, he_message=f"רועננו נתוני {n} סרטונים", up_to_date=False, new=0, failed=0, written=[], warnings=[])
+                        return
                     if not c.insights_only:
                         res = channel_scrape.sync(cancel=token, on_progress=progress)
-                        channel_scrape.backfill_metadata(cancel=token, on_progress=progress)      # one-time upgrade of older catalog items
+                        channel_scrape.backfill_metadata(cancel=token, on_progress=progress)      # completes items scraped before the current metadata version
                     if c.insights_only or res["new"] > 0:
                         client = self._intel_client()
                         if client is None:

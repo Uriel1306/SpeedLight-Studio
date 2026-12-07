@@ -120,6 +120,7 @@ export const budget = {
 };
 
 export const intelligence = {
+  refreshMetrics: () => engine.send({ type: "sync_playlists", force_refresh_metadata: true } as never),
   openFolder: () => engine.send({ type: "open_intelligence_folder" } as never),
   status: () => engine.send({ type: "get_intelligence_status" } as never),
   save: (urls: string[]) => engine.send({ type: "save_playlist_sources", urls } as never),

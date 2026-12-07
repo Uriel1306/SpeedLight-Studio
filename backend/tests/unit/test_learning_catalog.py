@@ -109,3 +109,84 @@ def test_contrastive_pack_puts_the_editors_ratings_first_and_feeds_the_decide_co
     assert "מעורבות 5.0%" in pack and "עורכת 1" in pack
     assert pack in st.channel_context()                                       # ...and that is what stage-decide injects
     assert st.stamp()
+
+
+# --------------------------------------------------------------------------- M23: full metadata, duration, forced refresh, guides
+TT_PL = "https://www.tiktok.com/@einatholland/playlist/%D7%9C%D7%9E%D7%99%20%D7%90%D7%9B%D7%A4%D7%AA-7674155325377366805"
+
+
+def _tt_json(ids):
+    return json.dumps({"itemList": [{"id": i, "desc": f"d{i}", "author": {"uniqueId": "a"}, "createTime": 1767571200, "video": {"duration": 31, "cover": f"https://c/{i}.jpg"},
+                                      "stats": {"playCount": 2000, "diggCount": 100, "commentCount": 7, "shareCount": 3}} for i in ids], "hasMore": False})
+
+
+def test_duration_default_thumbnail_and_youtube_html_metrics():
+    assert cs.meta_from_info({"duration": 61.4}, "youtube")["duration_sec"] == 61 and cs.meta_from_info({}, "youtube")["duration_sec"] is None
+    html = ('<script>var ytInitialPlayerResponse = {"videoDetails": {"videoId": "abc", "title": "כותרת", "shortDescription": "תיאור", "viewCount": "4000", "lengthSeconds": "125"}};</script>'
+            '<script>var ytInitialData = {"x": {"likeCount": "200"}, "commentCount": "1,234", "uploadDate": "2026-01-05"};</script>')
+    d = cs.youtube_watch_meta("abc", lambda u: html)
+    assert (d["duration"], d["like_count"], d["comment_count"], d["upload_date"]) == (125, 200, 1234, "20260105")
+    item = cs._youtube_item("abc", None, lambda cmd, **k: _res("", 1, "Sign in to confirm you're not a bot"), fetch=lambda u: html)       # yt-dlp blocked -> HTML only
+    assert item["duration_sec"] == 125 and item["engagement_rate"] == 0.05 and item["upload_date"] == "20260105"
+    assert item["thumbnail_url"] == "https://i.ytimg.com/vi/abc/hqdefault.jpg"                               # default when nothing else provides one
+
+
+def test_tiktok_json_stats_fill_what_yt_dlp_lacks():
+    entries = cs.list_playlist(TT_PL, None, fetch=lambda u: _tt_json(["760000000000000001"]))
+    meta = entries[0]["meta"]
+    assert meta == {"platform": "tiktok", "view_count": 2000, "like_count": 100, "comment_count": 7, "share_count": 3, "upload_date": "20260105", "duration_sec": 31,
+                    "thumbnail_url": "https://c/760000000000000001.jpg", "engagement_rate": 0.05}
+
+
+class FakeMd:
+    def __init__(self, fail_for=()):
+        self.fail_for, self.prompts = fail_for, []
+
+    def generate(self, system, user, schema, **kw):
+        self.prompts.append(user)
+        if any(k in system for k in self.fail_for):
+            raise EngineError("E_API_OVERLOADED")
+        return st.MdDoc(markdown="# מדריך")
+
+
+def test_tiktok_guide_is_written_even_when_the_youtube_guide_fails_and_uses_metrics():
+    ch.append_catalog("youtube", {"id": "y", "title": "פרק"})
+    ch.append_catalog("tiktok", {"id": "t", "title": "שורט", "transcript": "", "description": "תיאור בלבד", "view_count": 5000, "engagement_rate": 0.04})
+    ai = FakeMd(fail_for=(st.YT_SYSTEM[:20],))
+    with pytest.raises(EngineError):
+        st.synthesize(ai)
+    assert (ch.ci_dir() / "tiktok_shorts_insights.md").is_file() and (ch.ci_dir() / "editor_thinking_playbook.md").is_file()
+    assert not (ch.ci_dir() / "youtube_style_guide.md").is_file()
+    assert "מעורבות 4.0%" in ai.prompts[-2] and "5000 צפיות" in ai.prompts[-2] and "תיאור בלבד" in ai.prompts[-2]       # empty transcript: still a useful row
+    assert st.synthesize(FakeMd()) == ["youtube_style_guide", "tiktok_shorts_insights", "editor_thinking_playbook"]
+
+
+def test_force_refresh_updates_every_item_keeps_transcripts_and_ratings_and_only_fills_empty_ones(tmp_path):
+    ch.save_sources([TT_PL])
+    ch.append_catalog("youtube", {"id": "y1", "title": "פרק", "view_count": 1, "meta_v": 2, "editor_rating": 3, "editor_note": "שלי", "ai_rating": 5})
+    ch.append_catalog("tiktok", {"id": "760000000000000001", "title": "א", "transcript": "תמלול קיים", "text_source": "subtitles", "meta_v": 2, "editor_rating": 1})
+    ch.append_catalog("tiktok", {"id": "760000000000000002", "title": "ב", "transcript": "", "url": "https://www.tiktok.com/@a/video/760000000000000002", "meta_v": 2})
+    calls = []
+
+    def runner(cmd, **kw):
+        calls.append(cmd)
+        if "--write-subs" in cmd:                                                   # tiktok: empty-transcript item only
+            from pathlib import Path
+
+            (Path(cmd[cmd.index("-o") + 1]).parent / "v.he.vtt").write_text("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nטקסט חדש\n", encoding="utf-8")
+            return _res(json.dumps({"title": "ב"}))                    # yt-dlp has no counters: the playlist JSON provides them
+        return _res(json.dumps({"title": "פרק", "view_count": 5000, "like_count": 250, "comment_count": 12, "duration": 600, "upload_date": "20260102",
+                                "thumbnail": "https://t/y1.jpg", "comments": [{"text": "מעולה", "like_count": 3}]}))
+
+    n = cs.backfill_metadata(force=True, runner=runner, fetch=lambda u: _tt_json(["760000000000000001", "760000000000000002"]), sleep=lambda s: None)
+    assert n == 3
+    by = {i["id"]: i for i in ch.catalog_all()}
+    y = by["y1"]
+    assert (y["view_count"], y["like_count"], y["duration_sec"], y["upload_date"], y["thumbnail_url"], y["top_comments"]) == (5000, 250, 600, "20260102", "https://t/y1.jpg", ["מעולה"])
+    assert y["engagement_rate"] == 0.05 and y["editor_rating"] == 3 and y["editor_note"] == "שלי" and y["ai_rating"] == 5
+    t1, t2 = by["760000000000000001"], by["760000000000000002"]
+    assert t1["transcript"] == "תמלול קיים" and t1["text_source"] == "subtitles" and t1["editor_rating"] == 1       # never overwritten
+    assert (t1["view_count"], t1["duration_sec"], t1["share_count"], t1["thumbnail_url"]) == (2000, 31, 3, "https://c/760000000000000001.jpg")
+    assert t2["transcript"] == "טקסט חדש" and t2["view_count"] == 2000 and t2["meta_v"] == cs.META_VERSION           # the empty one got its transcript
+    assert sum("--write-subs" in c for c in calls) == 1                                                             # only that item was transcribed
+    assert cs.backfill_metadata(runner=runner, fetch=lambda u: _tt_json([]), sleep=lambda s: None) == 0             # nothing stale, nothing empty: a normal sync does nothing

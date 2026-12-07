@@ -212,6 +212,7 @@ class SavePlaylistSources(Msg):
 class SyncPlaylists(Msg):
     type: Literal["sync_playlists"] = "sync_playlists"
     insights_only: bool = False         # "רענן תובנות": re-run the AI synthesis over the existing catalogs, no scraping
+    force_refresh_metadata: bool = False  # "רענן מדדים לכל הסרטונים": re-fetch views/likes/comments/dates/duration/thumbnail/comments of EVERY catalog item (no new scraping, no AI)
 
 
 class GetLearningCatalog(Msg):

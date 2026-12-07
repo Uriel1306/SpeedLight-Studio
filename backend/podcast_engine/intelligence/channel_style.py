@@ -5,6 +5,7 @@ from typing import Callable
 
 from pydantic import BaseModel, Field
 
+from ..core.errors import EngineError
 from ..core.log import log
 from . import channel as ch
 
@@ -34,6 +35,11 @@ class IdeasOut(BaseModel):
     episode_title_ideas: list[str] = []
     short_title_ideas: list[ShortIdeas] = []
     youtube_description: str = Field("", max_length=5000)
+
+
+def _metrics(i: dict) -> str:
+    eng = i.get("engagement_rate")
+    return f"{i.get('view_count') or 0} צפיות" + (f", מעורבות {eng * 100:.1f}%" if eng is not None else "")
 
 
 def _top(items: list[dict], n: int) -> list[dict]:
@@ -193,21 +199,36 @@ def synthesize(client, progress: Callable[[str], None] | None = None) -> list[st
     say = progress or (lambda _t: None)
     ensure_playbook()
     written: list[str] = []
+    errors: list[EngineError] = []
     yt, tt = ch.read_catalog("youtube"), ch.read_catalog("tiktok")
+
+    def step(name: str, make: Callable[[], str]) -> bool:
+        """One guide never blocks another: a failure is remembered, the rest still run. A budget stop ends everything at once."""
+        try:
+            ch.write_guide(name, make())
+        except EngineError as e:
+            if e.code in ("E_BUDGET_CAP_REACHED", "E_LOCAL_ONLY", "E_API_KEY_MISSING", "E_API_AUTH"):
+                raise
+            log("intelligence", f"guide failed: {name}: {e.code}", level="ERROR", exc=e)
+            errors.append(e)
+            return False
+        written.append(name)
+        return True
+
     if yt:
         say("מנתח את סגנון היוטיוב...")
         titles = "\n".join(f"- {i.get('title', '')} ({i.get('view_count') or 0} צפיות)" for i in _top(yt, 80))
         descs = "\n\n".join(f"### {i.get('title', '')}\n{str(i.get('description', ''))[:2200]}" for i in sorted(yt, key=lambda i: str(i.get("upload_date") or ""), reverse=True)[:5])
-        ch.write_guide("youtube_style_guide", client.generate(YT_SYSTEM, f"כותרות:\n{titles}\n\nתיאורים לדוגמה:\n{descs}", MdDoc).markdown)
-        written.append("youtube_style_guide")
+        step("youtube_style_guide", lambda: client.generate(YT_SYSTEM, f"כותרות:\n{titles}\n\nתיאורים לדוגמה:\n{descs}", MdDoc).markdown)
     if tt:
         say("מנתח את שורטס הטיקטוק...")
-        rows = "\n".join(f"- {str(i.get('title', ''))[:120]} | {str(i.get('transcript', ''))[:350]}" for i in _top(tt, 40))
-        ch.write_guide("tiktok_shorts_insights", client.generate(TT_SYSTEM, f"סרטונים (כותרת | תמלול):\n{rows}", MdDoc).markdown)
-        written.append("tiktok_shorts_insights")
-        say("מעדכן את מדריך החשיבה...")
-        ch.write_guide("editor_thinking_playbook", client.generate(PB_SYSTEM, f"מדריך קיים:\n{_read('editor_thinking_playbook')}\n\nתובנות:\n{_read('tiktok_shorts_insights')}", MdDoc).markdown)
-        written.append("editor_thinking_playbook")
+        rows = "\n".join(f"- {str(i.get('title', ''))[:120]} | {_metrics(i)} | {str(i.get('transcript') or i.get('description') or '')[:350]}" for i in _top(tt, 40))
+        ok = step("tiktok_shorts_insights", lambda: client.generate(TT_SYSTEM, f"סרטונים (כותרת | מדדים | תמלול):\n{rows}", MdDoc).markdown)
+        if ok or _read("tiktok_shorts_insights"):
+            say("מעדכן את מדריך החשיבה...")
+            step("editor_thinking_playbook", lambda: client.generate(PB_SYSTEM, f"מדריך קיים:\n{_read('editor_thinking_playbook')}\n\nתובנות:\n{_read('tiktok_shorts_insights')}", MdDoc).markdown)
+    if errors:
+        raise errors[0]                                          # the guides that did succeed are already saved
     return written
 
 

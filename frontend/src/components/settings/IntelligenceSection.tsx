@@ -60,6 +60,7 @@ export function IntelligenceSection() {
       <div className="flex flex-wrap items-center gap-2">
         <Button glow disabled={intel.running || urls.length === 0} onClick={() => void intelligence.sync(false)}>בדוק וסנכרן סרטונים חדשים</Button>
         <Button variant="ghost" disabled={intel.running} onClick={() => void intelligence.sync(true)}>רענן תובנות</Button>
+        <Button variant="ghost" disabled={intel.running || (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) === 0} onClick={() => void intelligence.refreshMetrics()}>רענן מדדים לכל הסרטונים</Button>
         <Button variant="ghost" onClick={() => void intelligence.openFolder()} title={st?.dir || undefined}>פתח תיקיית תובנות</Button>
         {intel.running && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>}
         <span role="status" data-testid="intel-progress" className="text-[12px] text-slate-300">

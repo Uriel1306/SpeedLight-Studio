@@ -13,6 +13,7 @@ import shutil
 import tempfile
 import time
 import urllib.request
+from datetime import datetime, timezone
 from urllib.parse import quote
 from pathlib import Path
 from typing import Callable
@@ -57,6 +58,16 @@ def _http_get(url: str, timeout: int = 20) -> str:
         return r.read(3_000_000).decode("utf-8", "replace")
 
 
+def tiktok_item_meta(it: dict) -> dict:
+    """One `mix/item_list` entry -> the metadata fields: stats.playCount/diggCount/commentCount/shareCount, createTime, video.duration, video.cover."""
+    st, vid = it.get("stats") or {}, it.get("video") or {}
+    ct = _int(it.get("createTime"))
+    views, likes = _int(st.get("playCount")), _int(st.get("diggCount"))
+    return {"platform": "tiktok", "view_count": views, "like_count": likes, "comment_count": _int(st.get("commentCount")), "share_count": _int(st.get("shareCount")),
+            "upload_date": datetime.fromtimestamp(ct, timezone.utc).strftime("%Y%m%d") if ct else None, "duration_sec": _int(vid.get("duration")),
+            "thumbnail_url": vid.get("cover") or vid.get("originCover") or None, "engagement_rate": round(likes / views, 4) if views and likes is not None else None}
+
+
 def tiktok_mix_id(url: str) -> tuple[str, str] | None:
     """`.../@user/playlist/<name>-<mix_id>` -> (user, mix_id); yt-dlp cannot list these, TikTok's web API can."""
     from urllib.parse import unquote, urlparse
@@ -80,7 +91,7 @@ def tiktok_playlist(url: str, fetch: Callable[[str], str] = _http_get, max_pages
                 vid = str(it.get("id") or "")
                 if vid:
                     u = (it.get("author") or {}).get("uniqueId") or user
-                    out.setdefault(vid, {"id": vid, "url": f"https://www.tiktok.com/@{u}/video/{vid}", "title": str(it.get("desc") or "")[:200]})
+                    out.setdefault(vid, {"id": vid, "url": f"https://www.tiktok.com/@{u}/video/{vid}", "title": str(it.get("desc") or "")[:200], "meta": tiktok_item_meta(it)})
             if not d.get("hasMore") or int(d.get("cursor") or 0) <= cursor:
                 break
             cursor = int(d["cursor"])
@@ -140,10 +151,25 @@ def youtube_watch_meta(vid: str, fetch: Callable[[str], str] = _http_get) -> dic
     vd = json.JSONDecoder().raw_decode(html, m.end())[0].get("videoDetails") or {}
     if not vd:
         raise OSError("videoDetails missing")
-    return {"title": vd.get("title") or "", "description": vd.get("shortDescription") or "", "view_count": int(vd["viewCount"]) if str(vd.get("viewCount", "")).isdigit() else None}
+    def first(*pats: str) -> str | None:
+        for p in pats:
+            if m2 := re.search(p, html):
+                return m2.group(1)
+        return None
+
+    def num(v: str | None) -> int | None:
+        return int(v.replace(",", "")) if v and v.replace(",", "").isdigit() else None
+
+    up = first(r'"(?:uploadDate|publishDate)"\s*:\s*"(\d{4}-\d{2}-\d{2})')
+    return {"title": vd.get("title") or "", "description": vd.get("shortDescription") or "",
+            "view_count": int(vd["viewCount"]) if str(vd.get("viewCount", "")).isdigit() else None,
+            "duration": int(vd["lengthSeconds"]) if str(vd.get("lengthSeconds", "")).isdigit() else None,
+            "like_count": num(first(r'"likeCount"\s*:\s*"?(\d[\d,]*)', r'"label"\s*:\s*"([\d,]+) likes?"')),     # ytInitialData
+            "comment_count": num(first(r'"commentCount"\s*:\s*"?(\d[\d,]*)', r'"commentsEntryPointHeaderRenderer".{0,400}?"simpleText"\s*:\s*"([\d,]+)"')),
+            "upload_date": up.replace("-", "") if up else None, "thumbnail": f"https://i.ytimg.com/vi/{vd.get('videoId') or ''}/hqdefault.jpg" if vd.get("videoId") else None}
 
 
-META_VERSION = 1
+META_VERSION = 2                                         # 2: duration_sec + default thumbnail + TikTok JSON stats
 MAX_COMMENTS = 12
 
 
@@ -159,10 +185,22 @@ def meta_from_info(info: dict, plat: str) -> dict:
     return {"platform": plat, "thumbnail_url": info.get("thumbnail") or None, "upload_date": info.get("upload_date"), "view_count": views, "like_count": likes,
             "comment_count": _int(info.get("comment_count")), "share_count": _int(info.get("repost_count") if info.get("repost_count") is not None else info.get("share_count")),
             "engagement_rate": round(likes / views, 4) if views and likes is not None else None,
+            "duration_sec": _int(round(info["duration"])) if isinstance(info.get("duration"), (int, float)) and not isinstance(info.get("duration"), bool) else None,
             "top_comments": [" ".join(str(c["text"]).split())[:200] for c in raw[:MAX_COMMENTS]], "meta_v": META_VERSION}
 
 
 _YT_ARGS = ["--extractor-args", "youtube:player_client=android,web", "--extractor-args", f"youtube:max_comments={MAX_COMMENTS},{MAX_COMMENTS},0,0;comment_sort=top", "--write-comments"]
+
+
+def _yt_meta(d: dict, vid: str) -> dict:
+    m = meta_from_info(d, "youtube")
+    m["thumbnail_url"] = m["thumbnail_url"] or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+    return m
+
+
+def _fill(primary: dict, fallback: dict) -> dict:
+    """`primary` wins; anything it lacks (None / [] / "") comes from `fallback`."""
+    return {**primary, **{k: v for k, v in fallback.items() if primary.get(k) in (None, [], "") and v not in (None, [], "")}}
 
 
 def _youtube_item(vid: str, cancel, runner, fetch: Callable[[str], str] = _http_get) -> dict:
@@ -177,7 +215,7 @@ def _youtube_item(vid: str, cancel, runner, fetch: Callable[[str], str] = _http_
             log("intelligence", "yt-dlp blocked, used the public watch page", level="WARN", video=vid)
         except (OSError, ValueError) as e:
             raise EngineError("E_DOWNLOAD_BLOCKED", details={"technical": f"{tail} | html: {e}"[-400:]}) from None
-    return {**meta_from_info(d, "youtube"), "id": vid, "title": d.get("title") or "", "description": (d.get("description") or "")[:6000],
+    return {**_yt_meta(d, vid), "id": vid, "title": d.get("title") or "", "description": (d.get("description") or "")[:6000],
             "url": d.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}"}
 
 
@@ -208,38 +246,84 @@ def _tiktok_item(entry: dict, cancel, runner, transcribe: Callable) -> dict:
             words, _ = transcribe(audio, tmp, cancel, 1)
             audio.unlink(missing_ok=True)
             text, src = " ".join(w["text"] for w in words), "whisper"
-        return {**meta_from_info(info, "tiktok"), "id": vid, "title": info.get("title") or info.get("description") or entry.get("title") or "",
+        return {**_fill(meta_from_info(info, "tiktok"), entry.get("meta") or {}), "id": vid, "title": info.get("title") or info.get("description") or entry.get("title") or "",
                 "duration": info.get("duration"), "url": info.get("webpage_url") or url, "transcript": text[:6000], "text_source": src}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def backfill_metadata(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, int], None] | None = None, runner: Callable = run,
-                      fetch: Callable[[str], str] = _http_get) -> int:
-    """One-time upgrade of items scraped before the rich metadata existed: a metadata-only call per video (no subtitles / audio). -> items updated."""
-    todo = [(p, i) for p in ("youtube", "tiktok") for i in ch.read_catalog(p) if i.get("meta_v") != META_VERSION and (i.get("meta_tries") or 0) < 2]
+def _tiktok_meta_map(fetch: Callable[[str], str]) -> dict[str, dict]:
+    """id -> metadata for every video of the configured TikTok playlists, from the web JSON (one cheap listing, no per-video request)."""
+    out: dict[str, dict] = {}
+    for src in ch.read_sources():
+        try:
+            plat, url = ch.normalize_url(src)
+            if plat == "tiktok":
+                out.update({e["id"]: e.get("meta") or {} for e in tiktok_playlist(url, fetch)})
+        except EngineError:
+            continue
+    return out
+
+
+def backfill_metadata(*, force: bool = False, cancel: CancelToken | None = None, on_progress: Callable[[str, int, int], None] | None = None, runner: Callable = run,
+                      fetch: Callable[[str], str] = _http_get, transcribe: Callable | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
+    """Complete / refresh the metadata of EXISTING catalog items (views, likes, comments, dates, duration, thumbnail, top comments). `force` = every item,
+    otherwise only those scraped before `META_VERSION`. TikTok items whose transcript is empty also get it now. Transcripts that exist, `editor_*` and
+    `ai_*` fields are never touched. -> items processed."""
+    def no_text(p: str, i: dict) -> bool:
+        return p == "tiktok" and not str(i.get("transcript") or "").strip()
+
+    todo = [(p, i) for p in ("youtube", "tiktok") for i in ch.read_catalog(p)
+            if force or no_text(p, i) or (i.get("meta_v") != META_VERSION and (i.get("meta_tries") or 0) < 2)]
+    if not todo:
+        return 0
+    tt = _tiktok_meta_map(fetch) if any(p == "tiktok" for p, _ in todo) else {}
+    if transcribe is None and any(no_text(p, i) for p, i in todo):
+        from ..workspace import shorts_library as lib
+
+        transcribe = lib.transcribe_clip
     for n, (plat, it) in enumerate(todo, 1):
         if cancel:
             cancel.check("intelligence")
         if on_progress:
-            on_progress(f"משלים נתוני צפיות ותגובות {n}/{len(todo)}...", n, len(todo))
-        url = it.get("url") or (f"https://www.youtube.com/watch?v={it['id']}" if plat == "youtube" else "")
-        cmd = [*_base(), "--skip-download", "--dump-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20",
-               *(_YT_ARGS if plat == "youtube" else ["--write-comments"]), "--", url]
+            on_progress(f"מרענן נתוני סרטונים {n}/{len(todo)}...", n, len(todo))
+        vid = it["id"]
+        url = it.get("url") or (f"https://www.youtube.com/watch?v={vid}" if plat == "youtube" else "")
+        fields: dict = {}
         try:
-            res = runner(cmd, cancel=cancel, timeout=120, check=False, stage="intelligence")
-            d = _json(res.text) if res.returncode == 0 else {}
-            if not d and plat == "youtube":
-                d = youtube_watch_meta(it["id"], fetch)
+            if plat == "tiktok":
+                fields = dict(tt.get(vid) or {})
+                if no_text(plat, it):                           # fill ONLY an empty transcript (subtitles, else local Whisper)
+                    full = _tiktok_item({"id": vid, "url": url, "title": it.get("title") or "", "meta": fields}, cancel, runner, transcribe)
+                    fields = {k: v for k, v in full.items() if k not in ("id", "title", "url")}
+                elif not fields:
+                    res = runner([*_base(), "--skip-download", "--dump-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20",
+                                  "--write-comments", "--", url], cancel=cancel, timeout=120, check=False, stage="intelligence")
+                    fields = meta_from_info(_json(res.text), "tiktok") if res.returncode == 0 and _json(res.text) else {}
+            else:
+                res = runner([*_base(), "--skip-download", "--dump-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20",
+                              *_YT_ARGS, "--", url], cancel=cancel, timeout=120, check=False, stage="intelligence")
+                d = _json(res.text) if res.returncode == 0 else {}
+                try:
+                    fields = _yt_meta(d or youtube_watch_meta(vid, fetch), vid)
+                    if d:                                        # yt-dlp worked but may lack counters: the public page fills the gaps
+                        fields = _fill(fields, _yt_meta(youtube_watch_meta(vid, fetch), vid)) if fields.get("like_count") is None else fields
+                except (OSError, ValueError):
+                    fields = _yt_meta(d, vid) if d else {}
         except Cancelled:
             raise
-        except Exception as ex:                                # noqa: BLE001 — metadata is a bonus, never a failure
-            log("intelligence", f"metadata backfill skipped: {it.get('id')}", level="WARN", exc=ex, technical=technical(ex))
-            d = {}
-        if d:
-            ch.update_catalog_item(plat, it["id"], {k: v for k, v in meta_from_info(d, plat).items() if k != "upload_date" or v})
+        except Exception as ex:                                 # noqa: BLE001 — metadata is a bonus, never a failure
+            log("intelligence", f"metadata refresh skipped: {vid}", level="WARN", exc=ex, technical=technical(ex))
+        fields = {k: v for k, v in fields.items() if v not in (None, [], "")}       # never blank an existing value
+        if plat == "tiktok" and "transcript" not in fields and no_text(plat, it):
+            fields["meta_tries"] = (it.get("meta_tries") or 0) + 1
+        elif fields:
+            fields["meta_v"] = META_VERSION
         else:
-            ch.update_catalog_item(plat, it["id"], {"meta_tries": (it.get("meta_tries") or 0) + 1})
+            fields["meta_tries"] = (it.get("meta_tries") or 0) + 1
+        ch.update_catalog_item(plat, vid, fields)
+        if plat == "tiktok" and n < len(todo) and "transcript" in fields:
+            sleep(random.uniform(*TT_JITTER))
     return len(todo)
 
 

@@ -729,3 +729,25 @@ describe("single-item Shorts add + מאגר למידה", () => {
     expect(screen.getByTestId("learning-budget").textContent).toContain("הגעת לתקרת התקציב");
   });
 });
+
+describe("duration badge + force metadata refresh", () => {
+  it("formats duration as MM:SS / HH:MM:SS on the thumbnail and refreshes every video's metrics from both screens", async () => {
+    const { durationText } = await import("./LearningHub");
+    expect([durationText(5), durationText(125), durationText(3599), durationText(3725), durationText(null)]).toEqual(["00:05", "02:05", "59:59", "01:02:05", ""]);
+    await boot();
+    fireEvent.click(screen.getByRole("button", { name: "מאגר למידה" }));
+    await flush();
+    const row = { id: "v1", platform: "tiktok", url: "u", title: "ט", thumbnail_url: null, upload_date: "20260105", duration_sec: 125, view_count: 1, like_count: 1, comment_count: 1, engagement_rate: 1, ai_rating: null, ai_explanation: null, editor_rating: null, editor_note: null };
+    await emit({ type: "learning_catalog", total: 1, tiktok: 1, youtube: 0, rated: 0, items: [row] });
+    expect(screen.getByTestId("duration-badge").textContent).toBe("02:05");
+    fireEvent.click(screen.getByRole("button", { name: "רענן מדדים לכל הסרטונים" }));
+    await flush();
+    expect(bridge.commands("sync_playlists").at(-1)).toMatchObject({ force_refresh_metadata: true });
+    await emit({ type: "intelligence_done", he_message: "רועננו נתוני 1 סרטונים", up_to_date: false, new: 0, failed: 0, written: [], warnings: [] });
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "intelligence_status", busy: false, youtube_items: 0, tiktok_items: 1, synced_at: null, sources: [], files: [], dir: "C:/x" });
+    fireEvent.click(within(screen.getByTestId("intelligence")).getByRole("button", { name: "רענן מדדים לכל הסרטונים" }));
+    await flush();
+    expect(bridge.commands("sync_playlists")).toHaveLength(2);
+  });
+});

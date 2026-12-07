@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 
 import { ErrorBanner } from "../components/common/ErrorBanner";
 import { Badge, Bidi, Button, Card, Loading, StarRating } from "../components/common/ui";
-import { learning, useApp } from "../stores/app";
+import { intelligence, learning, useApp } from "../stores/app";
 
 interface Row {
   id: string; platform: "youtube" | "tiktok"; url: string; title: string; thumbnail_url: string | null; upload_date: string | null;
-  view_count: number | null; like_count: number | null; comment_count: number | null; engagement_rate: number | null;
+  duration_sec: number | null; view_count: number | null; like_count: number | null; comment_count: number | null; engagement_rate: number | null;
   ai_rating: number | null; ai_explanation: string | null; editor_rating: number | null; editor_note: string | null;
 }
 type Filter = "all" | "tiktok" | "youtube";
@@ -14,6 +14,12 @@ type Sort = "date" | "views" | "rating";
 
 const num = (n: number | null) => (n === null || n === undefined ? "—" : n.toLocaleString("en-US"));
 const date = (d: string | null) => (d && /^\d{8}$/.test(d) ? `${d.slice(6)}/${d.slice(4, 6)}/${d.slice(0, 4)}` : "—");
+/** `MM:SS`, or `HH:MM:SS` from one hour up. */
+export const durationText = (sec: number | null) => {
+  if (sec === null || sec === undefined || sec < 0) return "";
+  const s = Math.round(sec), h = Math.floor(s / 3600), p = (x: number) => String(x).padStart(2, "0");
+  return h > 0 ? `${p(h)}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}` : `${p(Math.floor(s / 60))}:${p(s % 60)}`;
+};
 const eff = (r: Row) => r.editor_rating ?? r.ai_rating ?? 0;
 const pill = "inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 text-[11px] text-slate-400";
 
@@ -32,6 +38,9 @@ function VideoRow({ r }: { r: Row }) {
         {r.thumbnail_url && !thumbBroken
           ? <img src={r.thumbnail_url} alt="" loading="lazy" onError={() => setThumbBroken(true)} className="h-full w-full object-cover" />
           : <span aria-hidden="true" data-testid="thumb-fallback" className="flex h-full w-full items-center justify-center text-xl text-slate-600">▶</span>}
+        {r.duration_sec !== null && r.duration_sec !== undefined && (
+          <span data-testid="duration-badge" dir="ltr" className="absolute bottom-0.5 end-0.5 rounded bg-black/75 px-1 font-mono text-[10px] tabular-nums leading-4 text-slate-100">{durationText(r.duration_sec)}</span>
+        )}
       </a>
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -91,6 +100,7 @@ export function LearningHub() {
           </label>
           <span className="flex-1" />
           {intel.running && <span role="status" data-testid="learning-progress" className="text-[12px] text-slate-300">{intel.text}</span>}
+          <Button variant="ghost" disabled={intel.running || (cat?.total ?? 0) === 0} onClick={() => void intelligence.refreshMetrics()}>רענן מדדים לכל הסרטונים</Button>
           <Button glow disabled={intel.running || (cat?.total ?? 0) === 0 || (cat?.rated ?? 0) >= (cat?.total ?? 0)} onClick={() => void learning.aiRate()}>דרג ונתח עם <Bidi>AI</Bidi></Button>
         </div>
       </header>

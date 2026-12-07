@@ -225,6 +225,7 @@ export type Ts24 = string | null;
 export type Type24 = "save_playlist_sources";
 export type Urls = string[];
 export type V24 = number;
+export type ForceRefreshMetadata = boolean;
 export type Id25 = string | null;
 export type InsightsOnly = boolean;
 export type Job25 = string | null;
@@ -625,6 +626,7 @@ export interface SavePlaylistSources {
   v?: V24;
 }
 export interface SyncPlaylists {
+  force_refresh_metadata?: ForceRefreshMetadata;
   id?: Id25;
   insights_only?: InsightsOnly;
   job?: Job25;

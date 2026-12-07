@@ -2947,6 +2947,11 @@
     "SyncPlaylists": {
       "additionalProperties": false,
       "properties": {
+        "force_refresh_metadata": {
+          "default": false,
+          "title": "Force Refresh Metadata",
+          "type": "boolean"
+        },
         "id": {
           "anyOf": [
             {
