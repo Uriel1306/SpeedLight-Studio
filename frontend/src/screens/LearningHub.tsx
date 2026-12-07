@@ -34,7 +34,7 @@ function VideoRow({ r }: { r: Row }) {
   const rating = eff(r);
   return (
     <li data-testid="learning-row" className="flex gap-3 rounded-lg bg-ink-800 p-3 shadow-hair">
-      <a href={r.url} target="_blank" rel="noreferrer" aria-label={`פתח את הסרטון: ${r.title}`} className="relative block h-20 w-14 shrink-0 overflow-hidden rounded-md bg-ink-950 ring-1 ring-white/10">
+      <a href={r.url} target="_blank" rel="noreferrer" aria-label={`פתח את הסרטון: ${r.title}`} className={`relative block shrink-0 overflow-hidden rounded-md bg-ink-950 ring-1 ring-white/10 ${r.platform === "youtube" ? "h-[72px] w-32" : "h-20 w-14"}`}>
         {r.thumbnail_url && !thumbBroken
           ? <img src={r.thumbnail_url} alt="" loading="lazy" onError={() => setThumbBroken(true)} className="h-full w-full object-cover" />
           : <span aria-hidden="true" data-testid="thumb-fallback" className="flex h-full w-full items-center justify-center text-xl text-slate-600">▶</span>}
