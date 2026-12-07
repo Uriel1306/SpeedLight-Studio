@@ -20,6 +20,7 @@ export type Command =
   | GetPersona
   | ValidatePersona
   | SavePersona
+  | PatchPersona
   | GetAssetsMap
   | SaveAssetsMap
   | StartJob
@@ -167,19 +168,25 @@ export type Id19 = string | null;
 export type Job19 = string | null;
 export type Scope2 = string;
 export type Ts19 = string | null;
-export type Type19 = "get_assets_map";
+export type Type19 = "patch_persona";
 export type V19 = number;
 export type Id20 = string | null;
 export type Job20 = string | null;
 export type Scope3 = string;
 export type Ts20 = string | null;
-export type Type20 = "save_assets_map";
+export type Type20 = "get_assets_map";
 export type V20 = number;
+export type Id21 = string | null;
+export type Job21 = string | null;
+export type Scope4 = string;
+export type Ts21 = string | null;
+export type Type21 = "save_assets_map";
+export type V21 = number;
 export type YamlText2 = string;
 export type Force = boolean;
 export type FromStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
-export type Id21 = string | null;
-export type Job21 = string | null;
+export type Id22 = string | null;
+export type Job22 = string | null;
 export type Mode = "auto" | "rough_cut";
 export type ProjectDir8 = string;
 export type AllowCloud1 = boolean;
@@ -197,38 +204,38 @@ export type MaxCount = number;
 export type MaxDurationSec = number;
 export type MinCount = number;
 export type MinDurationSec = number;
-export type Ts21 = string | null;
-export type Type21 = "start_job";
-export type UntilStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
-export type V21 = number;
-export type Id22 = string | null;
-export type Job22 = string | null;
 export type Ts22 = string | null;
-export type Type22 = "submit_review";
+export type Type22 = "start_job";
+export type UntilStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
 export type V22 = number;
 export type Id23 = string | null;
 export type Job23 = string | null;
 export type Ts23 = string | null;
-export type Type23 = "cancel";
+export type Type23 = "submit_review";
 export type V23 = number;
 export type Id24 = string | null;
 export type Job24 = string | null;
-export type ProjectDir9 = string;
-export type SrcIn = number;
-export type SrcOut = number;
 export type Ts24 = string | null;
-export type Type24 = "preview_request";
+export type Type24 = "cancel";
 export type V24 = number;
 export type Id25 = string | null;
 export type Job25 = string | null;
+export type ProjectDir9 = string;
+export type SrcIn = number;
+export type SrcOut = number;
 export type Ts25 = string | null;
-export type Type25 = "ping";
+export type Type25 = "preview_request";
 export type V25 = number;
 export type Id26 = string | null;
 export type Job26 = string | null;
 export type Ts26 = string | null;
-export type Type26 = "shutdown";
+export type Type26 = "ping";
 export type V26 = number;
+export type Id27 = string | null;
+export type Job27 = string | null;
+export type Ts27 = string | null;
+export type Type27 = "shutdown";
+export type V27 = number;
 
 export interface Init {
   anthropic_api_key?: AnthropicApiKey;
@@ -409,7 +416,11 @@ export interface SavePersona {
   v?: V18;
   yaml_text: YamlText1;
 }
-export interface GetAssetsMap {
+/**
+ * The 'customise the editor' form: only the editable persona fields (EDITABLE_PERSONA_FIELDS); the engine contract is not reachable from here.
+ */
+export interface PatchPersona {
+  fields: Fields;
   id?: Id19;
   job?: Job19;
   scope?: Scope2;
@@ -417,27 +428,38 @@ export interface GetAssetsMap {
   type: Type19;
   v?: V19;
 }
-export interface SaveAssetsMap {
+export interface Fields {
+  [k: string]: unknown;
+}
+export interface GetAssetsMap {
   id?: Id20;
   job?: Job20;
   scope?: Scope3;
   ts?: Ts20;
   type: Type20;
   v?: V20;
+}
+export interface SaveAssetsMap {
+  id?: Id21;
+  job?: Job21;
+  scope?: Scope4;
+  ts?: Ts21;
+  type: Type21;
+  v?: V21;
   yaml_text: YamlText2;
 }
 export interface StartJob {
   force?: Force;
   from_stage?: FromStage;
-  id?: Id21;
-  job?: Job21;
+  id?: Id22;
+  job?: Job22;
   mode?: Mode;
   project_dir: ProjectDir8;
   settings?: RunSettings | null;
-  ts?: Ts21;
-  type: Type21;
+  ts?: Ts22;
+  type: Type22;
   until_stage?: UntilStage;
-  v?: V21;
+  v?: V22;
 }
 export interface RunSettings {
   allow_cloud?: AllowCloud1;
@@ -463,44 +485,44 @@ export interface ShortsRange {
   min_duration_sec?: MinDurationSec;
 }
 export interface SubmitReview {
-  id?: Id22;
-  job?: Job22;
+  id?: Id23;
+  job?: Job23;
   review?: Review;
-  ts?: Ts22;
-  type: Type22;
-  v?: V22;
+  ts?: Ts23;
+  type: Type23;
+  v?: V23;
 }
 export interface Review {
   [k: string]: unknown;
 }
 export interface Cancel {
-  id?: Id23;
-  job?: Job23;
-  ts?: Ts23;
-  type: Type23;
-  v?: V23;
-}
-export interface PreviewRequest {
   id?: Id24;
   job?: Job24;
-  project_dir: ProjectDir9;
-  src_in: SrcIn;
-  src_out: SrcOut;
   ts?: Ts24;
   type: Type24;
   v?: V24;
 }
-export interface Ping {
+export interface PreviewRequest {
   id?: Id25;
   job?: Job25;
+  project_dir: ProjectDir9;
+  src_in: SrcIn;
+  src_out: SrcOut;
   ts?: Ts25;
   type: Type25;
   v?: V25;
 }
-export interface Shutdown {
+export interface Ping {
   id?: Id26;
   job?: Job26;
   ts?: Ts26;
   type: Type26;
   v?: V26;
+}
+export interface Shutdown {
+  id?: Id27;
+  job?: Job27;
+  ts?: Ts27;
+  type: Type27;
+  v?: V27;
 }

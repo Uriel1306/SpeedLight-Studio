@@ -178,12 +178,32 @@ def run(cmd: Sequence[str | Path], *, cancel: CancelToken | None = None, timeout
 
 def ffprobe_json(path: str | Path, extra: Sequence[str] = ()) -> dict:
     try:
+        if Path(path).is_file() and Path(path).stat().st_size == 0:
+            raise EngineError("E_EMPTY_INPUT", details={"path": str(path)})
         res = run([find_tool("ffprobe"), "-v", "error", "-show_format", "-show_streams", "-of", "json", *extra, str(path)])
+        return json.loads(res.text)
     except EngineError as e:
-        if e.code == "E_UNSUPPORTED_MEDIA":
+        if e.code in ("E_UNSUPPORTED_MEDIA", "E_EMPTY_INPUT", "E_CANCELLED"):
             raise
-        raise EngineError("E_FFPROBE", details={"path": str(path), **e.details}) from e
-    return json.loads(res.text)
+        raise EngineError("E_CORRUPT_MEDIA", details={"path": str(path), **e.details}) from e
+    except ValueError as e:                                  # ffprobe printed something that is not JSON
+        raise EngineError("E_CORRUPT_MEDIA", details={"path": str(path)}) from e
+
+
+_ffmpeg_threads: int | None = None
+
+
+def set_ffmpeg_threads(n: int | None) -> None:
+    """Cap FFmpeg's own thread pools (set per job from the memory tier plan; None = FFmpeg's default)."""
+    global _ffmpeg_threads
+    _ffmpeg_threads = max(1, int(n)) if n else None
+
+
+def ffmpeg_threads() -> int | None:
+    return _ffmpeg_threads
+
+
+_NO_SPACE = ("no space left", "disk full", "not enough space", "there is not enough space")
 
 
 def run_ffmpeg(args: Sequence[str | Path], *, duration_sec: float | None = None, cancel: CancelToken | None = None,
@@ -196,11 +216,14 @@ def run_ffmpeg(args: Sequence[str | Path], *, duration_sec: float | None = None,
             except ValueError:
                 pass
 
-    cmd = [find_tool("ffmpeg"), "-nostdin", "-hide_banner", "-v", "error", "-y", "-progress", "pipe:1", "-nostats", *args]
+    cap = ["-filter_threads", str(_ffmpeg_threads), "-filter_complex_threads", str(_ffmpeg_threads)] if _ffmpeg_threads else []
+    cmd = [find_tool("ffmpeg"), "-nostdin", "-hide_banner", "-v", "error", "-y", "-progress", "pipe:1", "-nostats", *cap, *args]
     try:
         return run(cmd, cancel=cancel, on_stdout_line=line, stage=stage)
     except EngineError as e:
         if e.code == "E_INTERNAL":
+            if any(m in str(e.details.get("stderr", "")).lower() for m in _NO_SPACE):
+                raise EngineError("E_DISK_SPACE", details=e.details) from e
             raise EngineError("E_RENDER_FAILED" if stage == "export" else "E_UNSUPPORTED_MEDIA", details=e.details) from e
         raise
 

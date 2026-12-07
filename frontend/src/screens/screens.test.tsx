@@ -468,3 +468,30 @@ describe("audit: Review shows Hebrew labels and the audio-sync warning", () => {
     expect(screen.getByTestId("sync-warning").textContent).toContain("סנכרון");
   });
 });
+
+describe("Editor customisation form", () => {
+  it("prefills from the persona, sends only whitelisted dotted fields, and shows the read-only engine contract", async () => {
+    render(<App />);
+    await flush();
+    await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "persona", yaml_text: "x", is_default: false, errors: [], parsed: {
+      show: { name: "למי אכפת" }, audience: "יזמים", pacing: "fast", red_lines: ["בלי פוליטיקה"],
+      shorts: { hook_rules: ["שאלה בפתיחה"] }, editor_profile: { pacing: "מהיר", humor_tolerance: "high", tangent_strictness: "strict", hook_style: "טענה חריפה", conventions: ["פתיח קבוע"] } } });
+    const form = screen.getByTestId("editor-form");
+    expect(form.textContent).toContain("התאמה אישית של העורכת");
+    expect(form.textContent).toContain("למי אכפת");
+    expect((screen.getByLabelText("קהל יעד") as HTMLInputElement).value).toBe("יזמים");
+    fireEvent.change(screen.getByLabelText("קווים אדומים"), { target: { value: "בלי פוליטיקה\n\n  בלי דת  " } });
+    fireEvent.change(screen.getByLabelText("סובלנות להומור"), { target: { value: "low" } });
+    fireEvent.click(screen.getByRole("button", { name: "שמירת ההתאמה" }));
+    await flush();
+    const sent = bridge.sent.filter((c) => c["type"] === "patch_persona").pop() as { fields: Record<string, unknown> };
+    expect(sent.fields["red_lines"]).toEqual(["בלי פוליטיקה", "בלי דת"]);
+    expect(sent.fields["editor_profile.humor_tolerance"]).toBe("low");
+    expect(sent.fields["shorts.hook_rules"]).toEqual(["שאלה בפתיחה"]);
+    expect(Object.keys(sent.fields).every((k) => !k.startsWith("llm") && !k.startsWith("sponsors") && !k.startsWith("cleanup"))).toBe(true);
+    expect(screen.getByTestId("engine-contract").textContent).toContain("חוזה המנוע (לא ניתן לעריכה)");
+    expect(within(screen.getByTestId("engine-contract")).queryAllByRole("textbox")).toHaveLength(0);
+  });
+});

@@ -52,7 +52,7 @@ export function Processing() {
           <p data-testid="live-thought" role="status" aria-live="off" className="line-clamp-2 animate-pulse text-sm text-slate-500">{job.thought}</p>
         )}
         <div className="flex items-center justify-between text-sm text-slate-400">
-          <span>{running && eta !== null ? `זמן משוער שנותר: ${formatDuration(eta)}` : "\u00a0"}</span>
+          <span>{running && eta !== null ? <>זמן משוער שנותר: <Bidi mono>{formatDuration(eta)}</Bidi></> : "\u00a0"}</span>
           {running && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>}
         </div>
       </Card>
@@ -111,7 +111,7 @@ export function Processing() {
       )}
       {job.status === "done" && (
         <Card className="space-y-3" data-testid="done-card">
-          <p className="font-semibold text-green-300">הושלם{job.durationSec !== null ? ` תוך ${formatDuration(job.durationSec)}` : ""}</p>
+          <p className="font-semibold text-green-300">הושלם{job.durationSec !== null && <> תוך <Bidi mono>{formatDuration(job.durationSec)}</Bidi></>}</p>
           <ul className="grid gap-1 text-sm md:grid-cols-2">
             {job.outputs.filter((o) => o.kind !== "transcript").map((o) => <li key={o.path + o.kind}>{OUTPUT_HE[o.kind.split(":")[0] ?? ""] ?? o.kind}</li>)}
           </ul>

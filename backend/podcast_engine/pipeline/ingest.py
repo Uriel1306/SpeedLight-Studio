@@ -69,7 +69,7 @@ def audio_source(ctx: jobs.JobContext, info: MediaInfo) -> tuple[Path, int]:
         return ctx.abs(st.inputs.audio[0].path), 0
     n = st.inputs.audio_stream
     if n >= len(info.audio):
-        raise EngineError("E_UNSUPPORTED_MEDIA", "בקובץ אין רצועת שמע מתאימה", details={"audio_stream": n})
+        raise EngineError("E_NO_AUDIO", details={"audio_stream": n, "streams": len(info.audio)})
     return ctx.abs(st.inputs.video[0].path), n
 
 

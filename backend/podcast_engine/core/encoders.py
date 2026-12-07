@@ -12,7 +12,7 @@ import sys
 from functools import lru_cache
 
 from .errors import EngineError
-from .procs import find_tool
+from .procs import ffmpeg_threads, find_tool
 
 PREFERENCE = ("libx264", "libopenh264", "h264_nvenc", "h264_qsv", "h264_amf", "h264_mf")
 # (libx264 CRF, bitrate for the others) per purpose
@@ -31,21 +31,39 @@ def _installed(ffmpeg: str) -> frozenset[str]:
     return frozenset(parse_encoders(out))
 
 
-def pick(available: set[str] | frozenset[str] | None = None) -> str:
+@lru_cache(maxsize=16)
+def _works(ffmpeg: str, enc: str) -> bool:
+    """A 3-frame trial encode. `-encoders` lists h264_nvenc/qsv/amf even on a laptop with no such GPU: listed != usable."""
+    flags = 0x0800_0000 if sys.platform == "win32" else 0
+    try:
+        r = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=25:d=0.5",
+                            "-frames:v", "3", "-pix_fmt", "yuv420p", "-c:v", enc, "-b:v", "1M", "-f", "null", "-"],
+                           capture_output=True, timeout=30, check=False, creationflags=flags)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def pick(available: set[str] | frozenset[str] | None = None, *, verify: bool | None = None) -> str:
+    """First preferred encoder that is listed AND really encodes. Software ones are tried before any hardware one, so a
+    machine with no NVIDIA/Intel GPU never ends up on h264_nvenc/h264_qsv."""
     forced = os.environ.get("PODCASTSTUDIO_H264_ENCODER")
     if forced:
         return forced
-    have = available if available is not None else _installed(find_tool("ffmpeg"))
+    check = (available is None) if verify is None else verify
+    ffmpeg = find_tool("ffmpeg") if (available is None or check) else ""
+    have = available if available is not None else _installed(ffmpeg)
     for name in PREFERENCE:
-        if name in have:
+        if name in have and (not check or _works(ffmpeg, name)):
             return name
-    raise EngineError("E_ENCODER_MISSING", details={"tried": list(PREFERENCE)})
+    raise EngineError("E_ENCODER_MISSING", details={"tried": list(PREFERENCE), "listed": sorted(set(PREFERENCE) & set(have))})
 
 
 def h264_args(purpose: str = "master", *, encoder: str | None = None) -> list[str]:
     """`-c:v ... <quality>` for the chosen encoder; callers add pix_fmt, GOP flags, etc."""
     enc = encoder or pick()
     crf, bitrate = QUALITY[purpose]
+    cap = ["-threads", str(ffmpeg_threads())] if ffmpeg_threads() and enc in ("libx264", "libopenh264") else []
     if enc == "libx264":
-        return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf)]
-    return ["-c:v", enc, "-b:v", bitrate]
+        return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), *cap]
+    return ["-c:v", enc, "-b:v", bitrate, *cap]

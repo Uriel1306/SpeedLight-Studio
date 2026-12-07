@@ -146,6 +146,13 @@ class SavePersona(Msg):
     yaml_text: str
 
 
+class PatchPersona(Msg):
+    """The 'customise the editor' form: only the editable persona fields (EDITABLE_PERSONA_FIELDS); the engine contract is not reachable from here."""
+    type: Literal["patch_persona"] = "patch_persona"
+    scope: str = "app"
+    fields: dict
+
+
 class GetAssetsMap(Msg):
     type: Literal["get_assets_map"] = "get_assets_map"
     scope: str = "app"
@@ -193,7 +200,7 @@ class Shutdown(Msg):
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
                           UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
-                          SavePersona, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
+                          SavePersona, PatchPersona, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
 

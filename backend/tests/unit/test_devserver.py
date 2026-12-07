@@ -169,3 +169,15 @@ def test_free_auto_keeps_full_retries_on_the_last_model_and_falls_back_on_overlo
     c.generate("s", "u", P)
     by = {i.model: i.max_retries for i in made if i.model.endswith("lite")}
     assert by["gemini-3-flash-lite"] == 5 and c.model == "gemini-3-flash-lite"
+
+
+def test_stalled_sse_client_is_dropped_without_blocking_the_engine():
+    hub = ds.Hub()
+    slow, fast = hub.subscribe(), hub.subscribe()
+    t0 = time.monotonic()
+    for i in range(5001):
+        hub.send({"type": "log", "i": i})
+        fast.get_nowait() if fast.qsize() > 100 else None            # a healthy tab keeps draining
+    assert time.monotonic() - t0 < 5
+    assert getattr(slow, "dead", False) and slow not in hub.subs and fast in hub.subs
+    hub.unsubscribe(slow)                                             # idempotent when the handler cleans up afterwards

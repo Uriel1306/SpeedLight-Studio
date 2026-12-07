@@ -93,11 +93,12 @@ class Hub:
         if ev.get("type") == "hello":
             self.hello = ev
         with self.lock:
-            for q in self.subs:
+            for q in list(self.subs):
                 try:
                     q.put_nowait(ev)
                 except queue.Full:
                     q.dead = True                        # a stalled tab never blocks the engine; its stream ends so EventSource reconnects with a fresh hello
+                    self.subs.remove(q)                  # and it is dropped now: no leak, no further work per event
 
     def subscribe(self) -> queue.Queue:
         q: queue.Queue = queue.Queue(maxsize=5000)

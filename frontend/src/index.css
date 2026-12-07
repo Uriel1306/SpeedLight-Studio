@@ -3,7 +3,13 @@
 @tailwind utilities;
 
 html, body, #root { height: 100%; }
-body { @apply bg-ink-950 text-slate-100 font-sans antialiased; }
+body { @apply bg-ink-950 text-slate-100 font-sans antialiased; font-variant-numeric: tabular-nums; }
+/* every timecode, duration, ETA, size and counter keeps fixed-width digits */
+.tnum, .mono, bdi, [role="progressbar"], time, output { font-variant-numeric: tabular-nums; }
 bdi { unicode-bidi: isolate; }
 .mono { font-family: Consolas, "Cascadia Mono", monospace; direction: ltr; unicode-bidi: isolate; }
-button:focus-visible, input:focus-visible, select:focus-visible { @apply outline outline-2 outline-brand-400; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible { @apply outline outline-2 outline-offset-1 outline-brand-400; }
+button:not(:disabled), select, summary { transition: background-color .12s, border-color .12s; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #2A303A; border-radius: 6px; }
+::-webkit-scrollbar-track { background: transparent; }

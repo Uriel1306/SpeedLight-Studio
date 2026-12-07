@@ -96,7 +96,7 @@ export function Review() {
                     <div className="flex flex-1 items-center gap-2 font-medium"><Bidi mono>{s.id}</Bidi>
                       <input aria-label={`כותרת ${s.id}`} maxLength={80} className="flex-1 rounded border border-ink-700 bg-ink-900 px-2 py-1 text-sm" value={titles[s.id] ?? s.title_he}
                         placeholder="ללא כותרת" onChange={(e) => setTitles((t) => ({ ...t, [s.id]: e.target.value }))} /></div>
-                    <Badge tone="info">ציון {s.virality}</Badge>
+                    <Badge tone="info">ציון <Bidi>{s.virality}</Bidi></Badge>
                   </div>
                   <p data-testid={`rationale-${s.id}`} className="mt-1 text-sm text-slate-300">{s.rationale_line}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
@@ -114,7 +114,7 @@ export function Review() {
 
           <Card className="space-y-2" data-testid="keeps">
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">קטעים שנשארו ({review?.keeps.length ?? 0}) · <span data-testid="total-dur">{totalSec.toFixed(1)} ש׳</span></h2>
+              <h2 className="font-semibold">קטעים שנשארו ({review?.keeps.length ?? 0}) · <span data-testid="total-dur"><Bidi mono>{totalSec.toFixed(1)}</Bidi> ש׳</span></h2>
               <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} />רק קטעים לבדיקה</label>
             </div>
             <ul className="max-h-96 space-y-1 overflow-auto">
@@ -125,16 +125,16 @@ export function Review() {
                 const eT = timeOf(k, "end", wordOf(k, "end", edits)) ?? k.end_sec;
                 const nudge = (e: Edge, d: number, label: string) => {
                   const w = wordOf(k, e, edits) + d;
-                  return <button type="button" aria-label={`${label} ${k.id}`} disabled={!canMove(all, idx, e, w, edits)} className="rounded border border-ink-700 px-1.5 text-xs disabled:opacity-30"
-                    onClick={() => move(k.id, e, w)}>{d < 0 ? "−1" : "+1"}</button>;
+                  return <button type="button" aria-label={`${label} ${k.id}`} disabled={!canMove(all, idx, e, w, edits)} className="min-w-[2rem] rounded border border-ink-700 bg-ink-800 px-1.5 py-0.5 text-xs hover:bg-ink-700 disabled:opacity-30"
+                    onClick={() => move(k.id, e, w)}><Bidi mono>{d < 0 ? "−1" : "+1"}</Bidi></button>;
                 };
                 return (
-                  <li key={k.id} onClick={(e) => fromRow(e, () => { setSelKeep(k.id); play(sT, eT); })} className={`cursor-pointer space-y-1 rounded px-2 py-1 text-sm hover:bg-ink-800 ${dropKeeps.has(k.id) ? "opacity-40" : ""}`}>
+                  <li key={k.id} onClick={(e) => fromRow(e, () => { setSelKeep(k.id); play(sT, eT); })} aria-current={selKeep === k.id ? "true" : undefined} className={`cursor-pointer space-y-1 rounded border-s-2 px-2 py-1 text-sm hover:bg-ink-800 ${selKeep === k.id ? "border-brand-400 bg-ink-800" : "border-transparent"} ${dropKeeps.has(k.id) ? "opacity-40" : ""}`}>
                     <div className="flex items-center gap-3">
                       <span role="img" aria-label={{ green: "ביטחון גבוה", yellow: "ביטחון בינוני", red: "ביטחון נמוך" }[k.confidence as "green" | "yellow" | "red"]} className={`h-2.5 w-2.5 rounded-full ${DOT[k.confidence as keyof typeof DOT]}`} />
                       <Bidi mono>{k.id}</Bidi>
                       <Bidi mono>{formatClock(sT)} – {formatClock(eT)}</Bidi>
-                      <span data-testid={`dur-${k.id}`} className="text-xs text-slate-400">{dur === null ? "" : `${dur.toFixed(1)} ש׳`}</span>
+                      <span data-testid={`dur-${k.id}`} className="text-xs text-slate-400">{dur === null ? "" : <><Bidi mono>{dur.toFixed(1)}</Bidi> ש׳</>}</span>
                       <span className="flex-1 truncate text-slate-400">{k.tags.map((t) => TAG_HE[t] ?? t).join(" · ")}</span>
                       <button className="text-brand-400 hover:underline" aria-label={`נגן ${k.id}`} onClick={() => { setSelKeep(k.id); play(sT, eT); }}>נגן</button>
                       <label className="flex items-center gap-1"><input type="checkbox" aria-label={`לכלול ${k.id}`} checked={!dropKeeps.has(k.id)} onChange={() => toggle(dropKeeps, k.id, setDropKeeps)} /></label>

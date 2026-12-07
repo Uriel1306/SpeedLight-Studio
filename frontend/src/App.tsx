@@ -56,7 +56,7 @@ export function App() {
         {screen === "review" && <Review />}
         {screen === "settings" && <Settings />}
       </main>
-      <footer data-testid="app-footer" className="border-t border-ink-700 bg-ink-900 px-6 py-1 text-center text-xs text-slate-400">{COPYRIGHT}</footer>
+      <footer data-testid="app-footer" className="border-t border-ink-700 bg-ink-900 px-6 py-1 text-center text-[11px] text-slate-500">{COPYRIGHT}</footer>
     </div>
   );
 }

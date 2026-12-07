@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from ..core import hardware, paths
+from ..core import hardware, paths, procs
 from ..core.atomic import ProjectLock
 from ..core.errors import Cancelled, EngineError
 from ..core.hardware import TierPlan
@@ -134,6 +134,7 @@ def reevaluate_tier(ctx: "JobContext", stage: str) -> None:
     ctx.plan = new
     hw = ctx.state.hardware
     hw.memory_tier, hw.cpu_threads = new.tier.value, new.cpu_threads
+    procs.set_ffmpeg_threads(hardware.ffmpeg_threads_for(new))
     hw.asr_chunk_min = (ctx.state.settings.asr_chunk_sec or new.asr_chunk_min * 60) / 60
     if new.tier != old.tier:
         ctx.emit("log", level="info", code="W_TIER_CHANGED",
@@ -238,6 +239,7 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
         ctx.state.hardware.asr_device, ctx.state.hardware.compute_type = prof.device, prof.compute_type
         ctx.state.hardware.memory_tier = pre.plan.tier.value
         ctx.state.hardware.cpu_threads = pre.plan.cpu_threads
+        procs.set_ffmpeg_threads(hardware.ffmpeg_threads_for(pre.plan))
         ctx.state.hardware.asr_chunk_min = (ctx.state.settings.asr_chunk_sec or pre.plan.asr_chunk_min * 60) / 60
         ctx.state.last_error = None
         ctx.save()

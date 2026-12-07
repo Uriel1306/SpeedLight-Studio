@@ -60,6 +60,13 @@ Legend: `[x]` done and Critic-approved. Workflow: Builder -> Critic -> tests -> 
 - [x] 32. **Free AI (Auto):** `auto_free` setting + toggle in Settings/Setup; Flash/Flash-Lite only (never Pro/Ultra), fall back on 429/404, 4-5 s window pacing, active model shown in the X-Ray drawer.
 - [x] 33. **>=80% overlap dedup** of Short candidates in the window merge (`|A∩B|/min(|A|,|B|)`, keep higher score, tie -> nearer window centre) + tests (near-identical, 45 s inside 65 s).
 - [x] 34. **Persona:** `editor_profile` (pacing, humor, tangents, hook style, conventions) + structured `shorts.few_shot` (`is_good` true/false, title, duration_sec, hook, transcript_excerpt, why_it_worked/why_it_failed) injected into the Shorts Hunter prompt; `scripts/extract_shorts_examples.py --input-dir --output`.
-- [ ] 35. Critic on all of the above (127.0.0.1 binding, Range safety, no key leaks, Hebrew coverage), full suites, HANDOFF with dev-server instructions + Rust/PyInstaller steps, commit.
+- [x] 35. Critic on all of the above (127.0.0.1 binding, Range safety, no key leaks, Hebrew coverage), full suites, HANDOFF with dev-server instructions + Rust/PyInstaller steps, commit.
 
 Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYRIGHT`); `productName`/`identifier` in `tauri.conf.json` stay ASCII (installer paths + app data dir), only the window title is Hebrew. The 100% Hebrew audit is `frontend/src/i18n/hebrewUi.test.ts` (TypeScript-AST scan of JSX text + label attributes; technical ids belong in `<Bidi>`). Dev bridge: `python -m podcast_engine dev-server` + `npm run dev`.
+
+## M11 - Production polish, Pro-NLE UI, crash-hardening
+- [x] 36. Studio palette (`#0B0D10` / `#13161C` / `#1B1F27`, one blue accent, green/amber/red only for status), global `tabular-nums`, compact player + nudgers, active-clip highlight, focus rings.
+- [x] 37. RTL audit: no physical directional classes (guard test `rtlClasses.test.ts`); ETA/durations/deltas/ids in `<Bidi>`; timeline stays `dir="ltr"`.
+- [x] 38. "התאמה אישית של העורכת" form (`patch_persona` IPC, whitelisted dotted fields, comment-preserving YAML round-trip, read-only engine-contract box) + tests.
+- [x] 39. Crash-hardening: FFmpeg thread caps by tier, encoder trial-probe (nvenc/qsv listed != usable), `E_NO_AUDIO`/`E_EMPTY_INPUT`/`E_CORRUPT_MEDIA`, disk-full mid-render -> `E_DISK_SPACE`, SSE stalled-client drop; `test_crash_hardening.py`.
+

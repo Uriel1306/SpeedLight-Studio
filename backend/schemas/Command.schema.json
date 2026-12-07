@@ -792,6 +792,74 @@
       "title": "LlmRef",
       "type": "object"
     },
+    "PatchPersona": {
+      "additionalProperties": false,
+      "description": "The 'customise the editor' form: only the editable persona fields (EDITABLE_PERSONA_FIELDS); the engine contract is not reachable from here.",
+      "properties": {
+        "fields": {
+          "additionalProperties": true,
+          "title": "Fields",
+          "type": "object"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "scope": {
+          "default": "app",
+          "title": "Scope",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "patch_persona",
+          "default": "patch_persona",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "title": "PatchPersona",
+      "type": "object"
+    },
     "Ping": {
       "additionalProperties": false,
       "properties": {
@@ -2150,6 +2218,7 @@
       "init": "#/$defs/Init",
       "list_models": "#/$defs/ListModels",
       "list_projects": "#/$defs/ListProjects",
+      "patch_persona": "#/$defs/PatchPersona",
       "ping": "#/$defs/Ping",
       "preview_request": "#/$defs/PreviewRequest",
       "preview_text": "#/$defs/PreviewText",
@@ -2226,6 +2295,9 @@
     },
     {
       "$ref": "#/$defs/SavePersona"
+    },
+    {
+      "$ref": "#/$defs/PatchPersona"
     },
     {
       "$ref": "#/$defs/GetAssetsMap"

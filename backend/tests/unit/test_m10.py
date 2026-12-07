@@ -137,3 +137,29 @@ def test_extract_shorts_examples_builds_a_validatable_draft():
         e["why_it_worked" if e["is_good"] else "why_it_failed"] = "כי"
     ok, errs = validate_persona_text(yaml.safe_dump(d, allow_unicode=True))
     assert ok and not errs
+
+
+def test_editor_form_patches_only_whitelisted_fields_keeps_comments_and_validates():
+    from pathlib import Path
+
+    from podcast_engine.ipc.handlers import Engine
+    from podcast_engine.models import ipc as mi
+    from podcast_engine.models.persona import patch_persona_text
+
+    text = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+    new = patch_persona_text(text, {"editor_profile.humor_tolerance": "high", "red_lines": ["  בלי פוליטיקה ", ""], "shorts.hook_rules": ["שאלה בשנייה הראשונה"]})
+    ok, errs = validate_persona_text(new)
+    assert ok and not errs and ok.editor_profile.humor_tolerance == "high" and ok.red_lines == ["בלי פוליטיקה"] and ok.shorts.hook_rules == ["שאלה בשנייה הראשונה"]
+    assert "# 5 = best Hebrew accuracy" in new and ok.asr.beam_size == 5            # comments and the engine-owned values survive
+    for forbidden in ("llm.provider", "asr.beam_size", "sponsors", "shorts.max_count", "show.name"):
+        try:
+            patch_persona_text(text, {forbidden: 1})
+            raise AssertionError(forbidden)
+        except ValueError:
+            pass
+    out: list[dict] = []
+    eng = Engine(out.append)
+    eng.handle(mi.PatchPersona(id="p", scope="app", fields={"editor_profile.humor_tolerance": "extreme"}))
+    assert out[-1]["type"] == "error" and out[-1]["code"] == "E_PERSONA_INVALID"
+    eng.handle(mi.PatchPersona(id="p2", scope="app", fields={"llm.provider": "anthropic"}))
+    assert out[-1]["code"] == "E_INVALID_ARGUMENT"

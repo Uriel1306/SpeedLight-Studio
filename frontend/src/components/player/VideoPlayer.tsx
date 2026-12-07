@@ -85,7 +85,7 @@ export function VideoPlayer({ src, range = null, cues = [], markers = [], loopab
   const pct = (x: number) => `${clamp(((x - lo) / span) * 100, 0, 100)}%`;
   if (!src) return <p className="text-sm text-slate-400">בחרו קטע, קליפ או קובץ תוצר כדי לנגן אותו כאן.</p>;
   return (
-    <div data-testid="player" tabIndex={0} onKeyDown={onKey} aria-label={label} className="space-y-2 rounded outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+    <div data-testid="player" tabIndex={0} onKeyDown={onKey} aria-label={label} className="space-y-1.5 rounded-md border border-ink-700 bg-ink-900 p-2 outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
       <video ref={ref} data-testid="review-player" src={src} className="w-full rounded bg-black" playsInline
              onTimeUpdate={onTime} onLoadedMetadata={(e) => setDur(e.currentTarget.duration)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={toggle}>
         {vtt && <track kind="subtitles" srcLang="he" label="עברית" src={vtt} default />}
@@ -98,9 +98,9 @@ export function VideoPlayer({ src, range = null, cues = [], markers = [], loopab
                className="absolute inset-0 h-3 w-full cursor-pointer opacity-0" />
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <button type="button" aria-label={playing ? "השהיה" : "ניגון"} className="rounded border border-ink-700 px-2 py-0.5" onClick={toggle}>{playing ? "⏸" : "▶"}</button>
-        <button type="button" aria-label="אחורה 5 שניות" className="rounded border border-ink-700 px-2 py-0.5" onClick={() => seek((ref.current?.currentTime ?? 0) - SKIP_SEC)}>−5</button>
-        <button type="button" aria-label="קדימה 5 שניות" className="rounded border border-ink-700 px-2 py-0.5" onClick={() => seek((ref.current?.currentTime ?? 0) + SKIP_SEC)}>+5</button>
+        <button type="button" aria-label={playing ? "השהיה" : "ניגון"} className="min-w-[2rem] rounded border border-ink-700 bg-ink-800 px-2 py-0.5 hover:bg-ink-700" onClick={toggle}>{playing ? "⏸" : "▶"}</button>
+        <button type="button" aria-label="אחורה 5 שניות" className="min-w-[2rem] rounded border border-ink-700 bg-ink-800 px-2 py-0.5 hover:bg-ink-700" onClick={() => seek((ref.current?.currentTime ?? 0) - SKIP_SEC)}><Bidi mono>−5</Bidi></button>
+        <button type="button" aria-label="קדימה 5 שניות" className="min-w-[2rem] rounded border border-ink-700 bg-ink-800 px-2 py-0.5 hover:bg-ink-700" onClick={() => seek((ref.current?.currentTime ?? 0) + SKIP_SEC)}><Bidi mono>+5</Bidi></button>
         <Bidi mono>{clockLabel(t - lo)} / {clockLabel(span)}</Bidi>
         <label className="flex items-center gap-1">מהירות
           <select aria-label="מהירות ניגון" value={rate} onChange={(e) => setRate(Number(e.target.value))} className="rounded border border-ink-700 bg-ink-900 px-1 py-0.5">

@@ -60,8 +60,16 @@
    "he": "תכנון קטעי התמלול נכשל",
    "retryable": false
   },
+  "E_CORRUPT_MEDIA": {
+   "he": "הקובץ פגום או שאינו קובץ וידאו/שמע תקין",
+   "retryable": false
+  },
   "E_DISK_SPACE": {
    "he": "אין מספיק מקום פנוי בדיסק",
+   "retryable": false
+  },
+  "E_EMPTY_INPUT": {
+   "he": "הקובץ ריק (0 בתים). ייתכן שההעתקה נכשלה, נסו להעתיק אותו מחדש",
    "retryable": false
   },
   "E_ENCODER_MISSING": {
@@ -114,6 +122,10 @@
   },
   "E_NOT_IMPLEMENTED": {
    "he": "הפעולה טרם מומשה",
+   "retryable": false
+  },
+  "E_NO_AUDIO": {
+   "he": "בסרטון אין רצועת שמע. הוסיפו קובץ שמע חיצוני או בחרו סרטון אחר",
    "retryable": false
   },
   "E_OUTPUT_LOCKED": {

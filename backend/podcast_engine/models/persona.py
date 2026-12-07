@@ -192,6 +192,39 @@ def cross_field_errors(p: Persona, min_fps: float = MIN_FPS_FOR_CHECKS) -> list[
     return out
 
 
+# What the "התאמה אישית של העורכת" form may change. Everything else (grounding ids, JSON schemas, Sponsor Shield, caps) is the engine contract.
+EDITABLE_PERSONA_FIELDS = {"audience", "pacing", "red_lines", "shorts.hook_rules", "editor_profile.pacing", "editor_profile.humor_tolerance",
+                           "editor_profile.tangent_strictness", "editor_profile.hook_style", "editor_profile.conventions"}
+
+
+def patch_persona_text(text: str, fields: dict) -> str:
+    """Round-trip (comments kept) YAML edit of the whitelisted dotted fields; the caller validates the result."""
+    import io
+
+    bad = set(fields) - EDITABLE_PERSONA_FIELDS
+    if bad:
+        raise ValueError(f"not editable: {sorted(bad)}")
+    y = YAML()
+    y.allow_unicode = True
+    y.width = 4096
+    doc = y.load(text) or {}
+    for dotted, value in fields.items():
+        if dotted.endswith(("red_lines", "hook_rules", "conventions")):
+            value = [str(v).strip() for v in (value or []) if str(v).strip()][:40]
+        elif isinstance(value, str):
+            value = " ".join(value.split())[:200]
+        node = doc
+        *path, leaf = dotted.split(".")
+        for part in path:
+            if not isinstance(node.get(part), dict):
+                node[part] = {}
+            node = node[part]
+        node[leaf] = value
+    buf = io.StringIO()
+    y.dump(doc, buf)
+    return buf.getvalue()
+
+
 def validate_persona_text(text: str, min_fps: float = MIN_FPS_FOR_CHECKS) -> tuple[Persona | None, list[dict]]:
     """Parse + validate YAML text. Returns (persona, []) or (None, [{path, code, he_message}, ...])."""
     try:

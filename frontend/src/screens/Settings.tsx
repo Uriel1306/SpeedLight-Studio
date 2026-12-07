@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { Badge, Bidi, Button, Card } from "../components/common/ui";
+import { EditorProfileForm } from "../components/settings/EditorProfileForm";
 import { ModelPicker } from "../components/settings/ModelPicker";
 import { APP_NAME, COPYRIGHT } from "../i18n/he";
 import { actions, nav, useApp } from "../stores/app";
@@ -53,6 +54,7 @@ export function Settings() {
         <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה</Button>
       </header>
       <Card className="space-y-3"><h2 className="font-semibold">בינה מלאכותית</h2><ModelPicker /></Card>
+      <EditorProfileForm />
       <YamlEditor which="persona" />
       <YamlEditor which="assets" />
       <Card className="text-sm text-slate-400" data-testid="about">

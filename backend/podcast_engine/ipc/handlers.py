@@ -293,6 +293,24 @@ class Engine:
         write_bytes_atomic(p, data)
         self.emit("persona_saved", re=c.id, path=str(p), sha256=_sha(data))
 
+    def on_patch_persona(self, c: m.PatchPersona) -> None:
+        from ..models.persona import patch_persona_text
+
+        text, _ = self._read_profile(c.scope, PERSONA_FILE)
+        try:
+            new = patch_persona_text(text, c.fields)
+        except ValueError:
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "fields"}) from None
+        persona, errors = validate_persona_text(new)
+        if persona is None or errors:
+            raise EngineError("E_PERSONA_INVALID", details={"errors": errors})
+        data = new.encode("utf-8")
+        p = self._profile_path(c.scope, PERSONA_FILE)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        write_bytes_atomic(p, data)
+        self.emit("persona_saved", re=c.id, path=str(p), sha256=_sha(data))
+        self.emit("persona", re=c.id, scope=c.scope, yaml_text=new, is_default=False, errors=[], parsed=persona.model_dump(mode="json"))
+
     def _assets_base(self, scope: str) -> Path:
         return paths.app_dirs().root if scope == "app" else Path(scope)
 

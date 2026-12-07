@@ -20,12 +20,12 @@ export function Badge({ tone = "neutral", children, title, testId }: { tone?: To
 }
 
 export function Button({ variant = "primary", className = "", ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger" }) {
-  const v = { primary: "bg-brand-600 hover:bg-brand-500 text-white", ghost: "bg-ink-800 hover:bg-ink-700 text-slate-200", danger: "bg-red-700 hover:bg-red-600 text-white" }[variant];
-  return <button {...p} className={`rounded-lg px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${v} ${className}`} />;
+  const v = { primary: "bg-brand-600 hover:bg-brand-500 text-white", ghost: "border border-ink-700 bg-ink-800 hover:bg-ink-700 text-slate-200", danger: "bg-red-700 hover:bg-red-600 text-white" }[variant];
+  return <button {...p} className={`rounded-md px-3.5 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${v} ${className}`} />;
 }
 
 export function Card({ children, className = "", ...rest }: { children: ReactNode; className?: string } & HTMLAttributes<HTMLElement>) {
-  return <section {...rest} className={`rounded-xl border border-ink-700 bg-ink-900 p-4 ${className}`}>{children}</section>;
+  return <section {...rest} className={`rounded-lg border border-ink-700 bg-ink-900 p-4 ${className}`}>{children}</section>;
 }
 
 export function Progress({ percent, tone = "info" }: { percent: number; tone?: Tone }) {

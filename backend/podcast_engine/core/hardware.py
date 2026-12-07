@@ -105,6 +105,15 @@ def tier_plan(ram_free_gb: float, physical_cores: int) -> TierPlan:
     return TierPlan(tier, ram_free_gb, cores, 25, 60, 3, True, 1.0)
 
 
+def ffmpeg_threads_for(plan: TierPlan) -> int:
+    """FFmpeg thread cap: an 8 GB laptop (LOW/STANDARD tier) must not get 16 decoder+encoder+filter pools of its own."""
+    if plan.tier is MemoryTier.LOW:
+        return min(2, plan.cpu_threads)
+    if plan.tier is MemoryTier.STANDARD:
+        return min(4, plan.cpu_threads)
+    return plan.cpu_threads
+
+
 FAKE_RAM_ENV = "PODCASTSTUDIO_FAKE_FREE_RAM_GB"      # test hook: pretend this much RAM is free (e.g. a 32 GB machine)
 
 
@@ -202,6 +211,10 @@ def preflight(*, project_dir: Path, sources: list[Path], duration_sec: float | N
     bad = [str(p) for p, ok in settled.items() if not ok]
     if bad:
         raise EngineError("E_INPUT_NOT_SETTLED", details={"files": bad})
+
+    empty = [str(s) for s in sources if Path(s).stat().st_size == 0]
+    if empty:
+        raise EngineError("E_EMPTY_INPUT", details={"files": empty})
 
     # 3. model
     if check_model and (asr_model is None or not (Path(asr_model) / "model.bin").is_file()
