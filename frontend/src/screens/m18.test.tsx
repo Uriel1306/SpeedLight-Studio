@@ -509,6 +509,20 @@ describe("Channel Style Intelligence: Settings + Review", () => {
     expect([ep.type, sh.type]).toEqual(["number", "number"]);
   });
 
+  it("Review offers to create missing titles from the finished cut and says why they are missing", async () => {
+    await boot([summary({ stage: "done", outputs: [master], thumbnail_path: ".studio/thumb.jpg" })]);
+    await act(async () => { await nav.open(DIR); });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+                 episode_title_ideas: [], youtube_description: "", warnings: ["W_IDEAS_QUOTA"],
+                 keeps: [{ id: "K01", start_sec: 0, end_sec: 60, confidence: "green", tags: [], w_start: 0, w_end: 600, start_opts: [], end_opts: [], alternatives: [] }],
+                 shorts: [{ id: "Short_01", title_he: "ישן", virality: 90, start_sec: 10, end_sec: 50, fit: "in_range", rationale_line: "x", thumbnail_path: null, title_ideas: [] }] });
+    await flush();
+    expect(screen.getByTestId("ideas-warning").textContent).toContain("מכסת Gemini");
+    await act(async () => { fireEvent.click(within(screen.getByTestId("titles-missing")).getByRole("button", { name: "צור כותרות" })); });
+    await flush();
+    expect(bridge.commands("generate_titles").at(-1)).toMatchObject({ project_dir: DIR });
+  });
+
   it("Review shows the episode title ideas (click copies), the YouTube description and per-Short ideas that set the title", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
@@ -743,6 +757,23 @@ describe("single-item Shorts add + מאגר למידה", () => {
     expect(screen.queryByTestId("perf-chart")).toBeNull();
   });
 
+  it("hover card shows both metrics and a readable date; the date range filters the plot", async () => {
+    await boot();
+    fireEvent.click(screen.getByRole("button", { name: "מאגר למידה" }));
+    await flush();
+    await emit({ type: "learning_catalog", total: 2, tiktok: 1, youtube: 1, rated: 0, items: [cat({ upload_date: "20260105", view_count: 500, like_count: 40 }), cat({ id: "y1", platform: "youtube", upload_date: "20260301", view_count: 9000, like_count: 300 })] });
+    fireEvent.change(screen.getByLabelText("מדד בגרף"), { target: { value: "likes" } });
+    fireEvent.mouseEnter(screen.getAllByTestId("perf-dot")[0]!);
+    const hover = screen.getByTestId("perf-hover").textContent ?? "";
+    expect(hover).toContain("2026-01-05");
+    expect(hover).toContain("צפיות"); expect(hover).toContain("לייקים");
+    expect(hover).toContain("500"); expect(hover).toContain("40");
+    fireEvent.change(screen.getByLabelText("מתאריך"), { target: { value: "2026-02-01" } });
+    expect(screen.getAllByTestId("perf-dot")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "אפס טווח" }));
+    expect(screen.getAllByTestId("perf-dot")).toHaveLength(2);
+  });
+
   it("resets AI ratings behind an inline confirm and opens the catalog folder", async () => {
     await boot();
     fireEvent.click(screen.getByRole("button", { name: "מאגר למידה" }));
@@ -802,5 +833,42 @@ describe("live model badges + prices", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "רענן מודלים ומחירים" })[0]!);
     await flush();
     expect(bridge.invoked.filter((i) => i.cmd === "list_models").pop()?.args).toMatchObject({ forceRefresh: true });
+  });
+  it("Review lists removed stretches with continuous numbers, restores them, trims a Short by a second and orders blocks", async () => {
+    await boot([summary({ stage: "done", outputs: [master] })]);
+    await act(async () => { await nav.open(DIR); });
+    const opts = (c: number) => [-2, -1, 0, 1, 2].map((d) => ({ w: c + d, t: (c + d) * 0.5 }));
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+                 episode_title_ideas: [], youtube_description: "", warnings: [], ideas_stale: true, restore_gaps: [], short_edges: {}, order_ids: [],
+                 suggested_order: ["K02", "K01"], reordered_blocks: [{ block_id: "K02", role: "cold_open", reason_he: "טיזר" }],
+                 gaps: [{ id: "G01", w_start: 100, w_end: 149, start_sec: 50, end_sec: 75 }],
+                 keeps: [{ id: "K01", start_sec: 0, end_sec: 50, confidence: "green", tags: [], w_start: 0, w_end: 99, start_opts: [], end_opts: [], alternatives: [] },
+                         { id: "K02", start_sec: 75, end_sec: 120, confidence: "green", tags: [], w_start: 150, w_end: 239, start_opts: [], end_opts: [], alternatives: [] }],
+                 shorts: [{ id: "Short_01", title_he: "קליפ", virality: 90, start_sec: 10, end_sec: 50, fit: "in_range", rationale_line: "x", thumbnail_path: null, title_ideas: [],
+                            w_start: 20, w_end: 100, start_opts: opts(20), end_opts: opts(100) }] });
+    await flush();
+    expect(screen.getByTestId("ideas-stale")).toBeInTheDocument();
+    const list = screen.getByTestId("keeps");
+    const rowsText = [...list.querySelectorAll("li")].map((li) => li.textContent ?? "");
+    expect(rowsText).toHaveLength(3);
+    expect(rowsText[1]).toContain("G01");
+    expect(rowsText[1]).toContain("הוסר");
+    expect((within(list).getByLabelText("לכלול G01") as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(within(list).getByLabelText("לכלול G01"));                                   // one click puts it back
+    expect(within(list).queryByText("הוסר")).toBeNull();
+    fireEvent.click(within(list).getByLabelText("AI", { exact: false }) as HTMLElement);
+    expect(within(list).getAllByRole("button", { name: /^הזז למעלה/ })).toHaveLength(2);        // arrows exist only in the AI order
+    fireEvent.click(within(list).getByLabelText("הזז למטה K02"), {});
+    fireEvent.click(screen.getByTestId("playlist-Short_01"));
+    await flush();
+    expect(screen.getByTestId("short-range-Short_01").textContent).toContain("0:10");
+    fireEvent.click(screen.getByLabelText("התחלה שנייה קדימה Short_01"));
+    expect(screen.getByTestId("short-range-Short_01").textContent).toContain("0:11");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" })); });
+    await flush();
+    const sent = bridge.commands("submit_review").at(-1) as { review: Record<string, unknown> };
+    expect(sent.review.restore_gaps).toEqual(["G01"]);
+    expect(sent.review.short_edges).toEqual({ Short_01: { start: 22 } });
+    expect((sent.review.order_ids as string[]).length).toBe(2);
   });
 });

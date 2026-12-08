@@ -39,6 +39,7 @@ def kept_words(tr: Transcript, omap: OffsetMap) -> list[tuple[Fraction, Fraction
         t1 = tb.frame_to_time((me if me is not None else ms) + 1, rate)
         seg = next(i for i, sg in enumerate(omap.segments) if sg.master_in <= ms < sg.master_in + sg.length)
         out.append((t0, max(t1, t0 + Fraction(1, 25)), w.text, seg))
+    out.sort(key=lambda x: x[0])                          # a re-ordered cut: master order, not transcript order
     return out
 
 
@@ -94,6 +95,53 @@ def write_srt(cues, rtl: bool = True, bom: bool = True) -> bytes:
     return (("\ufeff" if bom else "") + "\n".join(out)).encode("utf-8")
 
 
+ASS_VERTICAL_CHARS, ASS_HORIZONTAL_CHARS = 20, 38      # per line: ~18-22 characters keep a 56px line inside a 1080px-wide vertical frame
+
+
+def wrap_cue(text: str, width: int, max_lines: int = 2) -> list[list[str]]:
+    """Greedy word wrap into lines of at most `width` characters, grouped into chunks of at most `max_lines` lines: a long cue becomes several
+    short ones instead of one block that overflows the frame."""
+    lines: list[str] = []
+    cur = ""
+    for tok in text.split():
+        if cur and len(cur) + 1 + len(tok) > width:
+            lines.append(cur)
+            cur = tok
+        else:
+            cur = f"{cur} {tok}".strip()
+    if cur:
+        lines.append(cur)
+    return [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)] or [[]]
+
+
+def _ass_ts(t: Fraction) -> str:
+    cs = int(t * 100)
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def write_ass(cues, vertical: bool = True, rtl: bool = True) -> bytes:
+    """Burn-in subtitles as ASS: a fixed PlayRes (1080x1920 vertical / 1920x1080 horizontal), `WrapStyle: 2` (no automatic wrap: lines are ours),
+    bottom-centre `Alignment: 2` with `MarginV: 260` (above the app UI), font 56, at most 2 short lines per cue."""
+    w, h = (1080, 1920) if vertical else (1920, 1080)
+    width = ASS_VERTICAL_CHARS if vertical else ASS_HORIZONTAL_CHARS
+    head = ("[Script Info]\nScriptType: v4.00+\n" f"PlayResX: {w}\nPlayResY: {h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
+            "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, "
+            "StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+            "Style: Default,Arial,56,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,0,2,60,60,260,1\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    out = [head]
+    for a, b, lines in cues:
+        chunks = wrap_cue(" ".join(lines), width)
+        total = sum(len(" ".join(c)) for c in chunks) or 1
+        t = a
+        for c in chunks:
+            dt = (b - a) * Fraction(len(" ".join(c)), total)
+            body = "\\N".join((RLM + ln) if rtl else ln for ln in c)
+            out.append(f"Dialogue: 0,{_ass_ts(t)},{_ass_ts(t + dt)},Default,,0,0,0,,{body}\n")
+            t += dt
+    return ("\ufeff" + "".join(out)).encode("utf-8")
+
+
 def _hms(t: Fraction) -> str:
     s = int(t)
     return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
@@ -109,7 +157,8 @@ def write_txt(tr: Transcript, omap: OffsetMap, bom: bool = True) -> bytes:
         if not kept:
             continue
         mf = off.src_frame_to_master(omap, "V1", tb.time_to_frame(tb.float_to_fraction(kept[0].start), rate, "floor"))
-        lines.append(f"{LRI}[{_hms(tb.frame_to_time(mf, rate))}]{PDI} {RLM}{' '.join(w.text for w in kept)}")
+        lines.append((mf, f"{LRI}[{_hms(tb.frame_to_time(mf, rate))}]{PDI} {RLM}{' '.join(w.text for w in kept)}"))
+    lines = [ln for _, ln in sorted(lines, key=lambda x: x[0])]
     return (("\ufeff" if bom else "") + "\n".join(lines) + "\n").encode("utf-8")
 
 

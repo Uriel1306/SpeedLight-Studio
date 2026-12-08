@@ -14,10 +14,15 @@ import { cutMarkers, parseSrt, type Cue } from "../lib/player";
 import { actions, nav, useApp } from "../stores/app";
 import { metricStrip } from "../stores/metrics";
 import type { ProjectSummary } from "../types/protocol";
-import { canMove, durationOf, editsPayload, timeOf, wordOf, type Edge, type Edits } from "./reviewEdit";
+import { canMove, durationOf, editsPayload, timeOf, wordOf, type Edge, type Edits, type ReviewKeepT } from "./reviewEdit";
 
 const DOT = { green: "bg-ok", yellow: "bg-warn", red: "bg-bad" } as const;
 const FULL = "__full__";
+
+type Gap = { id: string; w_start: number; w_end: number; start_sec: number; end_sec: number };
+type Opt = { w: number; t: number };
+type ShortEdits = Record<string, { start?: number; end?: number }>;
+type Row = { kind: "keep"; k: ReviewKeepT; n: number; t: number } | { kind: "gap"; g: Gap; n: number; t: number };
 
 type StageSrc = { kind: "file"; path: string; srt: string | null; label: string } | { kind: "preview"; loop: boolean } | null;
 
@@ -67,7 +72,7 @@ function PlaylistRow({ id, active, thumb, alt, sec, title, badge, dim, onClick }
 }
 
 export function Review() {
-  const { currentDir, projects, metrics, review, preview, submitting, pausedForReview } = useApp();
+  const { currentDir, projects, metrics, review, preview, submitting, pausedForReview, lastError } = useApp();
   const p = projects.find((x) => x.dir === currentDir) ?? null;
   const m = currentDir ? metrics[currentDir] ?? null : null;
   const [moreOpen, setMoreOpen] = useState(false);
@@ -76,6 +81,12 @@ export function Review() {
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [edits, setEdits] = useState<Edits>({});
   const [titles, setTitles] = useState<Record<string, string>>({});
+  const [restoreGaps, setRestoreGaps] = useState<Set<string>>(new Set());
+  const [shortEdits, setShortEdits] = useState<ShortEdits>({});
+  const [orderMode, setOrderMode] = useState<"chrono" | "ai">("chrono");
+  const [order, setOrder] = useState<string[]>([]);
+  const [titlesBusy, setTitlesBusy] = useState(false);
+  useEffect(() => setTitlesBusy(false), [review, lastError]);                    // a refreshed review or an error ends the wait
   const [sel, setSel] = useState<string>(FULL);
   const [stage, setStage] = useState<StageSrc>(null);
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
@@ -91,6 +102,11 @@ export function Review() {
     setDropShorts(new Set(review?.drop_shorts ?? []));
     setEdits({});
     setTitles({});
+    setRestoreGaps(new Set(review?.restore_gaps ?? []));
+    setShortEdits((review?.short_edges ?? {}) as ShortEdits);
+    const saved = review?.order_ids ?? [];
+    setOrderMode(saved.length ? "ai" : "chrono");
+    setOrder(saved.length ? saved : review?.suggested_order ?? []);
   }, [review]);
   useEffect(() => {
     if (!preview) return setPreviewSrc(null);
@@ -98,8 +114,48 @@ export function Review() {
   }, [preview]);
 
   const all = useMemo(() => review?.keeps ?? [], [review]);
-  const keeps = useMemo(() => all.filter((k) => !onlyFlagged || k.confidence !== "green"), [all, onlyFlagged]);
+  const gaps = useMemo(() => (review?.gaps ?? []) as unknown as Gap[], [review]);
+  const suggested = review?.suggested_order ?? [];
+  const chronIds = useMemo(() => all.map((k) => k.id), [all]);
+  const normOrder = useMemo(() => [...order.filter((id) => chronIds.includes(id)), ...chronIds.filter((id) => !order.includes(id))], [order, chronIds]);
+  const roleOf = (id: string) => ((review?.reordered_blocks ?? []) as unknown as { block_id: string; role: string }[]).find((b) => b.block_id === id)?.role;
+  const rows = useMemo<Row[]>(() => {
+    const byId = new Map(all.map((k) => [k.id, k]));
+    const base: Omit<Row, "n">[] = orderMode === "ai"
+      ? normOrder.flatMap((id) => { const k = byId.get(id); return k ? [{ kind: "keep" as const, k, t: k.start_sec }] : []; })
+      : [...all.map((k) => ({ kind: "keep" as const, k, t: k.start_sec })), ...gaps.map((g) => ({ kind: "gap" as const, g, t: g.start_sec }))].sort((a, b) => a.t - b.t);
+    return (base.map((r, i) => ({ ...r, n: i + 1 })) as Row[]).filter((r) => !onlyFlagged || (r.kind === "keep" && r.k.confidence !== "green"));
+  }, [all, gaps, orderMode, normOrder, onlyFlagged]);
+  const cueTextAt = (t: number) => (review?.cues ?? []).find((c) => c.start <= t + 0.01 && c.end > t)?.text ?? "";
+  const moveBlock = (id: string, d: -1 | 1) => setOrder(() => {
+    const cur = [...normOrder];
+    const i = cur.indexOf(id);
+    const j = i + d;
+    if (i < 0 || j < 0 || j >= cur.length) return cur;
+    [cur[i], cur[j]] = [cur[j]!, cur[i]!];
+    return cur;
+  });
+  const chooseOrder = (m: "chrono" | "ai") => { setOrderMode(m); if (m === "ai" && !order.length) setOrder(suggested.length ? suggested : chronIds); };
+  const orderPayload = orderMode === "ai" ? normOrder : [];
   const shorts = review?.shorts ?? [];
+  const shortWord = (s: (typeof shorts)[number], side: Edge) => shortEdits[s.id]?.[side] ?? (side === "start" ? s.w_start : s.w_end);
+  const shortTime = (s: (typeof shorts)[number], side: Edge) => (((side === "start" ? s.start_opts : s.end_opts) ?? []) as unknown as Opt[]).find((o) => o.w === shortWord(s, side))?.t ?? (side === "start" ? s.start_sec : s.end_sec);
+  /** The offered word nearest to one second earlier/later than the current edge (null when none, or when the Short would drop under 3 s). */
+  const trimTo = (s: (typeof shorts)[number], side: Edge, dir: -1 | 1): Opt | null => {
+    const cur = shortTime(s, side);
+    const pool = (((side === "start" ? s.start_opts : s.end_opts) ?? []) as unknown as Opt[]).filter((o) => (dir < 0 ? o.t < cur - 0.05 : o.t > cur + 0.05));
+    const best = pool.sort((a, b) => Math.abs(a.t - (cur + dir)) - Math.abs(b.t - (cur + dir)))[0] ?? null;
+    if (!best) return null;
+    const a = side === "start" ? best.t : shortTime(s, "start");
+    const b = side === "end" ? best.t : shortTime(s, "end");
+    return b - a >= 3 ? best : null;
+  };
+  const trimShort = (s: (typeof shorts)[number], side: Edge, dir: -1 | 1) => {
+    const o = trimTo(s, side, dir);
+    if (!o) return;
+    setShortEdits((cur) => ({ ...cur, [s.id]: { ...cur[s.id], [side]: o.w } }));
+    if (stage?.kind === "preview") playSource(side === "start" ? o.t : shortTime(s, "start"), side === "end" ? o.t : shortTime(s, "end"), true);
+  };
   const short = sel === FULL ? null : shorts.find((s) => s.id === sel) ?? null;
   const outKey = p?.outputs.map((o) => `${o.path}:${o.mtime}:${o.size}`).join("|") ?? "";
 
@@ -133,13 +189,16 @@ export function Review() {
   };
   const sameSet = (a: Set<string>, b: string[]) => a.size === b.length && b.every((x) => a.has(x));
   const titleChanged = (id: string, orig: string) => titles[id] !== undefined && titles[id]!.trim() !== orig;
-  const totalSec = all.filter((k) => !dropKeeps.has(k.id)).reduce((t, k) => t + (durationOf(k, edits) ?? k.end_sec - k.start_sec), 0);
+  const totalSec = all.filter((k) => !dropKeeps.has(k.id)).reduce((t, k) => t + (durationOf(k, edits) ?? k.end_sec - k.start_sec), 0)
+    + gaps.filter((g) => restoreGaps.has(g.id)).reduce((t, g) => t + (g.end_sec - g.start_sec), 0);
   const toggle = (set: Set<string>, id: string, fn: (s: Set<string>) => void) => { const n = new Set(set); n.has(id) ? n.delete(id) : n.add(id); fn(n); };
   const dirty = !!review && (!sameSet(dropKeeps, review.drop_keeps) || !sameSet(dropShorts, review.drop_shorts) || Object.keys(edits).length > 0
-    || review.shorts.some((s) => titleChanged(s.id, s.title_he)));
+    || review.shorts.some((s) => titleChanged(s.id, s.title_he))
+    || !sameSet(restoreGaps, review.restore_gaps ?? []) || JSON.stringify(shortEdits) !== JSON.stringify(review.short_edges ?? {})
+    || orderPayload.join() !== (review.order_ids ?? []).join());
   const submit = () => {
     const shortTitles = Object.fromEntries((review?.shorts ?? []).map((s) => [s.id, (titles[s.id] ?? s.title_he).trim() || s.title_he]));
-    void actions.submitReview([...dropKeeps], [...dropShorts], editsPayload(all, edits), shortTitles);
+    void actions.submitReview([...dropKeeps], [...dropShorts], editsPayload(all, edits), shortTitles, { restore_gaps: [...restoreGaps], short_edges: shortEdits, order_ids: orderPayload });
   };
   const fromRow = (e: React.MouseEvent, fn: () => void) => { if (!(e.target as HTMLElement).closest("button,input,select,label,a")) fn(); };      // a click anywhere on the row plays it
   const clipCues = useMemo(() => (preview ? (review?.cues ?? []).map((c) => ({ ...c, start: c.start - preview.src_in, end: c.end - preview.src_in })) : []), [review, preview]);
@@ -156,7 +215,7 @@ export function Review() {
   };
   const playKeep = (id: string) => { const k = tlKeeps.find((x) => x.id === id); if (k) { setSelKeep(id); playSource(k.start, k.end, false); } };
   useEffect(() => { if (selKeep) document.querySelector(`[data-keep="${selKeep}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [selKeep]);
-  const allDropped = !!review && review.keeps.length > 0 && review.keeps.every((k) => dropKeeps.has(k.id));
+  const allDropped = !!review && review.keeps.length > 0 && review.keeps.every((k) => dropKeeps.has(k.id)) && restoreGaps.size === 0;
   const strip = m ? metricStrip(m) : null;
   const canMore = !!p && p.stage === "done" && p.outputs.some((o) => o.kind === "master");
   const projectThumb = p?.thumbnail_path ? inProject(p.dir, p.thumbnail_path) : null;
@@ -187,6 +246,25 @@ export function Review() {
         </div>
       </header>
       {moreOpen && p && <MoreShortsPanel p={p} onClose={() => setMoreOpen(false)} />}
+      {canMore && review && !(review.episode_title_ideas?.length || review.youtube_description || review.shorts.some((s) => (s.title_ideas ?? []).length)) && (
+        <div data-testid="titles-missing" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-brand-500/10 p-3 text-sm text-slate-200 ring-1 ring-inset ring-brand-400/20">
+          <span>אין עדיין רעיונות לכותרות לפרק ולשורטס. אפשר לייצר אותם עכשיו מהחיתוך הקיים, בלי לחתוך מחדש.</span>
+          <Button variant="ghost" disabled={titlesBusy || !currentDir} onClick={() => { if (!currentDir) return; setTitlesBusy(true); void actions.send({ type: "generate_titles", project_dir: currentDir } as never); }}>
+            {titlesBusy ? "מייצר כותרות…" : "צור כותרות"}
+          </Button>
+        </div>
+      )}
+      {(review?.warnings ?? []).filter((w) => w === "W_IDEAS_QUOTA" || w === "W_IDEAS_SKIPPED").map((w) => (
+        <p key={w} role="alert" data-testid="ideas-warning" className="rounded-lg bg-yellow-500/10 p-3 text-sm text-yellow-200 ring-1 ring-inset ring-yellow-400/20">⚠ {codeText(w)}</p>
+      ))}
+      {canMore && review?.ideas_stale && (
+        <div data-testid="ideas-stale" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-brand-500/10 p-3 text-sm text-slate-200 ring-1 ring-inset ring-brand-400/20">
+          <span>מדריך הסגנון או הדירוגים התעדכנו אחרי שנוצרו הכותרות. החיתוך נשמר כמו שהוא: אפשר לרענן רק את הכותרות.</span>
+          <Button variant="ghost" disabled={titlesBusy || !currentDir} onClick={() => { if (!currentDir) return; setTitlesBusy(true); void actions.send({ type: "generate_titles", project_dir: currentDir } as never); }}>
+            {titlesBusy ? "מרענן כותרות…" : "רענן כותרות"}
+          </Button>
+        </div>
+      )}
       {review?.warnings?.includes("W_AUDIO_SYNC_LOW") && <p role="alert" data-testid="sync-warning" className="rounded-lg bg-yellow-500/10 p-3 text-sm text-yellow-200 ring-1 ring-inset ring-yellow-400/20">⚠ {codeText("W_AUDIO_SYNC_LOW")}</p>}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -201,7 +279,20 @@ export function Review() {
               <div className="flex flex-wrap items-center gap-2">
                 <Bidi mono>{short.id}</Bidi>
                 <Badge tone="info">ציון <Bidi>{short.virality}</Bidi></Badge>
-                <span className="text-[12px] text-slate-500"><Bidi mono>{formatClock(short.start_sec)} – {formatClock(short.end_sec)}</Bidi></span>
+                <span data-testid={`short-range-${short.id}`} className="text-[12px] text-slate-500"><Bidi mono>{formatClock(shortTime(short, "start"))} – {formatClock(shortTime(short, "end"))}</Bidi></span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-400">
+                {(["start", "end"] as const).map((side) => (
+                  <span key={side} className="flex items-center gap-1.5">
+                    <span>{side === "start" ? "התחלה:" : "סיום:"}</span>
+                    {([-1, 1] as const).map((d) => (
+                      <button key={d} type="button" aria-label={`${side === "start" ? "התחלה" : "סיום"} ${d < 0 ? "שנייה אחורה" : "שנייה קדימה"} ${short.id}`} disabled={!trimTo(short, side, d)}
+                              onClick={() => trimShort(short, side, d)} className="min-w-[2.25rem] rounded-md bg-ink-800 px-1.5 py-0.5 text-[12px] shadow-hair hover:bg-ink-750 disabled:opacity-30">
+                        <Bidi mono>{d < 0 ? "−1 ש׳" : "+1 ש׳"}</Bidi>
+                      </button>
+                    ))}
+                  </span>
+                ))}
               </div>
               <input aria-label={`כותרת ${short.id}`} maxLength={80} value={titles[short.id] ?? short.title_he} placeholder="ללא כותרת" dir="auto"
                      onChange={(e) => setTitles((t) => ({ ...t, [short.id]: e.target.value }))}
@@ -215,7 +306,7 @@ export function Review() {
               <p data-testid={`rationale-${short.id}`} className="text-[13px] leading-relaxed text-slate-300">{short.rationale_line}</p>
               <div className="flex flex-wrap items-center gap-3 border-t border-white/[0.05] pt-3 text-[13px]">
                 <label className="flex items-center gap-1.5"><input type="checkbox" aria-label={`לכלול ${short.id}`} checked={!dropShorts.has(short.id)} onChange={() => toggle(dropShorts, short.id, setDropShorts)} />לכלול בייצוא</label>
-                <Button variant="ghost" onClick={() => playSource(short.start_sec, short.end_sec, true)}>תצוגה מקדימה מהמקור</Button>
+                <Button variant="ghost" onClick={() => playSource(shortTime(short, "start"), shortTime(short, "end"), true)}>תצוגה מקדימה מהמקור</Button>
               </div>
             </Card>
           ) : (
@@ -238,8 +329,32 @@ export function Review() {
                   <h2 className="text-[15px] font-semibold">קטעים שנשארו ({review.keeps.length}) · <span data-testid="total-dur"><Bidi mono>{totalSec.toFixed(1)}</Bidi> ש׳</span></h2>
                   <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} />רק קטעים לבדיקה</label>
                 </div>
+                <div role="radiogroup" aria-label="סדר הקטעים" className="flex flex-wrap items-center gap-4 text-[13px]">
+                  <label className="flex items-center gap-1.5"><input type="radio" name="block-order" checked={orderMode === "chrono"} onChange={() => chooseOrder("chrono")} />סדר כרונולוגי</label>
+                  <label className="flex items-center gap-1.5"><input type="radio" name="block-order" checked={orderMode === "ai"} onChange={() => chooseOrder("ai")} />הצעת סדר של ה-AI (כולל פתיח)</label>
+                  {orderMode === "ai" && !suggested.length && <span className="text-[12px] text-slate-500">ה-AI לא הציע שינוי סדר: אפשר לסדר ידנית עם החיצים.</span>}
+                </div>
                 <ul className="max-h-[28rem] space-y-1 overflow-auto">
-                  {keeps.map((k) => {
+                  {rows.map((row) => {
+                    if (row.kind === "gap") {
+                      const g = row.g;
+                      const on = restoreGaps.has(g.id);
+                      return (
+                        <li key={g.id} data-gap={g.id} className={`space-y-1 rounded-md border-s-2 border-transparent px-2.5 py-1.5 text-[13px] hover:bg-white/[0.04] ${on ? "" : "opacity-60"}`}>
+                          <div className="flex items-center gap-3">
+                            <span className="w-6 text-end text-[12px] text-slate-500"><Bidi mono>{row.n}</Bidi></span>
+                            <Bidi mono>{g.id}</Bidi>
+                            <Bidi mono>{formatClock(g.start_sec)} – {formatClock(g.end_sec)}</Bidi>
+                            <span className="text-[12px] text-slate-400"><Bidi mono>{(g.end_sec - g.start_sec).toFixed(1)}</Bidi> ש׳</span>
+                            <span className="flex-1 truncate text-slate-500" dir="auto">{cueTextAt(g.start_sec)}</span>
+                            {!on && <Badge>הוסר</Badge>}
+                            <button className="text-brand-400 hover:underline" aria-label={`נגן ${g.id}`} onClick={() => { setSelKeep(null); playSource(g.start_sec, g.end_sec, false); }}>נגן</button>
+                            <label className="flex items-center gap-1"><input type="checkbox" aria-label={`לכלול ${g.id}`} checked={on} onChange={() => toggle(restoreGaps, g.id, setRestoreGaps)} /></label>
+                          </div>
+                        </li>
+                      );
+                    }
+                    const k = row.k;
                     const idx = all.indexOf(k);
                     const dur = durationOf(k, edits);
                     const sT = timeOf(k, "start", wordOf(k, "start", edits)) ?? k.start_sec;
@@ -255,12 +370,20 @@ export function Review() {
                           className={`cursor-pointer space-y-1 rounded-md border-s-2 px-2.5 py-1.5 text-[13px] hover:bg-white/[0.04] ${selKeep === k.id ? "border-brand-400 bg-ink-800" : "border-transparent"} ${dropKeeps.has(k.id) ? "opacity-40" : ""}`}>
                         <div className="flex items-center gap-3">
                           <span role="img" aria-label={{ green: "ביטחון גבוה", yellow: "ביטחון בינוני", red: "ביטחון נמוך" }[k.confidence as "green" | "yellow" | "red"]} className={`h-2.5 w-2.5 rounded-full ${DOT[k.confidence as keyof typeof DOT]}`} />
+                          <span className="w-6 text-end text-[12px] text-slate-500"><Bidi mono>{row.n}</Bidi></span>
                           <Bidi mono>{k.id}</Bidi>
+                          {roleOf(k.id) === "cold_open" && <Badge tone="info">פתיח</Badge>}
                           <Bidi mono>{formatClock(sT)} – {formatClock(eT)}</Bidi>
                           <span data-testid={`dur-${k.id}`} className="text-[12px] text-slate-400">{dur === null ? "" : <><Bidi mono>{dur.toFixed(1)}</Bidi> ש׳</>}</span>
                           <span className="flex-1 truncate text-slate-400">{k.tags.map((t) => TAG_HE[t] ?? t).join(" · ")}</span>
                           <button className="text-brand-400 hover:underline" aria-label={`נגן ${k.id}`} onClick={go}>נגן</button>
                           <label className="flex items-center gap-1"><input type="checkbox" aria-label={`לכלול ${k.id}`} checked={!dropKeeps.has(k.id)} onChange={() => toggle(dropKeeps, k.id, setDropKeeps)} /></label>
+                          {orderMode === "ai" && (
+                            <span className="flex gap-0.5">
+                              <button type="button" aria-label={`הזז למעלה ${k.id}`} disabled={row.n === 1} onClick={() => moveBlock(k.id, -1)} className="rounded bg-ink-800 px-1.5 text-[12px] disabled:opacity-30">↑</button>
+                              <button type="button" aria-label={`הזז למטה ${k.id}`} disabled={row.n === rows.length} onClick={() => moveBlock(k.id, 1)} className="rounded bg-ink-800 px-1.5 text-[12px] disabled:opacity-30">↓</button>
+                            </span>
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 pe-5 text-[12px] text-slate-400">
                           <span>התחלה:</span>{nudge("start", -1, "התחלה מילה אחורה")}{nudge("start", 1, "התחלה מילה קדימה")}
@@ -326,7 +449,7 @@ export function Review() {
               {shorts.length > 0 && <li className="px-2 pb-1 pt-3 text-[11px] font-medium text-slate-500">שורטס</li>}
               {shorts.map((s) => (
                 <PlaylistRow key={s.id} id={s.id} active={sel === s.id} thumb={s.thumbnail_path && p ? inProject(p.dir, s.thumbnail_path) : null} alt={titles[s.id] ?? s.title_he}
-                             sec={s.end_sec - s.start_sec} dim={dropShorts.has(s.id)} onClick={() => select(s.id)}
+                             sec={shortTime(s, "end") - shortTime(s, "start")} dim={dropShorts.has(s.id)} onClick={() => select(s.id)}
                              title={(titles[s.id] ?? s.title_he) || s.id}
                              badge={<><Badge tone={s.virality >= 80 ? "ok" : "info"}>ציון <Bidi>{s.virality}</Bidi></Badge>{fileOf(p, s.id) ? <Badge>מוכן</Badge> : null}{dropShorts.has(s.id) && <Badge tone="warn">לא ייוצא</Badge>}</>} />
               ))}

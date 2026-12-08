@@ -123,6 +123,18 @@ def has_free_tier(model_id: str) -> bool | None:
     return bool(r["has_free_tier"]) if r else None
 
 
+def is_free_model(model_id: str) -> bool:
+    """The ONE free/paid rule for the model list, the free rotation and the ₪0 gate: the live pricing cache first; for a model the cache has not
+    seen yet, the same name rule `llm_client.enrich` uses. (A split rule made the rotation pick a model that the gate then refused.)"""
+    c = has_free_tier(model_id)
+    if c is not None:
+        return c
+    from .llm_client import _PAID_RE
+
+    mid = (model_id or "").lower().removeprefix("models/")
+    return mid.startswith("gemini") and not _PAID_RE.search(mid)
+
+
 def get_all_model_rates(model_ids: list[str] | None = None, usd_to_ils: float | None = None) -> dict[str, dict]:
     """{model_id: {input_usd, output_usd, input_ils, output_ils, has_free_tier}}: the one source for the engine AND the UI.
     `model_ids` = the live-discovered models (resolved with the same rules as billing); omitted = everything cached."""
@@ -204,7 +216,7 @@ def check(model: str | None = None) -> None:
     """Before every Gemini call (no network touched): cap None = unlimited; cap 0 = only models with a free tier; else refuse once spent."""
     d = read()
     cap = d["cap_ils"]
-    if cap == 0 and has_free_tier(model or "") is not True:
+    if cap == 0 and not is_free_model(model or ""):
         raise EngineError("E_BUDGET_CAP_REACHED", "תקרת התקציב היא ₪0: מותרים רק מודלים חינמיים. בחרו מודל חינמי או הגדילו את התקרה בהגדרות.",
                           details={"spent_ils": d["spent_ils"], "cap_ils": cap, "model": model})
     if cap is not None and cap > 0 and d["spent_ils"] >= cap:

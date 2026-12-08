@@ -87,9 +87,9 @@ export function EditorProfileForm() {
       <section data-testid="tech-strip" className="space-y-2 border-t border-ink-700 pt-3">
         <h3 className="text-[13px] font-semibold text-slate-100">מדדים טכניים</h3>
         <div className="grid gap-3 md:grid-cols-4">
-          <NumberRange label="אורך שורט" unit=" שניות" min={15} max={180} step={5} low={t.dur[0]} high={t.dur[1]}
-                       onChange={(lo, hi) => hi - lo >= 10 && setTech("dur")([lo, hi])} />
-          <NumberRange label="כמות שורטס לפרק" min={1} max={20} low={t.count[0]} high={t.count[1]} onChange={(lo, hi) => setTech("count")([lo, hi])} />
+          <NumberRange clamp label="אורך שורט" unit=" שניות" min={15} max={180} step={5} low={t.dur[0]} high={t.dur[1]}
+                       onChange={(lo, hi) => { const l = Math.min(lo, 170); setTech("dur")([l, Math.max(hi, l + 10)]); }} />
+          <NumberRange clamp label="כמות שורטס לפרק" min={1} max={20} low={t.count[0]} high={t.count[1]} onChange={(lo, hi) => setTech("count")([lo, Math.max(lo, hi)])} />
           <NumberField label="כמות רעיונות לכותרות פודקאסט" min={0} max={20} value={t.eps} onChange={setTech("eps")} />
           <NumberField label="כמות רעיונות לכותרות לכל שורט" min={0} max={10} value={t.sps} onChange={setTech("sps")} />
           <div className="space-y-1 text-[12px]">

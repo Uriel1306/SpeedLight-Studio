@@ -366,6 +366,11 @@
       "title": "Episode Title Ideas",
       "type": "array"
     },
+    "ideas_key": {
+      "default": "",
+      "title": "Ideas Key",
+      "type": "string"
+    },
     "inserts": {
       "default": [],
       "items": {
@@ -398,6 +403,14 @@
       "title": "Mode",
       "type": "string"
     },
+    "ordered_block_ids": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Ordered Block Ids",
+      "type": "array"
+    },
     "rejected_shorts": {
       "default": [],
       "items": {
@@ -405,6 +418,15 @@
         "type": "object"
       },
       "title": "Rejected Shorts",
+      "type": "array"
+    },
+    "reordered_blocks": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Reordered Blocks",
       "type": "array"
     },
     "schema_version": {
@@ -440,6 +462,14 @@
         "$ref": "#/$defs/SponsorBlock"
       },
       "title": "Sponsor Blocks",
+      "type": "array"
+    },
+    "suggested_order": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Suggested Order",
       "type": "array"
     },
     "unresolved_lines": {

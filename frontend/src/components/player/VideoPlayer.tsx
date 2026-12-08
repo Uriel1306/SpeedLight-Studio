@@ -68,8 +68,9 @@ export function VideoPlayer({ src, range = null, cues = [], markers = [], loopab
   }, [src, lo, range?.end]);
   useEffect(() => {                                            // the cue track follows the toggle
     const tracks = ref.current?.textTracks;
-    if (tracks) for (let i = 0; i < tracks.length; i++) tracks[i]!.mode = subs ? "showing" : "hidden";
+    if (tracks) for (let i = 0; i < tracks.length; i++) tracks[i]!.mode = "hidden";      // the overlay below draws the cue: one fixed baseline, never a jumping native box
   }, [subs, vtt]);
+  const activeCue = subs ? cues.find((c) => t >= c.start && t < c.end) : undefined;
 
   const onTime = () => {
     const v = ref.current;
@@ -94,10 +95,15 @@ export function VideoPlayer({ src, range = null, cues = [], markers = [], loopab
   return (
     <div data-testid="player" tabIndex={0} onKeyDown={onKey} aria-label={label}
          className={`overflow-hidden rounded-xl bg-black outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${playing ? "shadow-glow" : "shadow-elev-2"}`}>
+      <div className="relative">
       <video ref={ref} data-testid="review-player" src={src} className="aspect-video w-full bg-black" playsInline
              onTimeUpdate={onTime} onLoadedMetadata={(e) => setDur(e.currentTarget.duration)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={toggle}>
         {vtt && <track kind="subtitles" srcLang="he" label="עברית" src={vtt} default />}
       </video>
+      <div data-testid="caption-overlay" className="pointer-events-none absolute inset-x-4 bottom-12 flex h-16 flex-col justify-end">
+        {activeCue && <p dir="auto" className="line-clamp-2 text-center text-[15px] font-semibold leading-snug text-white [text-shadow:0_1px_3px_#000]">{activeCue.text}</p>}
+      </div>
+      </div>
       <div className="space-y-1.5 bg-ink-900 px-3 pb-2 pt-1.5">
         <div dir="ltr" className="relative h-3">                       {/* time runs left to right, like the media itself */}
           <div className="absolute inset-x-0 top-1 h-1 rounded-full bg-white/[0.1]" />

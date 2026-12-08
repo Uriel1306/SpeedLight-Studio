@@ -4183,6 +4183,15 @@
           "title": "Episode Title Ideas",
           "type": "array"
         },
+        "gaps": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Gaps",
+          "type": "array"
+        },
         "id": {
           "anyOf": [
             {
@@ -4194,6 +4203,11 @@
           ],
           "default": null,
           "title": "Id"
+        },
+        "ideas_stale": {
+          "default": false,
+          "title": "Ideas Stale",
+          "type": "boolean"
         },
         "job": {
           "anyOf": [
@@ -4221,6 +4235,14 @@
           "title": "Markers",
           "type": "array"
         },
+        "order_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Order Ids",
+          "type": "array"
+        },
         "project_dir": {
           "title": "Project Dir",
           "type": "string"
@@ -4236,6 +4258,29 @@
           ],
           "default": null,
           "title": "Re"
+        },
+        "reordered_blocks": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Reordered Blocks",
+          "type": "array"
+        },
+        "restore_gaps": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Restore Gaps",
+          "type": "array"
+        },
+        "short_edges": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Short Edges",
+          "type": "object"
         },
         "shorts": {
           "items": {
@@ -4253,6 +4298,14 @@
             "$ref": "#/$defs/ReviewSpan"
           },
           "title": "Sponsor Blocks",
+          "type": "array"
+        },
+        "suggested_order": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Suggested Order",
           "type": "array"
         },
         "ts": {
@@ -4415,6 +4468,15 @@
     "ReviewShort": {
       "additionalProperties": false,
       "properties": {
+        "end_opts": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "End Opts",
+          "type": "array"
+        },
         "end_sec": {
           "title": "End Sec",
           "type": "number"
@@ -4430,6 +4492,15 @@
         "rationale_line": {
           "title": "Rationale Line",
           "type": "string"
+        },
+        "start_opts": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Start Opts",
+          "type": "array"
         },
         "start_sec": {
           "title": "Start Sec",
@@ -4462,6 +4533,16 @@
         "virality": {
           "title": "Virality",
           "type": "number"
+        },
+        "w_end": {
+          "default": 0,
+          "title": "W End",
+          "type": "integer"
+        },
+        "w_start": {
+          "default": 0,
+          "title": "W Start",
+          "type": "integer"
         }
       },
       "required": [
@@ -4962,6 +5043,97 @@
       "title": "Text",
       "type": "object"
     },
+    "TitlesReady": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "rendered": {
+          "default": false,
+          "title": "Rendered",
+          "type": "boolean"
+        },
+        "shorts": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Shorts",
+          "type": "array"
+        },
+        "summary": {
+          "$ref": "#/$defs/ProjectSummary"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "titles_ready",
+          "default": "titles_ready",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir",
+        "summary"
+      ],
+      "title": "TitlesReady",
+      "type": "object"
+    },
     "Warning_": {
       "additionalProperties": false,
       "properties": {
@@ -5375,6 +5547,7 @@
       "short_import_progress": "#/$defs/ShortImportProgress",
       "stage": "#/$defs/StageEv",
       "text": "#/$defs/Text",
+      "titles_ready": "#/$defs/TitlesReady",
       "warning": "#/$defs/Warning_",
       "workspace_found": "#/$defs/WorkspaceFound",
       "workspace_info": "#/$defs/WorkspaceInfo",
@@ -5463,6 +5636,9 @@
     },
     {
       "$ref": "#/$defs/MoreShortsReady"
+    },
+    {
+      "$ref": "#/$defs/TitlesReady"
     },
     {
       "$ref": "#/$defs/ShortExamplesEv"

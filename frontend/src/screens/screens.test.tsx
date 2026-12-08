@@ -631,10 +631,12 @@ describe("Editor customisation: one prompt + four technical controls (no YAML)",
     const strip = screen.getByTestId("tech-strip");
     for (const l of ["אורך שורט: מינימום", "אורך שורט: מקסימום", "כמות שורטס לפרק: מינימום", "כמות שורטס לפרק: מקסימום"]) expect((within(strip).getByLabelText(l) as HTMLInputElement).type).toBe("number");
     expect(within(strip).getByLabelText("סף מיזוג שורטס חופפים")).toBeInTheDocument();                  // only the merge threshold stays a slider
-    fireEvent.change(screen.getByLabelText("אורך שורט: מקסימום"), { target: { value: "35" } });          // would be 30-35: refused
+    fireEvent.change(screen.getByLabelText("אורך שורט: מקסימום"), { target: { value: "35" } });          // would be 30-35: the range is clamped to a 10 s gap
+    fireEvent.change(screen.getByLabelText("כמות שורטס לפרק: מינימום"), { target: { value: "15" } });    // above the max (8): the max follows
+    expect((screen.getByLabelText("כמות שורטס לפרק: מקסימום") as HTMLInputElement).value).toBe("15");
     fireEvent.click(screen.getByRole("button", { name: "שמירת המדדים" }));
     await flush();
-    expect(sentFields()["shorts.max_duration_sec"]).toBe(60);
+    expect(sentFields()["shorts.max_duration_sec"]).toBe(40);
     const box = screen.getByTestId("engine-contract");
     expect(box.textContent).toContain("מה המנוע שומר אוטומטית");
     expect(within(box).queryAllByRole("textbox")).toHaveLength(0);

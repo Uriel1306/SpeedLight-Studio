@@ -9,6 +9,7 @@ export type Chapters = {
 export type DriftSec = number;
 export type Samples = number;
 export type EpisodeTitleIdeas = string[];
+export type IdeasKey = string;
 export type AfterKeep = string | null;
 export type Asset = string;
 export type Line = number | null;
@@ -31,7 +32,11 @@ export type Line1 = number | null;
 export type Note = string;
 export type Markers = MarkerDecision[];
 export type Mode1 = "auto" | "rough_cut";
+export type OrderedBlockIds = string[];
 export type RejectedShorts = {
+  [k: string]: unknown;
+}[];
+export type ReorderedBlocks = {
   [k: string]: unknown;
 }[];
 export type SchemaVersion = number;
@@ -56,6 +61,7 @@ export type Lines1 = number[];
 export type WEnd1 = number;
 export type WStart1 = number;
 export type SponsorBlocks = SponsorBlock[];
+export type SuggestedOrder = string[];
 export type UnresolvedLines = number[];
 export type YoutubeDescription = string;
 
@@ -65,16 +71,20 @@ export interface Decisions {
   cut_reasons: CutReasons;
   drift: Drift;
   episode_title_ideas: EpisodeTitleIdeas;
+  ideas_key: IdeasKey;
   inserts: Inserts;
   keeps: Keeps;
   markers: Markers;
   mode: Mode1;
+  ordered_block_ids: OrderedBlockIds;
   rejected_shorts: RejectedShorts;
+  reordered_blocks: ReorderedBlocks;
   schema_version: SchemaVersion;
   semantics: Semantics;
   shorts: Shorts;
   snaps: Snaps;
   sponsor_blocks: SponsorBlocks;
+  suggested_order: SuggestedOrder;
   unresolved_lines: UnresolvedLines;
   youtube_description: YoutubeDescription;
 }

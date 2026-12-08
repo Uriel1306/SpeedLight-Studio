@@ -259,13 +259,14 @@ export const actions = {
   },
   cancel: () => engine.send({ type: "cancel" } as never),
   /** Human edits from Review: engine stores them in review.json, then optimize+export re-run from the saved decisions. */
-  async submitReview(dropKeeps: string[], dropShorts: string[], edges: ReviewEdges = {}, shortTitles: Record<string, string> = {}): Promise<void> {
+  async submitReview(dropKeeps: string[], dropShorts: string[], edges: ReviewEdges = {}, shortTitles: Record<string, string> = {},
+                     extra: { restore_gaps?: string[]; short_edges?: Record<string, { start?: number; end?: number }>; order_ids?: string[] } = {}): Promise<void> {
     const { currentDir, choices, submitting } = get();
     if (!currentDir || submitting) return;
     set({ submitting: true });
     try {
       // The engine must accept the edits BEFORE the re-run, or the run would silently export without them.
-      await request({ type: "submit_review", review: { project_dir: currentDir, drop_keeps: dropKeeps, drop_shorts: dropShorts, edges, short_titles: shortTitles } });
+      await request({ type: "submit_review", review: { project_dir: currentDir, drop_keeps: dropKeeps, drop_shorts: dropShorts, edges, short_titles: shortTitles, ...extra } });
     } catch (err) {
       set({ submitting: false, lastError: lastErrorOf(err) });
       return;
@@ -471,6 +472,7 @@ export async function bootstrap(): Promise<() => void> {
       }
       return next;
     });
+    if (e.type === "titles_ready" && e.project_dir === get().currentDir) void engine.send({ type: "get_review", project_dir: e.project_dir } as never);
     if (e.type === "workspace_info") {
       saveSession(storage(), loadSession(storage()).workspace === e.path ? { workspace: e.path } : { workspace: e.path, projectDir: null, screen: null });
       void engine.invokeNative("set_workspace", { path: e.path }).catch(() => undefined);         // only a path the engine accepted

@@ -460,6 +460,68 @@
       "title": "GenerateMoreShorts",
       "type": "object"
     },
+    "GenerateTitles": {
+      "additionalProperties": false,
+      "description": "Title ideas for a finished auto cut (episode + each Short), without re-running the cut; the Review screen refreshes on `titles_ready`.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "generate_titles",
+          "default": "generate_titles",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir"
+      ],
+      "title": "GenerateTitles",
+      "type": "object"
+    },
     "GetAssetsMap": {
       "additionalProperties": false,
       "properties": {
@@ -3552,6 +3614,7 @@
       "delete_short_example": "#/$defs/DeleteShortExample",
       "download_model": "#/$defs/DownloadModel",
       "generate_more_shorts": "#/$defs/GenerateMoreShorts",
+      "generate_titles": "#/$defs/GenerateTitles",
       "get_assets_map": "#/$defs/GetAssetsMap",
       "get_budget": "#/$defs/GetBudget",
       "get_episode_metrics": "#/$defs/GetEpisodeMetrics",
@@ -3622,6 +3685,9 @@
     },
     {
       "$ref": "#/$defs/RenderMoreShorts"
+    },
+    {
+      "$ref": "#/$defs/GenerateTitles"
     },
     {
       "$ref": "#/$defs/UpdateProjectMeta"

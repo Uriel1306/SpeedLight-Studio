@@ -12,16 +12,29 @@ from pathlib import Path
 from ..core.atomic import write_json_atomic
 from ..core.errors import EngineError
 from ..intelligence import rationale
-from ..models.timeline import Decisions
+from ..models.timeline import Decisions, Keep, Provenance
 from ..models.transcript import Transcript
 
 OVERRIDES = "review_overrides.json"
 MAX_IDS = 5000
 MAX_NUDGE_WORDS = 30          # how far a boundary may sit from the engine's own choice (or an offered alternative)
 CTX_WORDS = 5                 # word boundaries offered on each side of an edge in the UI
+SHORT_CTX_WORDS = 12          # a Short's edge is trimmed in ~1 s steps: offer ~6 s of words either side
 MAX_TITLE_CHARS = 80
 MAX_CUE_CHARS = 240            # subtitle overlay lines (client-side WebVTT) come straight from the transcript sentences
-EMPTY: dict = {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}}
+EMPTY: dict = {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}, "order_ids": [], "restore_gaps": [], "short_edges": {}}
+
+
+def gaps_of(dec: Decisions, n: int) -> list[dict]:
+    """The stretches of words the cut removed (before, between and after the keeps), in order: `G01`.. = what the Review list shows as 'הוסר'."""
+    spans, prev = [], -1
+    for k in sorted(dec.keeps, key=lambda k: k.w_start):
+        if k.w_start > prev + 1:
+            spans.append((prev + 1, k.w_start - 1))
+        prev = max(prev, k.w_end)
+    if n and prev < n - 1:
+        spans.append((prev + 1, n - 1))
+    return [{"id": f"G{i:02d}", "w_start": a, "w_end": b} for i, (a, b) in enumerate(spans, 1)]
 
 
 def overrides_path(studio: Path) -> Path:
@@ -43,13 +56,25 @@ def has_stale_overrides(studio: Path, decide_key: str | None) -> bool:
 
 def read_overrides(studio: Path, decide_key: str | None = None) -> dict:
     """Overrides are ids/words of ONE decisions file: if `decide` re-ran since they were written they mean nothing."""
-    out: dict = {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}}
+    out: dict = {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}, "order_ids": [], "restore_gaps": [], "short_edges": {}}
     raw = _raw(studio)
     if not raw or (decide_key is not None and raw.get("decide_key") != decide_key):
         return out
     for k in ("drop_keeps", "drop_shorts"):
         v = raw.get(k)
         out[k] = [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    rg = raw.get("restore_gaps")
+    out["restore_gaps"] = [{"id": g["id"], "w_start": g["w_start"], "w_end": g["w_end"]} for g in rg if isinstance(g, dict) and isinstance(g.get("id"), str)
+                           and isinstance(g.get("w_start"), int) and isinstance(g.get("w_end"), int)] if isinstance(rg, list) else []
+    se = raw.get("short_edges")
+    if isinstance(se, dict):
+        for sid, e in se.items():
+            if isinstance(sid, str) and isinstance(e, dict):
+                clean_e = {side: int(e[side]) for side in ("start", "end") if isinstance(e.get(side), int) and not isinstance(e.get(side), bool)}
+                if clean_e:
+                    out["short_edges"][sid] = clean_e
+    oi = raw.get("order_ids")
+    out["order_ids"] = [x for x in oi if isinstance(x, str)] if isinstance(oi, list) else []
     edges = raw.get("edges")
     if isinstance(edges, dict):
         for kid, e in edges.items():
@@ -74,6 +99,44 @@ def _alt_words(dec: Decisions) -> dict[tuple[str, str], set[int]]:
             if (k.w_start if side == "start" else k.w_end) == sn.word:
                 out.setdefault((k.id, side), set()).update(a["w_start" if side == "start" else "w_end"] for a in sn.alternatives)
     return out
+
+
+def _clean_short_edges(raw: object, dec: Decisions, n_words: int) -> dict[str, dict[str, int]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or len(raw) > MAX_IDS:
+        raise EngineError("E_INVALID_ARGUMENT", details={"field": "short_edges"})
+    by_id = {s["id"]: s for s in dec.shorts}
+    out: dict[str, dict[str, int]] = {}
+    for sid, e in raw.items():
+        if sid not in by_id or not isinstance(e, dict):
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "short_edges", "unknown": str(sid)[:20]})
+        s, item = by_id[sid], {}
+        for side, orig in (("start", s["w_start"]), ("end", s["w_end"])):
+            if side not in e:
+                continue
+            w = e[side]
+            if isinstance(w, bool) or not isinstance(w, int) or not 0 <= w < n_words or abs(w - orig) > MAX_NUDGE_WORDS:
+                raise EngineError("E_INVALID_ARGUMENT", details={"field": "short_edges", "short": sid, "side": side})
+            if w != orig:
+                item[side] = w
+        if item and item.get("start", s["w_start"]) > item.get("end", s["w_end"]):
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "short_edges", "short": sid, "reason": "inverted"})
+        if item:
+            out[sid] = item
+    return out
+
+
+def _trim_short(s: dict, e: dict | None, title: str | None) -> dict:
+    """A Short with its edges moved to new words (its played ranges are clipped/extended to match) and/or a new title."""
+    if title is not None:
+        s = {**s, "title_he": title}
+    if not e:
+        return s
+    ws, we = e.get("start", s["w_start"]), e.get("end", s["w_end"])
+    kp = [[max(a, ws), min(b, we)] for a, b in s.get("keeps", []) if b >= ws and a <= we] or [[ws, we]]
+    kp[0][0], kp[-1][1] = ws, we
+    return {**s, "w_start": ws, "w_end": we, "keeps": kp}
 
 
 def _clean_edges(raw: object, dec: Decisions, n_words: int) -> dict[str, dict[str, int]]:
@@ -139,10 +202,25 @@ def write_overrides(studio: Path, review: dict, dec: Decisions, decide_key: str 
         if bad:
             raise EngineError("E_INVALID_ARGUMENT", details={"field": key, "unknown": bad[:5]})
         clean[key] = sorted(set(ids))
-    if len(clean["drop_keeps"]) >= len(dec.keeps):
+    if len(clean["drop_keeps"]) >= len(dec.keeps) and not review.get("restore_gaps"):
         raise EngineError("E_TIMELINE_EMPTY")
     if n_words is None:
         n_words = max([k.w_end for k in dec.keeps], default=0) + 1 + MAX_NUDGE_WORDS
+    rg = review.get("restore_gaps", [])
+    if not isinstance(rg, list) or len(rg) > MAX_IDS or not all(isinstance(x, str) for x in rg):
+        raise EngineError("E_INVALID_ARGUMENT", details={"field": "restore_gaps"})
+    spans = {g["id"]: g for g in gaps_of(dec, n_words)}
+    if [x for x in rg if x not in spans]:
+        raise EngineError("E_INVALID_ARGUMENT", details={"field": "restore_gaps", "unknown": [x for x in rg if x not in spans][:5]})
+    clean["restore_gaps"] = [spans[x] for x in dict.fromkeys(rg)]
+    clean["short_edges"] = _clean_short_edges(review.get("short_edges"), dec, n_words)
+    oi = review.get("order_ids", [])
+    if not isinstance(oi, list) or len(oi) > MAX_IDS or not all(isinstance(x, str) for x in oi):
+        raise EngineError("E_INVALID_ARGUMENT", details={"field": "order_ids"})
+    bad = [x for x in oi if x not in {k.id for k in dec.keeps}]
+    if bad:
+        raise EngineError("E_INVALID_ARGUMENT", details={"field": "order_ids", "unknown": bad[:5]})
+    clean["order_ids"] = list(dict.fromkeys(oi))                  # [] = chronological
     clean["edges"] = _clean_edges(review.get("edges"), dec, n_words)
     clean["short_titles"] = _clean_titles(review.get("short_titles"), dec)
     write_json_atomic(overrides_path(studio), {"schema_version": 2, "decide_key": decide_key, **clean}, keep_bak=False)
@@ -152,16 +230,21 @@ def write_overrides(studio: Path, review: dict, dec: Decisions, decide_key: str 
 def apply(dec: Decisions, overrides: dict, *, drops: bool = True) -> Decisions:
     """Pure: boundary edits and Short titles, then (unless `drops=False`, used by the Review screen to keep dropped
     items visible) drop the chosen keeps (and inserts anchored after them) and Shorts. Keeps keep their original ids."""
-    edges, titles = overrides.get("edges", {}), overrides.get("short_titles", {})
-    if edges or titles:
+    edges, titles, sedges = overrides.get("edges", {}), overrides.get("short_titles", {}), overrides.get("short_edges", {})
+    if edges or titles or sedges:
         keeps = [k.model_copy(update={"w_start": edges[k.id].get("start", k.w_start), "w_end": edges[k.id].get("end", k.w_end)}) if k.id in edges else k
                  for k in dec.keeps]
-        shorts = [{**s, "title_he": titles[s["id"]]} if s["id"] in titles else s for s in dec.shorts]
+        shorts = [_trim_short(s, sedges.get(s["id"]), titles.get(s["id"])) for s in dec.shorts]
         dec = dec.model_copy(update={"keeps": keeps, "shorts": shorts})
     dk, ds = (set(overrides.get("drop_keeps", [])), set(overrides.get("drop_shorts", []))) if drops else (set(), set())
-    if not dk and not ds:
+    order = overrides.get("order_ids") or []
+    rg = (overrides.get("restore_gaps") or []) if drops else []
+    if not dk and not ds and not order and not rg:
         return dec
     keeps = [k for k in dec.keeps if k.id not in dk]
+    if rg:                                                # stretches the human put back: new keeps spanning exactly the removed words
+        keeps = sorted([*keeps, *[Keep(id=g["id"], w_start=g["w_start"], w_end=g["w_end"], confidence="yellow", tags=["restored"],
+                                       provenance=[Provenance(source="manual")]) for g in rg]], key=lambda k: k.w_start)
     if not keeps:
         raise EngineError("E_TIMELINE_EMPTY")
     inserts = []
@@ -172,7 +255,12 @@ def apply(dec: Decisions, overrides: dict, *, drops: bool = True) -> Decisions:
             i = i.model_copy(update={"after_keep": earlier[-1].id, "position": "after_keep"} if earlier
                              else {"after_keep": None, "position": "at_start"})
         inserts.append(i)
-    return dec.model_copy(update={"keeps": keeps, "inserts": inserts, "shorts": [s for s in dec.shorts if s["id"] not in ds]})
+    upd: dict = {"keeps": keeps, "inserts": inserts, "shorts": [s for s in dec.shorts if s["id"] not in ds]}
+    if order:                                             # the human's block order; blocks they did not place follow in chronological order
+        have = [k.id for k in keeps]
+        listed = [i for i in order if i in set(have)]
+        upd["ordered_block_ids"] = listed + [i for i in have if i not in set(listed)]
+    return dec.model_copy(update=upd)
 
 
 def load_decisions(studio: Path, decisions_file: Path, decide_key: str | None = None) -> Decisions:
@@ -191,8 +279,8 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
     def t1(i: int) -> float:
         return tr.words[min(max(i, 0), n - 1)].end
 
-    def opts(w: int, edge_time) -> list[dict]:
-        return [{"w": i, "t": round(edge_time(i), 3)} for i in range(max(0, w - CTX_WORDS), min(n, w + CTX_WORDS + 1))]
+    def opts(w: int, edge_time, ctx: int = CTX_WORDS) -> list[dict]:
+        return [{"w": i, "t": round(edge_time(i), 3)} for i in range(max(0, w - ctx), min(n, w + ctx + 1))]
 
     alts: dict[tuple[str, str], list[dict]] = {}
     for sn in (original or dec).snaps:
@@ -209,7 +297,9 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
               "confidence": k.confidence, "tags": list(k.tags), "w_start": k.w_start, "w_end": k.w_end,
               "start_opts": opts(k.w_start, t0), "end_opts": opts(k.w_end, t1),
               "alternatives": [{"edge": side, **x} for side in ("start", "end") for x in alts.get((k.id, side), [])]} for k in dec.keeps]
-    shorts = [{"id": s["id"], "title_he": s.get("title_he", ""), "virality": s.get("virality", 0),
+    base = {s["id"]: s for s in (original or dec).shorts}
+    shorts = [{"id": s["id"], "title_he": s.get("title_he", ""), "virality": s.get("virality", 0), "w_start": s["w_start"], "w_end": s["w_end"],
+               "start_opts": opts(base.get(s["id"], s)["w_start"], t0, SHORT_CTX_WORDS), "end_opts": opts(base.get(s["id"], s)["w_end"], t1, SHORT_CTX_WORDS),
                "start_sec": round(t0(s["w_start"]), 3), "end_sec": round(t1(s["w_end"]), 3),
                "fit": s.get("fit", s.get("rationale", {}).get("fit", "in_range")), "rationale_line": rationale.one_line(s),
                "title_ideas": list(s.get("title_ideas", []))}
@@ -222,6 +312,11 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
                     for m in dec.markers],
         "sponsor_blocks": [{"start_sec": round(t0(b.w_start), 3), "end_sec": round(t1(b.w_end), 3)} for b in dec.sponsor_blocks],
         "episode_title_ideas": list(dec.episode_title_ideas), "youtube_description": dec.youtube_description,
+        "reordered_blocks": list(dec.reordered_blocks), "suggested_order": list(dec.suggested_order),
+        "order_ids": list((overrides or {}).get("order_ids", [])),
+        "restore_gaps": [g["id"] for g in (overrides or {}).get("restore_gaps", [])],
+        "short_edges": dict((overrides or {}).get("short_edges", {})),
+        "gaps": [{**g, "start_sec": round(t0(g["w_start"]), 3), "end_sec": round(t1(g["w_end"]), 3)} for g in gaps_of(original or dec, n)],
         "unresolved_lines": len(dec.unresolved_lines), "drift_sec": dec.drift.drift_sec,
         "source_duration_sec": round(t1(n - 1), 3) if n else 0.0,
         "cues": [{"start": round(s.start, 3), "end": round(s.end, 3), "text": s.text[:MAX_CUE_CHARS]} for s in tr.sentences],

@@ -96,7 +96,9 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
     for k in dec.keeps:
         a, b, floor = keep_frame_range(tr, k.w_start, k.w_end, rate, c.pads.before_ms, c.pads.after_ms, total_frames)
         ranges.append({"keep": k.id, "a": a, "b": b, "floor": floor, "w0": k.w_start})
-    ranges.sort(key=lambda r: r["a"])
+    order = {kid: n for n, kid in enumerate(dec.ordered_block_ids)}
+    reordered = bool(order)                                 # an explicit block order (AI proposal / human) replaces the chronological one
+    ranges.sort(key=lambda r: (order.get(r["keep"], len(order)), r["a"]) if reordered else r["a"])
     inserts_after: dict[str | None, list] = {}
     for ins in dec.inserts:
         inserts_after.setdefault(ins.after_keep if ins.position != "at_start" else None, []).append(ins)
@@ -105,11 +107,11 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
     merged: list[dict] = []
     for r in ranges:
         prev = merged[-1] if merged else None
-        if prev and r["a"] <= prev["b"] and not inserts_after.get(prev["keeps"][-1]):
+        if prev and prev["a"] <= r["a"] <= prev["b"] and not inserts_after.get(prev["keeps"][-1]):
             prev["b"] = max(prev["b"], r["b"])
             prev["keeps"].append(r["keep"])
         else:
-            if prev and r["a"] < prev["b"]:                   # overlap but an insert sits between: trim, never overlap
+            if prev and prev["a"] <= r["a"] < prev["b"]:      # overlap but an insert sits between: trim, never overlap
                 r["a"] = prev["b"]
             if r["b"] > r["a"]:
                 merged.append({"a": r["a"], "b": r["b"], "floor": r["floor"], "keeps": [r["keep"]]})
@@ -165,7 +167,7 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
         mf = off.src_frame_to_master(omap, "V1", f)
         if mf is None:
             nxt = [s for s in off.source_segments(omap) if s.src_in >= f]
-            mf = nxt[0].master_in if nxt else omap.master_frames - 1
+            mf = min(nxt, key=lambda s: s.src_in).master_in if nxt else omap.master_frames - 1
         omap.markers.append({"category": mk.category, "master_frame": mf, "note": mk.note})
     for ch in dec.chapters:                                    # AI chapters: same word -> master frame rule as markers
         if not tr.words:
@@ -174,7 +176,7 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
         mf = off.src_frame_to_master(omap, "V1", f)
         if mf is None:
             nxt = [s for s in off.source_segments(omap) if s.src_in >= f]
-            mf = nxt[0].master_in if nxt else None
+            mf = min(nxt, key=lambda s: s.src_in).master_in if nxt else None
         if mf is not None:
             omap.markers.append({"category": "CHAPTER", "master_frame": mf, "note": ch.get("title_he", "")})
     for sb in dec.sponsor_blocks:                              # a sponsor block opens a chapter of its own
@@ -192,7 +194,9 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
             tail = holder.master_in + holder.length - mk
             if holder is not omap.segments[-1] or tail > (c.pads.after_ms * rate.num) // (1000 * rate.den) + 1:
                 omap.markers.append({"category": "SPONSOR_END", "master_frame": mk, "note": "המשך"})   # programme goes on after it
-    errs = off.check_invariants(omap, total_frames)
+    if reordered:
+        omap.markers.sort(key=lambda m: m["master_frame"])
+    errs = off.check_invariants(omap, total_frames, ordered=reordered)
     if errs:
         raise EngineError("E_INTERNAL", details={"offset_map": errs[:5]})
     return omap

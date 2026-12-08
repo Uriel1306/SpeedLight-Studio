@@ -48,7 +48,7 @@ def cache_key(ctx: jobs.JobContext) -> str:
         ep = auto_edit.effective(profiles.load_persona(ctx.project_dir, s.persona_path).persona, s)
         p = ep.llm
         llm = [s.allow_cloud, p.provider, p.gemini.model if p.provider == "gemini" else p.anthropic.model, ep.shorts.model_dump(), s.auto_free,
-               profiles.library_stamp(profiles.selected_ids(ctx.project_dir)), channel_style.stamp()]
+               profiles.library_stamp(profiles.selected_ids(ctx.project_dir)), channel_style.cut_stamp()]
     return jobs.sha("decide", VERSION, st.mode, ctx.state.stages["transcribe"].cache_key,
                     _fsha(ctx.abs(rep.path)) if rep and st.mode == "rough_cut" else None, _fsha(persona), _fsha(assets), llm)
 
@@ -178,14 +178,16 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
     if client is not None:
         from ..core.log import log
         from ..intelligence import channel_style
+        from . import titles
 
         try:
             ctx.progress("decide", 93)
-            channel_style.apply_ideas(dec, channel_style.generate_ideas(client, persona, tr, dec))
+            channel_style.apply_ideas(dec, titles.generate_with_retry(ctx, client, persona, tr, dec))
         except EngineError as e:                              # titles are a bonus: the cut itself never fails because of them
+            code = "W_IDEAS_QUOTA" if e.code == "E_API_RATE_LIMIT" else "W_IDEAS_SKIPPED"
             log("decide", f"title ideas skipped: {e.code}", level="WARN", exc=e)
-            ctx.state.stages["decide"].warnings.append("W_IDEAS_SKIPPED")
-            ctx.warn("W_IDEAS_SKIPPED")
+            ctx.state.stages["decide"].warnings.append(code)
+            ctx.warn(code)
     out = ctx.studio / "decisions.json"
     write_json_atomic(out, json.loads(dec.model_dump_json()))
     shorts_stills(ctx, tr, dec.shorts, prune=True)

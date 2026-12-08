@@ -193,3 +193,14 @@ def test_every_accounted_call_notifies_the_listener_and_a_failing_listener_is_ha
         assert budget.record("gemini-2.5-flash", 1000, 1000) > 0
     finally:
         budget.set_listener(None)
+
+
+def test_zero_cap_gate_agrees_with_the_free_model_list_for_models_the_pricing_cache_has_not_seen():
+    seed_pricing({"gemini-3.8-flash": (0.75, 3.75, True), "gemini-4-neon": (3.0, 15.0, False)})
+    budget.set_cap(0.0)
+    budget.check("gemini-3.7-flash")                                            # unseen flash model: free by the same name rule the model list uses
+    budget.check("gemini-3.8-flash")
+    for paid in ("gemini-4-neon", "gemini-3.9-pro"):                            # cached as paid / unseen pro
+        with pytest.raises(EngineError) as ei:
+            budget.check(paid)
+        assert ei.value.code == "E_BUDGET_CAP_REACHED"

@@ -90,6 +90,9 @@ def render_video(omap: OffsetMap, project_dir: Path, work: Path, cancel: CancelT
     run_: list[tuple[int, int]] = []
     for s in omap.segments:
         if s.kind == "source":
+            if run_ and s.src_in < run_[-1][1]:               # a re-ordered cut jumps backwards: frame selection is chronological, so start a new run
+                parts.append(("src", run_))
+                run_ = []
             run_.append((s.src_in, s.src_out))
         else:
             if run_:

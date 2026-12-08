@@ -46,5 +46,7 @@ def render_shorts(shorts: list[dict], tr: Transcript, persona, rate, total_frame
         cues = cw.build_cues(cw.kept_words(tr, omap), sub.max_chars_per_line, sub.max_lines, sub.max_cps)
         srt = out_dir / f"{name}.srt"
         write_bytes_atomic(srt, cw.write_srt(cues, sub.rtl_mode == "rlm", sub.bom))
-        res[mp4.name], res[srt.name] = mp4, srt
+        ass = out_dir / f"{name}.ass"                      # fixed-size, 2-short-line burn-in subtitles (vertical 1080x1920)
+        write_bytes_atomic(ass, cw.write_ass(cues, vertical=True, rtl=sub.rtl_mode == "rlm"))
+        res[mp4.name], res[srt.name], res[ass.name] = mp4, srt, ass
     return res

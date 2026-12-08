@@ -123,6 +123,12 @@ class DownloadModel(Msg):
     type: Literal["download_model"] = "download_model"
 
 
+class GenerateTitles(Msg):
+    """Title ideas for a finished auto cut (episode + each Short), without re-running the cut; the Review screen refreshes on `titles_ready`."""
+    type: Literal["generate_titles"] = "generate_titles"
+    project_dir: str
+
+
 class GetReview(Msg):
     type: Literal["get_review"] = "get_review"
     project_dir: str
@@ -313,7 +319,7 @@ class Shutdown(Msg):
 
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
-                          ImportInputVideo, GenerateMoreShorts, RenderMoreShorts, UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
+                          ImportInputVideo, GenerateMoreShorts, RenderMoreShorts, GenerateTitles, UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
                           SavePersona, PatchPersona, GetIntelligenceStatus, SavePlaylistSources, SyncPlaylists, GetLearningCatalog, RateCatalogVideos, ResetAiRatings, SaveCatalogRating, OpenIntelligenceFolder, GetBudget, SetBudget, ReadIntelligenceFile, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
@@ -426,6 +432,14 @@ class MoreShortsReady(Ev):
     summary: ProjectSummary
 
 
+class TitlesReady(Ev):
+    type: Literal["titles_ready"] = "titles_ready"
+    project_dir: str
+    shorts: list[dict] = []
+    rendered: bool = False
+    summary: ProjectSummary
+
+
 class CacheCleaned(Ev):
     type: Literal["cache_cleaned"] = "cache_cleaned"
     freed_bytes: int
@@ -476,6 +490,10 @@ class ReviewShort(Model):
     rationale_line: str
     thumbnail_path: str | None = None     # project-relative still (`.studio/thumbs/short_NN.jpg`), None = not made (older project)
     title_ideas: list[str] = []           # TikTok / Reels title ideas from the decide pass
+    w_start: int = 0
+    w_end: int = 0
+    start_opts: list[dict] = []           # {w, t}: words around the start / end the UI may trim to (about +-6 s, so -1 s / +1 s steps always exist)
+    end_opts: list[dict] = []
 
 
 class ReviewChapter(Model):
@@ -517,6 +535,13 @@ class ReviewDataEv(Ev):
     cues: list[ReviewCue] = []        # transcript sentences: the UI builds the WebVTT subtitle overlay from them
     episode_title_ideas: list[str] = []
     youtube_description: str = ""
+    reordered_blocks: list[dict] = []   # the AI's proposal: {block_id (= keep id), role: cold_open|body, reason_he}
+    suggested_order: list[str] = []     # the AI's proposed keep order ([] = none); chronological is the default
+    gaps: list[dict] = []               # the removed stretches {id: G01.., w_start, w_end, start_sec, end_sec}: listed as 'הוסר' and restorable
+    restore_gaps: list[str] = []        # gap ids the human put back (submitted back as review.restore_gaps)
+    short_edges: dict = {}              # {short_id: {start?, end?}} trimmed Short boundaries (words)
+    order_ids: list[str] = []           # the order the human chose (submitted back as review.order_ids); [] = chronological
+    ideas_stale: bool = False         # the style guide / ratings changed since the ideas were made: offer "refresh titles", the cut stays cached
     edit_sheet: str = ""              # the Hebrew rough-cut sheet (`Edit_Sheet_HE.txt`) for the keeps that are not dropped
 
 
@@ -770,7 +795,7 @@ class Heartbeat(Ev):
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
                         ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
-                        PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, MoreShortsProgress, MoreShortsReady, ShortExamplesEv, ShortImportProgress, ShortImportDone, IntelligenceStatusEv, LearningCatalogEv, BudgetStatusEv, IntelligenceProgress, IntelligenceDone, IntelligenceFileEv, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
+                        PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, MoreShortsProgress, MoreShortsReady, TitlesReady, ShortExamplesEv, ShortImportProgress, ShortImportDone, IntelligenceStatusEv, LearningCatalogEv, BudgetStatusEv, IntelligenceProgress, IntelligenceDone, IntelligenceFileEv, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
                         Progress, LiveThought, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]
 EVENT_ADAPTER: TypeAdapter = TypeAdapter(Event)

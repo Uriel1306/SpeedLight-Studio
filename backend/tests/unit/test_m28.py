@@ -1,0 +1,115 @@
+"""M28: age-normalised metrics + 7-day guard, split decide cache, coherence pass + block order, review order, ASS subtitles."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from fractions import Fraction as F
+
+from podcast_engine.export import captions_writer as cw
+from podcast_engine.intelligence import auto_edit as ae
+from podcast_engine.intelligence import channel as ch
+from podcast_engine.intelligence import channel_style as cs
+from podcast_engine.models.timeline import Decisions, Keep
+from podcast_engine.pipeline import review_data as rd
+
+from test_auto_edit import FakeClient, persona, transcript
+
+
+def _day(n: int) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=n)).strftime("%Y%m%d")
+
+
+def test_views_per_day_is_age_normalised_and_new_videos_are_flagged(monkeypatch):
+    items = [{"id": "old", "title": "a", "view_count": 7000, "upload_date": _day(70)},       # 100/day
+             {"id": "mid", "title": "b", "view_count": 1400, "upload_date": _day(14)},       # 100/day
+             {"id": "new", "title": "c", "view_count": 700, "upload_date": _day(2)}]         # 2 days old: divided by 7, not 2
+    monkeypatch.setattr(ch, "read_catalog", lambda plat: [dict(i) for i in items] if plat == "youtube" else [])
+    rows = {i["id"]: i for i in ch.catalog_all()}
+    assert rows["old"]["views_per_day"] == 100 and rows["mid"]["views_per_day"] == 100 and rows["new"]["views_per_day"] == 100
+    assert rows["new"]["is_new"] and not rows["old"]["is_new"] and rows["old"]["rel_views"] == 1.0
+    assert [i["id"] for i in cs.unrated()] == ["old", "mid"]                                  # a video under 7 days waits until it matures
+
+
+def test_the_rubric_and_the_split_cache_stamps(tmp_path, monkeypatch):
+    assert "15%" in cs.RATE_SYSTEM and "5 = " in cs.RATE_SYSTEM
+    monkeypatch.setattr(cs.ch, "ci_dir", lambda: tmp_path)
+    a = cs.cut_stamp()
+    (tmp_path / "youtube_style_guide.md").write_text("חדש", encoding="utf-8")
+    (tmp_path / "youtube_catalog.json").write_text("[]", encoding="utf-8")
+    assert cs.cut_stamp() == a                                  # style guide / ratings never invalidate the expensive cut ...
+    (tmp_path / "editor_thinking_playbook.md").write_text("x", encoding="utf-8")
+    assert cs.cut_stamp() != a                                  # ... the playbook does
+    assert cs.ideas_stamp()
+
+
+def _dec() -> Decisions:
+    ks = [Keep(id=f"K{i}", w_start=a, w_end=b, confidence="green") for i, (a, b) in enumerate([(0, 99), (150, 299), (350, 449), (500, 599)], 1)]
+    return Decisions(mode="auto", keeps=ks)
+
+
+def test_coherence_pass_restores_a_broken_join_and_proposes_an_order():
+    t = transcript()
+    plan = ae.BoundaryPlan(joins=[ae.JoinVerdict(after_keep="K1", verdict="restore"), ae.JoinVerdict(after_keep="K2", verdict="ok")],
+                           reordered_blocks=[ae.BlockRole(block_id="K4", role="body"), ae.BlockRole(block_id="K3", role="body")])
+    c = FakeClient()
+    c.boundary = lambda u: plan
+    dec, warns = ae.coherence_pass(t, _dec(), persona(), c)
+    assert not warns and [(k.id, k.w_start, k.w_end) for k in dec.keeps] == [("K1", 0, 299), ("K3", 350, 449), ("K4", 500, 599)]
+    assert dec.suggested_order == ["K1", "K4", "K3"] and {b["block_id"] for b in dec.reordered_blocks} == {"K3", "K4"}
+
+
+def test_coherence_pass_failure_keeps_the_cut():
+    from podcast_engine.core.errors import EngineError
+
+    class Boom(FakeClient):
+        def generate(self, *a, **k):
+            raise EngineError("E_API_OVERLOADED")
+    dec, warns = ae.coherence_pass(transcript(), _dec(), persona(), Boom())
+    assert warns == ["W_BOUNDARY_SKIPPED"] and len(dec.keeps) == 4
+
+
+def test_review_order_ids_become_the_active_block_order():
+    dec = _dec()
+    assert rd.apply(dec, {"order_ids": []}).ordered_block_ids == []                    # chronological is the default
+    out = rd.apply(dec, {"order_ids": ["K3", "K1"], "drop_keeps": ["K2"]})
+    assert out.ordered_block_ids == ["K3", "K1", "K4"]
+    assert rd.write_overrides.__defaults__ is not None
+
+
+def test_offset_map_follows_a_custom_block_order():
+    from podcast_engine.core import offsets as off
+
+    t = transcript()
+    from podcast_engine.core import timebase as tb
+    from podcast_engine.pipeline.optimize import build_offset_map
+
+    rate = tb.Rate(25, 1)
+    dec = _dec().model_copy(update={"ordered_block_ids": ["K4", "K1", "K2", "K3"]})
+    omap = build_offset_map(dec, t, rate, 25 * 400, "v.mp4", "a.wav", persona(), {})
+    srcs = [s.src_in for s in off.source_segments(omap)]
+    assert srcs[0] > srcs[1] and not off.check_invariants(omap, 25 * 400, ordered=True)
+    first = off.source_segments(omap)[0]
+    assert off.src_frame_to_master(omap, "V1", first.src_in) == 0                      # lookups work out of source order
+
+
+def test_ass_cues_have_at_most_two_short_lines_in_a_fixed_frame():
+    ass = cw.write_ass([(F(1), F(5), ["שלום עולם זה משפט ארוך מאוד שצריך להתחלק לכמה שורות קצרות כדי שלא יגלוש מהמסך בכלל"])]).decode("utf-8-sig")
+    for k in ("PlayResX: 1080", "PlayResY: 1920", "WrapStyle: 2", ",56,", ",2,60,60,260,1"):
+        assert k in ass
+    ev = [ln for ln in ass.splitlines() if ln.startswith("Dialogue:")]
+    assert len(ev) >= 2
+    for ln in ev:
+        lines = ln.rsplit(",,", 1)[1].split("\\N")
+        assert len(lines) <= 2 and all(len(x.lstrip("‏")) <= 20 for x in lines)
+    assert "PlayResX: 1920" in cw.write_ass([(F(0), F(1), ["a"])], vertical=False).decode("utf-8-sig")
+
+
+def test_removed_stretches_are_listed_restorable_and_short_edges_trim_the_clip():
+    dec = _dec().model_copy(update={"shorts": [{"id": "Short_01", "title_he": "x", "virality": 80, "w_start": 150, "w_end": 199, "keeps": [[150, 199]]}]})
+    gaps = rd.gaps_of(dec, 600)
+    assert [(g["id"], g["w_start"], g["w_end"]) for g in gaps] == [("G01", 100, 149), ("G02", 300, 349), ("G03", 450, 499)]
+    clean = rd.write_overrides(__import__("pathlib").Path(__import__("tempfile").mkdtemp()), {"restore_gaps": ["G02"], "short_edges": {"Short_01": {"start": 152, "end": 197}}}, dec, "k", 600)
+    assert [g["id"] for g in clean["restore_gaps"]] == ["G02"] and clean["short_edges"] == {"Short_01": {"start": 152, "end": 197}}
+    out = rd.apply(dec, clean)
+    assert [k.id for k in out.keeps] == ["K1", "K2", "G02", "K3", "K4"] and out.keeps[2].tags == ["restored"]
+    assert out.shorts[0]["w_start"] == 152 and out.shorts[0]["keeps"] == [[152, 197]]
+    assert [k.id for k in rd.apply(dec, clean, drops=False).keeps] == ["K1", "K2", "K3", "K4"]          # the Review screen lists the gap apart

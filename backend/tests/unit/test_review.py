@@ -49,7 +49,7 @@ def test_apply_drops_keeps_and_shorts_and_reanchors_inserts():
 def test_submission_is_validated_and_never_empties_the_timeline(tmp_path):
     st = tmp_path / ".studio"
     st.mkdir()
-    assert rd.write_overrides(st, {"drop_keeps": ["K2", "K2"], "drop_shorts": []}, decisions()) == {"drop_keeps": ["K2"], "drop_shorts": [], "edges": {}, "short_titles": {}}
+    assert rd.write_overrides(st, {"drop_keeps": ["K2", "K2"], "drop_shorts": []}, decisions()) == {"drop_keeps": ["K2"], "drop_shorts": [], "edges": {}, "short_titles": {}, "order_ids": [], "restore_gaps": [], "short_edges": {}}
     assert rd.read_overrides(st)["drop_keeps"] == ["K2"]
     for bad in ({"drop_keeps": ["K9"]}, {"drop_keeps": "K1"}, {"drop_shorts": [1]}):
         with pytest.raises(EngineError) as e:
@@ -63,7 +63,7 @@ def test_submission_is_validated_and_never_empties_the_timeline(tmp_path):
 
 def test_corrupt_overrides_file_means_no_overrides(tmp_path):
     (tmp_path / rd.OVERRIDES).write_text("{not json", encoding="utf-8")
-    assert rd.read_overrides(tmp_path) == {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}}
+    assert rd.read_overrides(tmp_path) == {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}, "order_ids": [], "restore_gaps": [], "short_edges": {}}
 
 
 def project(tmp_path):
@@ -172,7 +172,7 @@ def test_overrides_belong_to_one_decisions_file(tmp_path):
     st.mkdir()
     rd.write_overrides(st, {"drop_keeps": ["K2"]}, decisions(), "key-A")
     assert rd.read_overrides(st, "key-A")["drop_keeps"] == ["K2"]
-    assert rd.read_overrides(st, "key-B") == {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}}          # decide re-ran: ids mean something else now
+    assert rd.read_overrides(st, "key-B") == {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}, "order_ids": [], "restore_gaps": [], "short_edges": {}}          # decide re-ran: ids mean something else now
     assert rd.has_stale_overrides(st, "key-B") and not rd.has_stale_overrides(st, "key-A")
     dec = rd.load_decisions(st, _write(tmp_path), "key-B")
     assert len(dec.keeps) == 3
@@ -304,7 +304,7 @@ def test_an_offered_alternative_may_be_far_away_and_unchanged_edges_are_dropped(
 
 def test_build_exposes_word_options_alternatives_and_the_dropped_ids():
     tr = transcript()
-    ov = {"drop_keeps": ["K3"], "drop_shorts": [], "edges": {}, "short_titles": {}}
+    ov = {"drop_keeps": ["K3"], "drop_shorts": [], "edges": {}, "short_titles": {}, "order_ids": [], "restore_gaps": [], "short_edges": {}}
     b = rd.build(rd.apply(with_alts(), ov, drops=False), tr, with_alts(), ov)
     k2 = b["keeps"][1]
     assert [o["w"] for o in k2["start_opts"]] == list(range(145, 156)) and k2["start_opts"][5]["t"] == tr.words[150].start

@@ -255,3 +255,15 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - `rate_catalog` context per video: 3 previous + 2 next uploads of the same platform (median views/engagement), TikTok companions published -3..+7 days around a YouTube episode (`השפעת טיקטוק`), matching `פרק X` note, and a note that `top_comments` is a sample of up to 12.
 - `_retry`: daily/long-delay 429 (`PerDay`, `limit: 0`, retryDelay > 30 s) switches to the next live model at once. `resolve_model` picks the newest free-tier live model.
 - Chart (`components/learning/PerformanceChart.tsx`): x = upload date, y = views or likes, follows the platform filter.
+
+## M27 — title ideas: retry, skip reason, regenerate
+- Cause of the missing titles: `FreeAutoClient` keeps the models it skipped for the whole job. A per-minute 429 during the cut dropped those models for good, so the one extra ideas call had nothing left and was skipped silently (`W_IDEAS_SKIPPED`).
+- `pipeline/titles.py`: `generate_with_retry` waits `RETRY_AFTER_SEC` (65 s) on a rate limit and retries once on a fresh client. `regenerate` rebuilds the ideas for a finished auto cut, rewrites `decisions.json` and `output/YouTube_Titles_And_Description.txt`, and clears the idea warnings.
+- New warning `W_IDEAS_QUOTA` (daily quota) next to `W_IDEAS_SKIPPED` (other failures). Both show on the Review screen. The `generate_titles` command (`titles_ready` event) runs in the job slot; Review shows "צור כותרות" when a finished cut has no ideas.
+
+## M28 — age-normalised ratings, split cache, coherence pass, block order, Review editing
+- Ratings: `views_per_day = views / max(age_days, 7)` drives `rel_views`, neighbour context and the fixed 1-5 rubric; videos under 7 days are `is_new` and skipped by `unrated()`. Decide cache keys on `channel_style.cut_stamp()` (playbook only); `ideas_stamp()` marks stale ideas (`ideas_stale`, banner + `generate_titles`, no re-cut).
+- Prompts: `<priority_rule>` (editor prompt + red lines beat channel context); `contrastive_pack(transcript)` ranks by keyword overlap; `generate_ideas` uses `chapter_digest` + `top_titles` (5 YouTube / 3 TikTok).
+- `auto_edit.coherence_pass` (one call after reduce, 2 sentences either side): restores cuts that break flow (`W_BOUNDARY_SKIPPED` on failure) and proposes `reordered_blocks`/`suggested_order`; export order = `Decisions.ordered_block_ids` from review `order_ids` (chronological default; offset map, captions, video runs and `check_invariants(ordered=True)` handle it).
+- Review: `gaps` (removed stretches, `restore_gaps`), Short `short_edges` (-1/+1 s trims from `start_opts`/`end_opts`), order toggle + arrows, fixed caption overlay; Settings clamps min<=max (`NumberRange clamp`). Shorts now also get a `.ass` (1080x1920, WrapStyle 2, MarginV 260, 56 pt, 2 short lines) via `captions_writer.write_ass`; no `.ass` writer existed before.
+- Checks: pytest tests/unit 521 pass, vitest 281 pass, tsc + build clean, `gen_schemas.py --check` clean. `.ass` is written next to each Short but not yet burned in by ffmpeg.

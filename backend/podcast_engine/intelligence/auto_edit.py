@@ -74,7 +74,11 @@ HUMOR = {"low": "נמוכה — לקצץ בדיחות צדדיות", "medium": "
 TANGENT = {"strict": "קפדנית — לחתוך כל סטייה", "balanced": "מאוזנת", "loose": "רפויה — לשמור סטיות מעניינות"}
 
 
-def persona_block(p: Persona) -> str:
+PRIORITY_RULE = ("<priority_rule>הנחיות העורך (editor_prompt), הפרופיל והקווים האדומים גוברים תמיד על הקשר הערוץ שלהלן. "
+                 "הקשר הערוץ הוא השראה סגנונית בלבד: כשיש סתירה, העורך קובע ולא הקשר הערוץ.</priority_rule>")
+
+
+def persona_block(p: Persona, tr: Transcript | None = None) -> str:
     if p.editor_prompt.strip():
         # The editor's own prompt replaces the legacy taste fields (they would only contradict it); hand-written lists still apply.
         L = [p.editor_prompt.strip()]
@@ -103,8 +107,8 @@ def persona_block(p: Persona) -> str:
         L.append(f"{head}\n  {'למה עבד' if ex.is_good else 'למה נכשל'}: {ex.why_it_worked if ex.is_good else ex.why_it_failed}")
     from .channel_style import channel_context
 
-    if ctx := channel_context():
-        L.append(ctx)
+    if ctx := channel_context(" ".join(s.text for s in tr.sentences) if tr else ""):
+        L.append(PRIORITY_RULE + "\n<channel_context>\n" + ctx + "\n</channel_context>")
     return "\n".join(L)
 
 
@@ -315,6 +319,113 @@ REDUCE_SYSTEM = ("אתה מפיק ראשי של פודקאסט בעברית. א�
                  "rejected = מועמדים חזקים שנדחו עם reason_he קצר; chapters = פרקי יוטיוב לכל הפרק (at_id ממזהי המשפטים בסיכומים, title_he קצר).")
 
 
+class JoinVerdict(Model):
+    after_keep: str
+    verdict: Literal["ok", "restore"] = "ok"
+    reason_he: str = ""
+
+
+class BlockRole(Model):
+    block_id: str
+    role: Literal["cold_open", "body"] = "body"
+    reason_he: str = ""
+
+
+class BoundaryPlan(Model):
+    """The ONE compact coherence pass: a verdict per cut join, plus an optional proposal to reorder blocks."""
+    joins: list[JoinVerdict] = []
+    reordered_blocks: list[BlockRole] = []
+
+
+BOUNDARY_SYSTEM = ("אתה עורך וידאו מנוסה. לכל חיבור בין שני קטעים שנשארו (אחרי חיתוך) קיבלת שני משפטים לפני החיתוך ושני משפטים אחריו. "
+                   "החזר JSON בלבד: joins = לכל חיבור {after_keep, verdict: ok או restore, reason_he}. restore רק כשהחיתוך שובר רצף: כינוי גוף יתום, "
+                   "חצי משפט, או תשובה בלי שאלה. אחרת ok. "
+                   "reordered_blocks = אופציונלי, רק אם שינוי סדר משפר בבירור: [{block_id, role, reason_he}]. role=cold_open לבלוק אחד של 15-25 שניות "
+                   "עם טיזר חזק לפתיחה; role=body לבלוקים של אותו נושא שפוזרו בפרק ושכדאי לקבץ יחד לפי הסדר שאתה מציע. "
+                   "אסור לגעת בבלוקי חסות. הסדר הכרונולוגי הוא ברירת המחדל: אל תציע שינוי בלי סיבה טובה.")
+MAX_JOINS, MAX_BLOCKS, MAX_RESTORES = 40, 60, 8
+COLD_OPEN_SEC = (10.0, 30.0)
+
+
+def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: LlmClient, check=None) -> tuple[Decisions, list[str]]:
+    """After the reduce stage: ONE call that sees only 2 sentences either side of each cut join. Cuts that break the flow are undone (the two keeps are
+    re-joined), and an optional block order is proposed (`suggested_order`; never applied unless the human picks it on the Review screen)."""
+    import bisect
+
+    keeps = list(dec.keeps)
+    if len(keeps) < 2:
+        return dec, []
+    S = tr.sentences
+    ends, starts = [s.w1 - 1 for s in S], [s.w0 - 1 for s in S]
+    sponsor = [(b.w_start, b.w_end) for b in dec.sponsor_blocks]
+    joins: list[str] = []
+    for a, b in zip(keeps, keeps[1:]):
+        if b.w_start <= a.w_end + 1 or any(x <= b.w_start - 1 and y >= a.w_end + 1 for x, y in sponsor):     # nothing removed / a sponsor sits in the gap
+            continue
+        i = min(bisect.bisect_left(ends, a.w_end), len(S) - 1)
+        j = max(0, bisect.bisect_right(starts, b.w_start) - 1)
+        joins.append(f"{a.id}: לפני החיתוך: {' '.join(s.text for s in S[max(0, i - 1):i + 1])} || אחרי החיתוך: {' '.join(s.text for s in S[j:j + 2])}")
+        if len(joins) >= MAX_JOINS:
+            break
+    blocks: list[str] = []
+    if len(keeps) >= 3:
+        for k in keeps[:MAX_BLOCKS]:
+            j = max(0, bisect.bisect_right(starts, k.w_start) - 1)
+            dur = tr.words[k.w_end].end - tr.words[k.w_start].start
+            blocks.append(f"{k.id} [{mmss(tr.words[k.w_start].start)}] {dur:.0f}s{' [חסות]' if 'sponsor' in k.tags else ''}: {S[j].text[:70]}")
+    if not joins and not blocks:
+        return dec, []
+    if check:
+        check()
+    head = (persona.editor_prompt.strip()[:1200] + "\n\n") if persona.editor_prompt.strip() else ""
+    try:
+        plan = client.generate(BOUNDARY_SYSTEM + ("\n\nהנחיות העורך:\n" + head if head else ""),
+                               "חיבורים:\n" + ("\n".join(joins) or "(אין)") + "\n\nבלוקים:\n" + ("\n".join(blocks) or "(אין)"), BoundaryPlan)
+    except EngineError as e:
+        if e.code == "E_CANCELLED":
+            raise
+        return dec, ["W_BOUNDARY_SKIPPED"]
+    if not isinstance(plan, BoundaryPlan):
+        return dec, []
+    ok_ids = {k.id for k in keeps}
+    restore = {v.after_keep for v in plan.joins if v.verdict == "restore" and v.after_keep in ok_ids}
+    restore = set(sorted(restore)[:MAX_RESTORES])
+    out: list[Keep] = []
+    i = 0
+    while i < len(keeps):
+        k, last = keeps[i], keeps[i].id
+        while last in restore and i + 1 < len(keeps):
+            n = keeps[i + 1]
+            k = k.model_copy(update={"w_end": n.w_end, "tags": list(dict.fromkeys([*k.tags, *n.tags]))})
+            last, i = n.id, i + 1
+        out.append(k)
+        i += 1
+    byid = {k.id: k for k in out}
+
+    def dur(kid: str) -> float:
+        k = byid[kid]
+        return tr.words[k.w_end].end - tr.words[k.w_start].start
+    roles = [r for r in plan.reordered_blocks if r.block_id in byid and "sponsor" not in byid[r.block_id].tags]
+    cold = next((r.block_id for r in roles if r.role == "cold_open" and COLD_OPEN_SEC[0] <= dur(r.block_id) <= COLD_OPEN_SEC[1]), None)
+    body = [b for b in dict.fromkeys(r.block_id for r in roles if r.role == "body") if b != cold]
+    chron = [k.id for k in out]
+    moving = set(body) | ({cold} if cold else set())
+    order: list[str] = [cold] if cold else []
+    placed = False
+    for kid in chron:
+        if kid in moving:
+            if body and not placed and kid in body:
+                order += body
+                placed = True
+            continue
+        order.append(kid)
+    keep_roles = [{"block_id": r.block_id, "role": "cold_open" if r.block_id == cold else "body", "reason_he": r.reason_he[:200]}
+                  for r in roles if r.block_id == cold or r.block_id in body]
+    changed = len(body) >= 2 or cold is not None
+    return dec.model_copy(update={"keeps": out, "reordered_blocks": keep_roles if changed else [],
+                                  "suggested_order": order if changed and order != chron and len(order) == len(chron) else []}), []
+
+
 def _mmss(t: float) -> str:
     s = int(t)
     return f"{s // 60:02d}:{s % 60:02d}"
@@ -340,12 +451,13 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     ask += "\nהחזר גם chapters." if single else "\nאל תחזיר chapters."
     ask += extra_ask
     plans: list[WindowPlan] = []
+    pblock = persona_block(persona, tr)                               # once: the contrastive pack is ranked against THIS transcript
     for w in wins:
         if check:
             check()
         if thought:
             thought(f"סורק חלון {w.index + 1}/{len(wins)} ({mmss(w.t0)}–{mmss(w.t1)})...")
-        plans.append(client.generate(MAP_SYSTEM + ask + "\n\n" + persona_block(persona), window_block(tr, w, len(wins)), WindowPlan))
+        plans.append(client.generate(MAP_SYSTEM + ask + "\n\n" + pblock, window_block(tr, w, len(wins)), WindowPlan))
         if thought:
             p = plans[-1]
             thought(f"חלון {w.index + 1}/{len(wins)} ({mmss(w.t0)}–{mmss(w.t1)}) — נמצאו {len(p.shorts)} מועמדים לשורט ו-"
@@ -403,7 +515,7 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
               for c in pool]
         if check:
             check()
-        g = client.generate(REDUCE_SYSTEM + "\n\n" + persona_block(persona),
+        g = client.generate(REDUCE_SYSTEM + "\n\n" + pblock,
                             "סיכומי חלונות:\n" + "\n".join(lines) + "\n\nמאגר מועמדים:\n" + ("\n".join(cl) or "(ריק)"), GlobalPlan)
         if progress:
             progress(1.0)
@@ -436,7 +548,8 @@ def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=Non
         return dec, warns + ["W_AUTO_LOCAL_ONLY"]
     plan, shorts, rejected, warns = map_reduce(tr, persona, client, progress, check, thought)
     dec, w2 = build(tr, persona, plan, shorts, extra_rejected=rejected)
-    return dec, list(dict.fromkeys(warns + w2))
+    dec, w3 = coherence_pass(tr, dec, persona, client, check)
+    return dec, list(dict.fromkeys(warns + w2 + w3))
 
 
 def effective(persona: Persona, settings) -> Persona:

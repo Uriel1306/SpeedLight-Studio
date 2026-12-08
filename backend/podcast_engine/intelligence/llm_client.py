@@ -164,6 +164,9 @@ class LlmClient(ABC):
                     log("llm", f"{self.model} unusable (HTTP {e.status}); switching to the next live model {nxt}", level="WARN", model=self.model, to=nxt)
                     self.model, attempt = nxt, 0
                     continue
+                if e.status == 429 and re.search(r"limit:\s*0\b|PerDay|per day", str(raw), re.I):             # a quota that waiting here will not clear: fail now
+                    raise EngineError("E_API_RATE_LIMIT", he_message=_he_with_type("E_API_RATE_LIMIT", raw, e.status),
+                                      details={**det, "attempts": attempt + 1, "daily_quota": True}) from None
                 if e.status in (401, 403) or (e.status == 400 and re.search(r"api[ _-]?key", str(raw), re.I)
                                               and re.search(r"invalid|not valid|expired", str(raw), re.I)):
                     raise EngineError("E_API_AUTH", details=det) from None
@@ -268,7 +271,7 @@ def enrich(models: list[ModelInfo]) -> list[ModelInfo]:
     out = []
     for m in models:
         r = rates[m.id]
-        free = r["has_free_tier"] if r["has_free_tier"] is not None else (not _PAID_RE.search(m.id) if m.id.lower().startswith("gemini") else None)
+        free = r["has_free_tier"] if r["has_free_tier"] is not None else (budget.is_free_model(m.id) if m.id.lower().startswith("gemini") else None)
         out.append(m.model_copy(update={"generation": gen_of(m.id) or None, "free_tier": free, "input_usd": r["input_usd"], "output_usd": r["output_usd"],
                                         "input_ils": r["input_ils"], "output_ils": r["output_ils"]}))
     return out
@@ -527,7 +530,8 @@ class FreeAutoClient:
             try:
                 out = inner.generate(system, user, schema, cache=cache)
             except EngineError as e:
-                skip = e.code in ("E_API_RATE_LIMIT", "E_API_MODEL_UNAVAILABLE", "E_API_OVERLOADED") or e.details.get("status") in (403, 404)       # 403 = paid-only on a free key
+                skip = (e.code in ("E_API_RATE_LIMIT", "E_API_MODEL_UNAVAILABLE", "E_API_OVERLOADED") or e.details.get("status") in (403, 404)       # 403 = paid-only on a free key
+                        or (e.code == "E_BUDGET_CAP_REACHED" and e.details.get("cap_ils") == 0))                                                            # ₪0 gate: not a free model
                 if skip and self._i + 1 < len(order):
                     log("llm", f"free-auto: {model} failed ({e.code}); next live model", level="WARN", model=model)
                     last = e

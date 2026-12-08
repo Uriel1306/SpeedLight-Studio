@@ -176,16 +176,44 @@ def median(vals: list[float]) -> float:
     return float(v[mid]) if len(v) % 2 else (v[mid - 1] + v[mid]) / 2
 
 
+MIN_AGE_DAYS = 7                                    # younger videos have partial numbers: views/day divides by at least this, and they are not auto-rated
+NEW_LABEL = "חדש (<7 ימים — נתונים חלקיים)"
+
+
+def age_days(upload_date, today: "datetime | None" = None) -> int | None:
+    try:
+        d = datetime.strptime(str(upload_date), "%Y%m%d").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return max(0, ((today or datetime.now(timezone.utc)) - d).days)
+
+
+def views_per_day(item: dict, today: "datetime | None" = None) -> float | None:
+    """`view_count / max(age_days, 7)`: a 2-day-old video is not compared raw against a year-old one. No upload date -> raw views."""
+    v = item.get("view_count")
+    if not v:
+        return None
+    a = age_days(item.get("upload_date"), today)
+    return v / max(a, MIN_AGE_DAYS) if a is not None else float(v)
+
+
 def catalog_all() -> list[dict]:
-    """Both catalogs, each item tagged with its platform and with `rel_views` / `rel_engagement` vs. the channel (per-platform) median."""
+    """Both catalogs, each item tagged with its platform, `age_days` / `is_new` / `views_per_day` and with `rel_views` (views per day, age-normalised)
+    / `rel_engagement` vs. the channel (per-platform) median."""
     out: list[dict] = []
+    now = datetime.now(timezone.utc)
     for plat in ("youtube", "tiktok"):
         items = [{**i, "platform": plat} for i in read_catalog(plat)]
-        mv = median([i.get("view_count") for i in items if i.get("view_count")])
+        for i in items:
+            a = age_days(i.get("upload_date"), now)
+            vpd = views_per_day(i, now)
+            i["age_days"], i["is_new"] = a, a is not None and a < MIN_AGE_DAYS
+            i["views_per_day"] = round(vpd, 2) if vpd is not None else None
+        mv = median([i["views_per_day"] for i in items if i["views_per_day"]])
         me = median([i.get("engagement_rate") for i in items if i.get("engagement_rate") is not None])
         for i in items:
-            v, e = i.get("view_count"), i.get("engagement_rate")
-            i["rel_views"] = round(v / mv, 2) if v and mv else None
+            e = i.get("engagement_rate")
+            i["rel_views"] = round(i["views_per_day"] / mv, 2) if i["views_per_day"] and mv else None
             i["rel_engagement"] = round(e / me, 2) if e is not None and me else None
         out += items
     return out

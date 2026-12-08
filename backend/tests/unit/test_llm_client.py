@@ -431,3 +431,26 @@ def test_unset_model_resolves_to_the_newest_free_live_model():
                     ModelInfo(id="gemini-7-flash", display_name="g", free_tier=True, generation=7)]
 
     assert resolve_model("", L()) == "gemini-8-flash" and resolve_model("keep", L()) == "keep"
+
+
+def test_per_day_quota_without_fallback_fails_fast_and_is_marked_daily():
+    c = Fake([TransportError(429, "RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel-FreeTier"), '{"n":1}'])
+    with pytest.raises(EngineError) as ei:
+        c.generate("s", "u", Out)
+    assert ei.value.code == "E_API_RATE_LIMIT" and ei.value.details.get("daily_quota") is True
+    assert c.calls == 1 and c.sleeps == []
+
+
+def test_free_rotation_skips_a_model_the_zero_cap_gate_refuses():
+    class Inner(Fake):
+        def __init__(self, model):
+            super().__init__(['{"n":5}'], model=model)
+
+        def _call(self, system, user, schema):
+            if self.model == "gemini-3.7-flash":
+                raise EngineError("E_BUDGET_CAP_REACHED", details={"cap_ils": 0.0, "model": self.model})
+            return super()._call(system, user, schema)
+
+    c = lc.FreeAutoClient(lambda m: Inner(m), seed_model="gemini-3.7-flash", pacing_sec=0)
+    c._order = ["gemini-3.7-flash", "gemini-3.6-flash"]
+    assert c.generate("s", "u", Out).n == 5 and c.model == "gemini-3.6-flash"

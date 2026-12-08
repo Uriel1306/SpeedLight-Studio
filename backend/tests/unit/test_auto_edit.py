@@ -44,6 +44,8 @@ class FakeClient:
     def generate(self, system, user, schema, *, cache=True):
         self.seen.append(user)
         self.schemas.append(schema)
+        if schema is ae.BoundaryPlan:                         # the coherence pass after the reduce stage: scripted via `boundary` (default: all joins fine)
+            return self.boundary(user) if getattr(self, "boundary", None) else ae.BoundaryPlan()
         return self.window(user) if schema is ae.WindowPlan else self.glob(user)
 
 
@@ -188,7 +190,7 @@ def test_single_window_when_the_episode_fits():
     assert len(W.make_windows(t, 18)) == 1
     c = FakeClient()
     ae.run(t, persona(), c)
-    assert c.schemas == [ae.WindowPlan]                                   # no reduce call, zero extra overhead
+    assert [x for x in c.schemas if x is not ae.BoundaryPlan] == [ae.WindowPlan]                                   # no reduce call, zero extra overhead
 
 
 def test_window_size_stride_and_snapping():

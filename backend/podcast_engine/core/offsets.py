@@ -25,12 +25,12 @@ def _starts(m: OffsetMap) -> list[int]:
 
 def src_frame_to_master(m: OffsetMap, source_id: str, f: int) -> int | None:
     """Master frame of source frame `f`, or None when that frame was cut."""
-    segs = [s for s in source_segments(m) if s.video == source_id]
+    segs = sorted((s for s in source_segments(m) if s.video == source_id), key=lambda s: s.src_in)      # master order may differ from source order
     i = bisect.bisect_right([s.src_in for s in segs], f) - 1
-    if i < 0:
-        return None
-    s = segs[i]
-    return s.master_in + (f - s.src_in) if f < s.src_out else None
+    for s in reversed(segs[max(0, i - 2):i + 1]):                    # a padded neighbour may overlap: the nearest earlier ones can still hold `f`
+        if f < s.src_out:
+            return s.master_in + (f - s.src_in)
+    return None
 
 
 def src_time_to_master(m: OffsetMap, source_id: str, t: Fraction) -> Fraction | None:
@@ -51,7 +51,7 @@ def master_to_src_frame(m: OffsetMap, f: int) -> tuple[Segment, int] | None:
     return None
 
 
-def check_invariants(m: OffsetMap, total_src_frames: int | None = None) -> list[str]:
+def check_invariants(m: OffsetMap, total_src_frames: int | None = None, ordered: bool = False) -> list[str]:
     """Empty list = valid. Used by the optimizer before writing and by property tests."""
     errs: list[str] = []
     pos, prev_out = 0, -1
@@ -63,7 +63,7 @@ def check_invariants(m: OffsetMap, total_src_frames: int | None = None) -> list[
         if s.kind == "source":
             if s.src_in < 0 or (total_src_frames is not None and s.src_out > total_src_frames):
                 errs.append(f"seg{i}: source range outside the media")
-            if s.src_in < prev_out:
+            if s.src_in < prev_out and not ordered:
                 errs.append(f"seg{i}: source ranges overlap or go backwards")
             prev_out = s.src_out
         pos += s.length

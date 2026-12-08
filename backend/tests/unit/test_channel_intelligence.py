@@ -258,3 +258,31 @@ def test_youtube_bot_check_falls_back_to_the_public_watch_page_description():
     assert item["title"] == "כותרת" and item["description"] == "תיאור מלא" and item["view_count"] == 42
     with pytest.raises(EngineError):
         cs._youtube_item("abc", None, runner, fetch=lambda u: "<html>consent</html>")
+
+
+def test_ideas_retry_once_on_a_fresh_client_after_a_rate_limit_and_never_on_other_errors(monkeypatch):
+    from podcast_engine.core.errors import EngineError
+    from podcast_engine.intelligence import auto_edit
+    from podcast_engine.models.persona import Persona
+    from podcast_engine.models.timeline import Decisions
+    from podcast_engine.pipeline import titles
+
+    class Limited:
+        def generate(self, *a, **k):
+            raise EngineError("E_API_RATE_LIMIT")
+
+    class Broken:
+        def generate(self, *a, **k):
+            raise EngineError("E_API_AUTH")
+
+    p = Persona(show={"name": "ש"})
+    dec = Decisions(keeps=[], shorts=[{"id": "Short_01", "title_he": "כותרת"}], chapters=[])
+    tr = NS(sentences=[NS(text="משפט")] * 3)
+    slept: list[float] = []
+    monkeypatch.setattr(auto_edit, "client_for", lambda ctx, persona: FakeClient())
+    ideas = titles.generate_with_retry(None, Limited(), p, tr, dec, sleep=slept.append)
+    assert ideas.episode_title_ideas and slept == [titles.RETRY_AFTER_SEC]
+    slept.clear()
+    with pytest.raises(EngineError) as ei:
+        titles.generate_with_retry(None, Broken(), p, tr, dec, sleep=slept.append)
+    assert ei.value.code == "E_API_AUTH" and slept == []

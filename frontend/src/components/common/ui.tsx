@@ -83,8 +83,10 @@ export function NumberField({ label, value, min, max, onChange }: { label: strin
 }
 
 /** A min/max pair as two numeric steppers (replaces the old dual slider). `onChange` may refuse a pair (the caller keeps its own value then). */
-export function NumberRange({ min, max, step = 1, low, high, onChange, label, unit = "" }: {
+export function NumberRange({ min, max, step = 1, low, high, onChange, label, unit = "", clamp = false }: {
   min: number; max: number; step?: number; low: number; high: number; unit?: string; label: string;
+  /** Live clamp instead of refusing: a minimum above the maximum pulls the maximum up, a maximum below the minimum pulls the minimum down. */
+  clamp?: boolean;
   onChange: (low: number, high: number) => void;
 }) {
   return (
@@ -92,9 +94,9 @@ export function NumberRange({ min, max, step = 1, low, high, onChange, label, un
       <div className="text-[12px] text-slate-300">{label}{unit && <span className="text-slate-500"> ({unit.trim()})</span>}</div>
       <div className="flex items-center gap-2 text-[12px] text-slate-400">
         <span>מ־</span>
-        <NumberBox label={`${label}: מינימום`} value={low} min={min} max={max} step={step} onCommit={(v) => v <= high && onChange(v, high)} />
+        <NumberBox label={`${label}: מינימום`} value={low} min={min} max={max} step={step} onCommit={(v) => (v <= high ? onChange(v, high) : clamp && onChange(v, v))} />
         <span>עד</span>
-        <NumberBox label={`${label}: מקסימום`} value={high} min={min} max={max} step={step} onCommit={(v) => v >= low && onChange(low, v)} />
+        <NumberBox label={`${label}: מקסימום`} value={high} min={min} max={max} step={step} onCommit={(v) => (v >= low ? onChange(low, v) : clamp && onChange(v, v))} />
       </div>
     </div>
   );

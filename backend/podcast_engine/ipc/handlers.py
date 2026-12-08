@@ -201,7 +201,7 @@ class Engine:
             t.start()
         self.ack(c)
 
-    def _more_shorts(self, c: Any, pdir: Path, body: Callable[[Any], tuple[list[dict], bool]]) -> None:
+    def _more_shorts(self, c: Any, pdir: Path, body: Callable[[Any], tuple[list[dict], bool]], event: str = "more_shorts_ready") -> None:
         """Runs in the job slot (excludes start_job / clean-cache / imports; `cancel` stops it) but emits its own events only."""
         with self._job_lock:
             if (self._job is not None and self._job[2].is_alive()) or self._cleaning or (self._import is not None and self._import[1].is_alive()):
@@ -217,7 +217,7 @@ class Engine:
                 try:
                     ctx = jobs.open_context(pdir, job_id=job_id, emit=lambda t, **kw: self.emit(t, re=c.id, **kw), cancel=token, keys=dict(self.keys))
                     shorts, rendered = body(ctx)
-                    self.emit("more_shorts_ready", re=c.id, project_dir=str(pdir), shorts=shorts, rendered=rendered,
+                    self.emit(event, re=c.id, project_dir=str(pdir), shorts=shorts, rendered=rendered,
                               summary=projects.summarize(pdir).model_dump(mode="json"))
                 finally:
                     lock.release()
@@ -246,6 +246,16 @@ class Engine:
                 new = [{k: v for k, v in s.items() if k != "pending"} for s in new]
             return new, bool(c.render and new)
         self._more_shorts(c, pdir, body)
+
+    def on_generate_titles(self, c: m.GenerateTitles) -> None:
+        from ..pipeline import titles
+
+        pdir = self._project(c.project_dir)
+
+        def body(ctx: Any) -> tuple[list[dict], bool]:
+            titles.regenerate(ctx)
+            return [], False
+        self._more_shorts(c, pdir, body, event="titles_ready")
 
     def on_render_more_shorts(self, c: m.RenderMoreShorts) -> None:
         from ..pipeline import more_shorts as ms
@@ -451,7 +461,7 @@ class Engine:
         self.emit("budget_status", re=getattr(c, "id", None), **budget.status())
 
     CATALOG_KEYS = ("id", "platform", "url", "title", "thumbnail_url", "upload_date", "duration_sec", "view_count", "like_count", "comment_count", "share_count", "engagement_rate",
-                    "rel_views", "ai_rating", "ai_explanation", "editor_rating", "editor_note")
+                    "rel_views", "age_days", "views_per_day", "is_new", "ai_rating", "ai_explanation", "editor_rating", "editor_note")
 
     def _emit_catalog(self, c=None) -> None:
         from ..intelligence import channel as ch
@@ -876,7 +886,10 @@ class Engine:
         except EngineError:                                   # everything dropped: no sheet until the human restores a segment
             kept = []
         sheet = edit_sheet.render(projects.load_meta(pdir).display_name, kept, tr)
+        from ..intelligence import channel_style
+
         self.emit("review_data", re=c.id, project_dir=str(pdir), edit_sheet=sheet, **data,
+                  ideas_stale=bool(original.ideas_key) and original.ideas_key != channel_style.ideas_stamp(),
                   warnings=sorted({w for st in state.stages.values() for w in st.warnings if isinstance(w, str)}))
 
     def on_submit_review(self, c: m.SubmitReview) -> None:
