@@ -86,6 +86,7 @@ export function Review() {
   const [shortEdits, setShortEdits] = useState<ShortEdits>({});
   const [orderMode, setOrderMode] = useState<"chrono" | "ai">("chrono");
   const [order, setOrder] = useState<string[]>([]);
+  const [editOpen, setEditOpen] = useState(false);                                // on a finished export the keeps panel hides behind a toggle
   const [titlesBusy, setTitlesBusy] = useState(false);
   useEffect(() => setTitlesBusy(false), [review, lastError]);                    // a refreshed review or an error ends the wait
   const [sel, setSel] = useState<string>(FULL);
@@ -107,8 +108,10 @@ export function Review() {
     setRestoreGaps(new Set(review?.restore_gaps ?? []));
     setShortEdits((review?.short_edges ?? {}) as ShortEdits);
     const saved = review?.order_ids ?? [];
-    setOrderMode(saved.length ? "ai" : "chrono");
-    setOrder(saved.length ? saved : review?.suggested_order ?? []);
+    const ex = review?.exported as { order?: string } | null | undefined;          // what the current master was really rendered with
+    const teaserIds = ((review?.teaser_options ?? []) as unknown as { id: string }[]).map((t) => t.id);
+    setOrderMode(ex?.order === "ai" || ex?.order === "chrono" ? ex.order : saved.length ? "ai" : "chrono");
+    setOrder(saved.length ? saved : (review?.suggested_order ?? []).filter((id) => !teaserIds.includes(id)));      // no teaser unless the editor picks one
   }, [review]);
   useEffect(() => {
     if (!preview) return setPreviewSrc(null);
@@ -146,7 +149,7 @@ export function Review() {
     [cur[i], cur[j]] = [cur[j]!, cur[i]!];
     return teaserId ? [teaserId, ...cur] : cur;
   });
-  const chooseOrder = (m: "chrono" | "ai") => { setOrderMode(m); if (m === "ai" && !order.length) setOrder(suggested.length ? suggested : chronIds); };
+  const chooseOrder = (m: "chrono" | "ai") => { setOrderMode(m); if (m === "ai" && !order.length) setOrder((suggested.length ? suggested : chronIds).filter((id) => !tIds.includes(id))); };
   const orderPayload = orderMode === "ai" ? normOrder : [];
   const shorts = review?.shorts ?? [];
   const shortWord = (s: (typeof shorts)[number], side: Edge) => shortEdits[s.id]?.[side] ?? (side === "start" ? s.w_start : s.w_end);
@@ -230,6 +233,8 @@ export function Review() {
   const allDropped = !!review && review.keeps.length > 0 && review.keeps.every((k) => dropKeeps.has(k.id)) && restoreGaps.size === 0;
   const strip = m ? metricStrip(m) : null;
   const canMore = !!p && p.stage === "done" && p.outputs.some((o) => o.kind === "master");
+  const exportedView = !!p && !pausedForReview && p.outputs.some((o) => o.kind === "master");                    // the finished Results view
+  const exportedInfo = (review?.exported ?? null) as { order: string; teaser: string | null } | null;
   const projectThumb = p?.thumbnail_path ? inProject(p.dir, p.thumbnail_path) : null;
 
   let player: React.ReactNode;
@@ -251,7 +256,14 @@ export function Review() {
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[22px] font-semibold">תוצאות: <Bidi>{p?.display_name ?? ""}</Bidi></h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-[22px] font-semibold">תוצאות: <Bidi>{p?.display_name ?? ""}</Bidi></h1>
+          {exportedView && exportedInfo && (
+            <Badge tone="info" testId="exported-badge">
+              גרסה מיוצאת: {exportedInfo.order === "ai" ? "הצעת סדר של ה-AI" : "סדר כרונולוגי"} · {exportedInfo.teaser ? <>טיזר <Bidi mono>{exportedInfo.teaser}</Bidi></> : "ללא טיזר"}
+            </Badge>
+          )}
+        </div>
         <div className="flex gap-2">
           {review && !submitting && <Button variant="ghost" onClick={() => void actions.rerunDecide()}>הרץ מחדש החלטות AI</Button>}
           {canMore && <Button variant="ghost" onClick={() => setMoreOpen(true)}>הפק שורטס נוספים</Button>}
@@ -339,7 +351,8 @@ export function Review() {
                              shorts={shorts.map((x) => ({ id: x.id, start: x.start_sec, end: x.end_sec }))}
                              onSeek={seekSource} onSelect={playKeep} onPreview={playKeep} onToggle={(id) => toggle(dropKeeps, id, setDropKeeps)} />
               </Card>
-              <Card className="space-y-2" data-testid="keeps">
+              {exportedView && <div><Button variant="ghost" aria-pressed={editOpen} onClick={() => setEditOpen((v) => !v)}>ערוך קטעים וייצא מחדש</Button></div>}
+              {(!exportedView || editOpen) && <Card className="space-y-2" data-testid="keeps">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-[15px] font-semibold">קטעים שנשארו ({review.keeps.length}) · <span data-testid="total-dur"><Bidi mono>{totalSec.toFixed(1)}</Bidi> ש׳</span></h2>
                   <Button variant="ghost" onClick={playFull}>▶ נגן פודקאסט מלא מההתחלה</Button>
@@ -347,7 +360,7 @@ export function Review() {
                 </div>
                 <div role="radiogroup" aria-label="סדר הקטעים" className="flex flex-wrap items-center gap-4 text-[13px]">
                   <label className="flex items-center gap-1.5"><input type="radio" name="block-order" checked={orderMode === "chrono"} onChange={() => chooseOrder("chrono")} />סדר כרונולוגי</label>
-                  <label className="flex items-center gap-1.5"><input type="radio" name="block-order" checked={orderMode === "ai"} onChange={() => chooseOrder("ai")} />הצעת סדר של ה-AI (כולל פתיח)</label>
+                  <label className="flex items-center gap-1.5"><input type="radio" name="block-order" checked={orderMode === "ai"} onChange={() => chooseOrder("ai")} />הצעת סדר של ה-AI</label>
                   {orderMode === "ai" && teasers.length > 0 && (
                     <div role="radiogroup" aria-label="טיזר פתיחה" data-testid="teaser-options" className="flex w-full flex-wrap gap-2 pt-1">
                       {teasers.map((t) => (
@@ -448,7 +461,7 @@ export function Review() {
                     );
                   })}
                 </ul>
-              </Card>
+              </Card>}
               <EpisodeTitles ideas={review.episode_title_ideas ?? []} description={review.youtube_description ?? ""} />
               {review.edit_sheet && <EditSheet text={review.edit_sheet} />}
               {(review.chapters.length > 0 || review.markers.length > 0) && (

@@ -293,3 +293,7 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - `list_projects` before any workspace returns an empty list; `connect` / boot `list_projects` retry for 5 s; top-bar 🔄 = `actions.refresh()`.
 - Review: "הרץ מחדש החלטות AI" = `actions.rerunDecide()` (`start_job` from_stage=decide, until_stage=decide); it replaces unsaved review edits. "פתח תיקיית ייצוא" calls the new Rust `open_folder` command (workspace-only).
 - Rust changes (`open_folder`, `logs` in init) were written without `cargo check` (cargo missing here): verify before building the installer.
+
+## M35 - Results screen defaults
+- `ColdOpen.mp4` and the master teaser now exist only when the editor picked a teaser (`ordered_block_ids[0]` is a teaser id). Old projects without `export_info.json` show no exported badge until re-exported.
+- Tests that edit keeps on a finished export must open the panel first (the m18/screens `emit` helpers do it on `review_data`).

@@ -9,7 +9,13 @@ import { setupBridge, summary, type MockBridge } from "../test/mockBridge";
 
 let bridge: MockBridge;
 const flush = () => act(async () => { await Promise.resolve(); });
-const emit = async (e: Record<string, unknown>) => { await act(async () => { bridge.emit(e); }); };
+const emit = async (e: Record<string, unknown>) => {
+  await act(async () => { bridge.emit(e); });
+  if (e["type"] === "review_data") {                                         // a finished export hides the keeps panel behind a toggle: open it for the editing tests
+    const t = screen.queryByRole("button", { name: "ערוך קטעים וייצא מחדש" });
+    if (t && t.getAttribute("aria-pressed") !== "true") await act(async () => { fireEvent.click(t); });
+  }
+};
 const DIR = "C:/ws/פרק 81";
 const hello = { type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} };
 const ws = { type: "workspace_info", path: "C:/ws", workspace_id: "W", marker: true, cloud_sync: null };
@@ -888,9 +894,11 @@ describe("live model badges + prices", () => {
     await flush();
     expect(screen.getByTestId("score-K01").textContent).toBe("9/10 · שיא שיחה");
     expect(within(screen.getByTestId("keeps")).getByText("3/10 · סטייה — הוסר")).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText("הצעת סדר של ה-AI (כולל פתיח)"));
+    fireEvent.click(screen.getByLabelText("הצעת סדר של ה-AI"));
     const opts = screen.getByTestId("teaser-options");
-    expect((within(opts).getByLabelText(/וידוי/) as HTMLInputElement).checked).toBe(true);        // option #1 is the default
+    expect((within(opts).getByLabelText("ללא טיזר") as HTMLInputElement).checked).toBe(true);      // no teaser unless the editor picks one
+    fireEvent.click(within(opts).getByLabelText(/וידוי/));
+    expect((within(opts).getByLabelText(/וידוי/) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(within(opts).getByLabelText(/שאלה פתוחה/));
     fireEvent.click(within(opts).getByLabelText("ללא טיזר"));
     expect((within(opts).getByLabelText("ללא טיזר") as HTMLInputElement).checked).toBe(true);
@@ -911,8 +919,10 @@ describe("live model badges + prices", () => {
                  shorts: [] });
     await flush();
     expect(screen.getByTestId("snippet-K01").textContent).toBe("אחת שתיים שלוש ארבע חמש שש שבע שמונה תשע עשר");        // first ten words
-    fireEvent.click(screen.getByLabelText("הצעת סדר של ה-AI (כולל פתיח)"));
+    fireEvent.click(screen.getByLabelText("הצעת סדר של ה-AI"));
     expect(screen.getByTestId("teaser-time-T1").textContent).toContain("5:51");
+    expect(screen.queryByTestId("teaser-row")).toBeNull();                                                          // default: no teaser row
+    fireEvent.click(screen.getByLabelText(/וידוי/));
     expect(screen.getByTestId("teaser-row").textContent).toContain("פתיח טיזר");
     expect(within(screen.getByTestId("keeps")).getAllByText(/^הוזז מ-/).length).toBe(2);                              // K02 first, K01 second: both moved
     fireEvent.click(screen.getByLabelText("הזז למטה K02"));
@@ -949,5 +959,23 @@ describe("live model badges + prices", () => {
     expect(bridge.commands("clean_preview_cache").at(-1)).toMatchObject({ project_dir: null });
     await emit({ type: "preview_cache_cleaned", freed_bytes: 5_000_000, projects: 2 });
     expect(screen.getByTestId("diagnostics").textContent).toContain("5.0 MB");
+  });
+  it("Results: the exported version is shown, the keeps panel starts collapsed and the order radio matches the export", async () => {
+    await boot([summary({ stage: "done", outputs: [master] })]);
+    await act(async () => { await nav.open(DIR); });
+    await act(async () => {
+      bridge.emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+                    episode_title_ideas: [], youtube_description: "", warnings: [], restore_gaps: [], short_edges: {}, order_ids: ["K02", "K01"], suggested_order: ["T1", "K02", "K01"], gaps: [],
+                    reordered_blocks: [], cues: [], exported: { order: "ai", teaser: null },
+                    teaser_options: [{ id: "T1", start_sec: 351, end_sec: 365, angle_he: "וידוי", quote_he: "x" }],
+                    keeps: [{ id: "K01", start_sec: 0, end_sec: 50, confidence: "green", tags: [], w_start: 0, w_end: 99, start_opts: [], end_opts: [], alternatives: [] },
+                            { id: "K02", start_sec: 460, end_sec: 520, confidence: "green", tags: [], w_start: 150, w_end: 239, start_opts: [], end_opts: [], alternatives: [] }], shorts: [] });
+    });
+    await flush();
+    expect(screen.getByTestId("exported-badge").textContent).toBe("גרסה מיוצאת: הצעת סדר של ה-AI · ללא טיזר");
+    expect(screen.queryByTestId("keeps")).toBeNull();                                                              // finished Results: no inline re-edit
+    fireEvent.click(screen.getByRole("button", { name: "ערוך קטעים וייצא מחדש" }));
+    expect((screen.getByLabelText("הצעת סדר של ה-AI") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("ללא טיזר") as HTMLInputElement).checked).toBe(true);
   });
 });

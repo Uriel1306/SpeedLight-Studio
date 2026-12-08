@@ -925,7 +925,11 @@ class Engine:
         sheet = edit_sheet.render(projects.load_meta(pdir).display_name, kept, tr)
         from ..intelligence import channel_style
 
-        self.emit("review_data", re=c.id, project_dir=str(pdir), edit_sheet=sheet, **data,
+        try:
+            exported = json.loads((projects.studio(pdir) / "export_info.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            exported = None
+        self.emit("review_data", re=c.id, project_dir=str(pdir), edit_sheet=sheet, exported=exported, **data,
                   ideas_stale=bool(original.ideas_key) and original.ideas_key != channel_style.ideas_stamp(),
                   warnings=sorted({w for st in state.stages.values() for w in st.warnings if isinstance(w, str)}))
 

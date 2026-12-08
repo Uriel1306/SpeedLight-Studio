@@ -239,6 +239,9 @@ export type DropKeeps = string[];
 export type DropShorts = string[];
 export type EditSheet = string;
 export type EpisodeTitleIdeas = string[];
+export type Exported = {
+  [k: string]: unknown;
+} | null;
 export type Gaps = {
   [k: string]: unknown;
 }[];
@@ -921,6 +924,7 @@ export interface ReviewDataEv {
   drop_shorts: DropShorts;
   edit_sheet: EditSheet;
   episode_title_ideas: EpisodeTitleIdeas;
+  exported: Exported;
   gaps: Gaps;
   id: Id15;
   ideas_stale: IdeasStale;

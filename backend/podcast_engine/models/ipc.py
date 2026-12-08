@@ -573,6 +573,7 @@ class ReviewDataEv(Ev):
     gaps: list[dict] = []               # the removed stretches {id: G01.., w_start, w_end, start_sec, end_sec}: listed as 'הוסר' and restorable
     restore_gaps: list[str] = []        # gap ids the human put back (submitted back as review.restore_gaps)
     short_edges: dict = {}              # {short_id: {start?, end?}} trimmed Short boundaries (words)
+    exported: dict | None = None        # {order: chrono|ai, teaser: id|None}: what the current Full_Podcast_Clean.mp4 was rendered with (None = never exported)
     order_ids: list[str] = []           # the order the human chose (submitted back as review.order_ids); [] = chronological
     ideas_stale: bool = False         # the style guide / ratings changed since the ideas were made: offer "refresh titles", the cut stays cached
     edit_sheet: str = ""              # the Hebrew rough-cut sheet (`Edit_Sheet_HE.txt`) for the keeps that are not dropped

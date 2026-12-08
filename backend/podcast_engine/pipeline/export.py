@@ -1,6 +1,7 @@
 """Stage `export`: master mp4 + SRT + TXT + timecodes report into `output/` (§5.2)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from ..core import paths
@@ -67,6 +68,7 @@ def run_export(ctx: jobs.JobContext) -> dict[str, str]:
     write_bytes_atomic(files["timecodes"], cw.write_timecodes(omap, {k.id: k.confidence for k in dec.keeps}))
     files.update(write_nle(ctx, omap, out_dir))
     files.update(write_cold_open(ctx, dec, tr, persona, omap, out_dir, audio))
+    write_bytes_atomic(ctx.studio / "export_info.json", json.dumps(export_info(dec)).encode("utf-8"))      # what THIS master was rendered with (Results shows it)
     if "shorts" in ctx.state.settings.outputs:
         files.update(write_shorts(ctx, dec, tr, persona, omap, out_dir, audio))
     else:
@@ -74,10 +76,16 @@ def run_export(ctx: jobs.JobContext) -> dict[str, str]:
     return {k: ctx.rel(v) for k, v in files.items()}
 
 
+def export_info(dec: Decisions) -> dict:
+    """The ordering and teaser the master was rendered with: `order` chrono|ai, `teaser` = the teaser id that plays first, else None."""
+    first = dec.ordered_block_ids[:1]
+    return {"order": "ai" if dec.ordered_block_ids else "chrono", "teaser": next((t["id"] for t in dec.teaser_options if first == [t["id"]]), None)}
+
+
 def cold_open_clip(dec: Decisions) -> dict | None:
-    """The kept block the AI picked as the cold-open teaser, as a one-range clip (None = no cold open in this cut)."""
+    """The teaser the editor explicitly chose, as a one-range clip. None = no cold open: by default the cut is the clean episode only."""
     cold = next((b["block_id"] for b in dec.reordered_blocks if b.get("role") == "cold_open"), None)
-    cid = dec.ordered_block_ids[0] if dec.ordered_block_ids else cold          # an explicit order decides; otherwise the AI's default pick
+    cid = dec.ordered_block_ids[0] if dec.ordered_block_ids else None          # only an explicit order can start with a teaser
     src = next((t for t in dec.teaser_options if t["id"] == cid), None) or (next((k for k in dec.keeps if k.id == cid), None) if cid == cold else None)
     if src is None:
         return None                                                            # no teaser proposed, or the human chose "ללא טיזר"

@@ -14,7 +14,7 @@ export function metricStrip(m: EpisodeMetrics): MetricStrip {
   const cachedStages = Object.entries(m.stages).filter(([, v]) => v.cached).map(([k]) => k);
   const note = cachedStages.includes("transcribe") ? " (תמלול מהקאש)" : cachedStages.length > 0 ? ` (${cachedStages.length} שלבים מהקאש)` : "";
   return {
-    timeSaved: `${formatClock(m.raw_duration_sec)} ← ${formatClock(m.clean_duration_sec)} (-${pct}%)`,
+    timeSaved: `${formatClock(m.raw_duration_sec)} ← ${formatClock(m.clean_duration_sec)} (${pct > 0 ? `-${pct}` : pct < 0 ? `+${-pct}` : "0"}%)`,       // never "--1%": a longer result shows +
     counts: `${m.cut_count} חיתוכים • ${m.shorts_count} שורטס`,
     health: `🟢 ${m.confidence.green} 🟡 ${m.confidence.yellow} 🔴 ${m.confidence.red}`,
     runTime: `${formatDuration(m.run_sec)}${note}`,

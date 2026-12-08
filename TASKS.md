@@ -137,3 +137,8 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] 4. "הרץ מחדש החלטות AI": `start_job` with `from_stage=decide` + `until_stage=decide` on the cached transcript, then back to Review.
 - [x] 5. Settings -> Diagnostics: "ייצא לוג תקלות" (keys redacted) and "נקה קבצי תצוגה מקדימה" (reclaimed MB).
 - [x] 6. Verified: `pytest tests/unit`, `tsc --noEmit`, `npm test`, `npm run build`. NOT verified: `cargo check` (cargo is not installed on this machine) - run it before packaging.
+
+## M35 - Results: no teaser by default, export record, collapsed edit panel
+- [x] No teaser unless chosen: AI order excludes teaser ids, "ללא טיזר" is the default, `cold_open_clip` only follows an explicit order; radio label is "הצעת סדר של ה-AI".
+- [x] Export stage writes `.studio/export_info.json` ({order, teaser}); `review_data.exported` feeds the "גרסה מיוצאת" badge and the order radio on Results.
+- [x] Results hides the keeps panel behind "ערוך קטעים וייצא מחדש"; "זמן שנחסך" never renders a double minus.

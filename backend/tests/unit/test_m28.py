@@ -182,3 +182,15 @@ def test_a_late_climax_is_pulled_up_when_the_model_proposes_no_order():
     c.boundary = lambda u: ae.BoundaryPlan()
     out, _ = ae.coherence_pass(t, dec, persona(), c)
     assert out.suggested_order[-4:] == ["K1", "K4", "K2", "K3"] and any(b["block_id"] == "K4" for b in out.reordered_blocks)
+
+
+def test_no_teaser_by_default_and_the_export_record_says_what_was_rendered():
+    from podcast_engine.pipeline.export import cold_open_clip, export_info
+
+    ai = _dec().model_copy(update={"reordered_blocks": [{"block_id": "K3", "role": "cold_open"}], "teaser_options": [{"id": "T1", "w_start": 10, "w_end": 20}]})
+    assert cold_open_clip(ai) is None                                         # the AI's pick alone never creates a cold open
+    assert export_info(ai) == {"order": "chrono", "teaser": None}
+    picked = ai.model_copy(update={"ordered_block_ids": ["T1", "K3", "K1", "K2", "K4"]})
+    assert cold_open_clip(picked)["w_start"] == 10 and export_info(picked) == {"order": "ai", "teaser": "T1"}
+    no_teaser = ai.model_copy(update={"ordered_block_ids": ["K3", "K1", "K2", "K4"]})
+    assert export_info(no_teaser) == {"order": "ai", "teaser": None}

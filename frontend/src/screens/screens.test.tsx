@@ -8,7 +8,13 @@ import { setupBridge, summary, type MockBridge } from "../test/mockBridge";
 
 let bridge: MockBridge;
 const flush = () => act(async () => { await Promise.resolve(); });
-const emit = async (e: Record<string, unknown>) => { await act(async () => { bridge.emit(e); }); };
+const emit = async (e: Record<string, unknown>) => {
+  await act(async () => { bridge.emit(e); });
+  if (e["type"] === "review_data") {                                         // a finished export hides the keeps panel behind a toggle: open it for the editing tests
+    const t = screen.queryByRole("button", { name: "ערוך קטעים וייצא מחדש" });
+    if (t && t.getAttribute("aria-pressed") !== "true") await act(async () => { fireEvent.click(t); });
+  }
+};
 
 beforeEach(async () => { bridge = await setupBridge(); });
 

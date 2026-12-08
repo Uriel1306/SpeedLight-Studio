@@ -4356,6 +4356,19 @@
           "title": "Episode Title Ideas",
           "type": "array"
         },
+        "exported": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exported"
+        },
         "gaps": {
           "default": [],
           "items": {

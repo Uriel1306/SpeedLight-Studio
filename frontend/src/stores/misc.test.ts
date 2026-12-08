@@ -16,8 +16,13 @@ describe("KISS-4 metric strip", () => {
   it("formats the four numbers as specified", () => {
     expect(metricStrip(m)).toEqual({ timeSaved: "01:54:00 ← 01:26:10 (-24%)", counts: "42 חיתוכים • 6 שורטס", health: "🟢 38 🟡 2 🔴 0", runTime: "2.4 דק׳ (תמלול מהקאש)" });
   });
+  it("never renders a double minus: a longer result shows a plus", () => {
+    const t = metricStrip({ ...m, raw_duration_sec: 100, clean_duration_sec: 101, run_sec: 5, stages: {} }).timeSaved;
+    expect(t).toContain("(+1%)");
+    expect(t).not.toContain("--");
+  });
   it("is safe for an empty episode", () => {
-    expect(metricStrip({ ...m, raw_duration_sec: 0, clean_duration_sec: 0, run_sec: 5, stages: {} }).timeSaved).toBe("00:00:00 ← 00:00:00 (-0%)");
+    expect(metricStrip({ ...m, raw_duration_sec: 0, clean_duration_sec: 0, run_sec: 5, stages: {} }).timeSaved).toBe("00:00:00 ← 00:00:00 (0%)");
   });
 });
 
