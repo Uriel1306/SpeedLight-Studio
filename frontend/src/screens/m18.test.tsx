@@ -897,4 +897,28 @@ describe("live model badges + prices", () => {
     expect(screen.getByTestId("hook-Short_01").textContent).toContain("זה פשוט לא נכון");
     expect(screen.getByText("הצהרה חריפה")).toBeInTheDocument();
   });
+  it("Review: teaser cards play their range, row 0 shows the teaser, rows carry a snippet and a moved badge, and the full podcast plays from the start", async () => {
+    await boot([summary({ stage: "done", outputs: [master] })]);
+    await act(async () => { await nav.open(DIR); });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+                 episode_title_ideas: [], youtube_description: "", warnings: [], restore_gaps: [], short_edges: {}, order_ids: [], suggested_order: ["T1", "K02", "K01"], gaps: [],
+                 reordered_blocks: [], cues: [{ start: 0, end: 10, text: "אחת שתיים שלוש ארבע חמש שש שבע שמונה תשע עשר אחד עשר" }],
+                 teaser_options: [{ id: "T1", start_sec: 351, end_sec: 365, angle_he: "וידוי", quote_he: "לא אמרתי לאף אחד" }],
+                 keeps: [{ id: "K01", start_sec: 0, end_sec: 50, confidence: "green", tags: [], w_start: 0, w_end: 99, start_opts: [], end_opts: [], alternatives: [] },
+                         { id: "K02", start_sec: 460, end_sec: 520, confidence: "green", tags: [], w_start: 150, w_end: 239, start_opts: [], end_opts: [], alternatives: [] }],
+                 shorts: [] });
+    await flush();
+    expect(screen.getByTestId("snippet-K01").textContent).toBe("אחת שתיים שלוש ארבע חמש שש שבע שמונה תשע עשר");        // first ten words
+    fireEvent.click(screen.getByLabelText("הצעת סדר של ה-AI (כולל פתיח)"));
+    expect(screen.getByTestId("teaser-time-T1").textContent).toContain("5:51");
+    expect(screen.getByTestId("teaser-row").textContent).toContain("פתיח טיזר");
+    expect(within(screen.getByTestId("keeps")).getAllByText(/^הוזז מ-/).length).toBe(2);                              // K02 first, K01 second: both moved
+    fireEvent.click(screen.getByLabelText("הזז למטה K02"));
+    expect(within(screen.getByTestId("keeps")).queryAllByText(/^הוזז מ-/).length).toBe(0);                            // back to chronological
+    await act(async () => { fireEvent.click(screen.getByLabelText("נגן טיזר T1")); });
+    await flush();
+    expect(bridge.commands("preview_request").at(-1)).toMatchObject({ src_in: 351, src_out: 365 });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "▶ נגן פודקאסט מלא מההתחלה" })); });
+    expect(screen.getByTestId("stage")).toBeInTheDocument();
+  });
 });

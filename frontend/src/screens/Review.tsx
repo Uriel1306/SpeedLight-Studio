@@ -94,6 +94,7 @@ export function Review() {
   const [selKeep, setSelKeep] = useState<string | null>(null);
   const [clock, setClock] = useState<number | null>(null);          // player media time (clip-relative) while a source preview plays
   const [seekReq, setSeekReq] = useState<{ t: number; n: number } | null>(null);
+  const [fileSeek, setFileSeek] = useState<{ t: number; n: number } | null>(null);       // only ever set by "play the full podcast from the start"
 
   useEffect(() => {
     if (currentDir) void actions.send({ type: "get_review", project_dir: currentDir } as never);
@@ -131,6 +132,11 @@ export function Review() {
       : [...all.map((k) => ({ kind: "keep" as const, k, t: k.start_sec })), ...gaps.map((g) => ({ kind: "gap" as const, g, t: g.start_sec }))].sort((a, b) => a.t - b.t);
     return (base.map((r, i) => ({ ...r, n: i + 1 })) as Row[]).filter((r) => !onlyFlagged || (r.kind === "keep" && r.k.confidence !== "green"));
   }, [all, gaps, orderMode, normOrder, onlyFlagged]);
+  const playFull = () => {                                                    // the rendered master from 0:00, or a source preview while it is not exported yet
+    if (fileOf(p, FULL)) { select(FULL); setFileSeek({ t: 0, n: (fileSeek?.n ?? 0) + 1 }); }
+    else { setSel(FULL); setSelKeep(null); playSource(0, Math.min(tlDuration, 120), false); }
+  };
+  const snippetAt = (t: number) => cueTextAt(t).split(/\s+/).filter(Boolean).slice(0, 10).join(" ");
   const cueTextAt = (t: number) => (review?.cues ?? []).find((c) => c.start <= t + 0.01 && c.end > t)?.text ?? "";
   const moveBlock = (id: string, d: -1 | 1) => setOrder(() => {
     const cur = normOrder.filter((x) => !tIds.includes(x));                    // the teaser always stays first
@@ -168,6 +174,7 @@ export function Review() {
   /** Choosing a playlist item: its rendered file when there is one (with its own subtitles), otherwise a 480p preview from the source. */
   const select = (id: string) => {
     setSel(id);
+    setFileSeek(null);
     setSelKeep(null);
     const f = fileOf(p, id);
     const s = shorts.find((x) => x.id === id);
@@ -227,7 +234,7 @@ export function Review() {
 
   let player: React.ReactNode;
   if (stage?.kind === "file") {
-    player = file.src ? <VideoPlayer src={file.src} cues={file.cues} label={stage.label} /> : <Skeleton className="aspect-video w-full !rounded-xl" testId="player-loading" />;
+    player = file.src ? <VideoPlayer src={file.src} cues={file.cues} label={stage.label} seekTo={fileSeek} /> : <Skeleton className="aspect-video w-full !rounded-xl" testId="player-loading" />;
   } else if (stage?.kind === "preview") {
     player = previewSrc && preview
       ? <VideoPlayer src={previewSrc} range={{ start: 0, end: preview.src_out - preview.src_in }} cues={clipCues} markers={clipMarkers} loopable={stage.loop} label="נגן בדיקה" onClock={setClock} seekTo={seekReq} />
@@ -334,6 +341,7 @@ export function Review() {
               <Card className="space-y-2" data-testid="keeps">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-[15px] font-semibold">קטעים שנשארו ({review.keeps.length}) · <span data-testid="total-dur"><Bidi mono>{totalSec.toFixed(1)}</Bidi> ש׳</span></h2>
+                  <Button variant="ghost" onClick={playFull}>▶ נגן פודקאסט מלא מההתחלה</Button>
                   <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} />רק קטעים לבדיקה</label>
                 </div>
                 <div role="radiogroup" aria-label="סדר הקטעים" className="flex flex-wrap items-center gap-4 text-[13px]">
@@ -345,6 +353,9 @@ export function Review() {
                         <label key={t.id} className={`flex max-w-[22rem] cursor-pointer flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-[12px] ring-1 ring-inset ${teaserId === t.id ? "bg-brand-500/15 ring-brand-400/40" : "bg-ink-800 ring-white/[0.06]"}`}>
                           <span className="flex items-center gap-1.5"><input type="radio" name="teaser" checked={teaserId === t.id} onChange={() => pickTeaser(t.id)} />
                             <b>{t.angle_he || t.id}</b><span className="text-slate-400"><Bidi mono>{Math.round(t.end_sec - t.start_sec)}</Bidi> ש׳</span></span>
+                          <span data-testid={`teaser-time-${t.id}`} className="text-slate-400">מ-<Bidi mono>{formatClock(t.start_sec)}</Bidi> – <Bidi mono>{formatClock(t.end_sec)}</Bidi></span>
+                          <button type="button" aria-label={`נגן טיזר ${t.id}`} className="self-start text-brand-400 hover:underline"
+                                  onClick={(e) => { e.preventDefault(); setSelKeep(null); playSource(t.start_sec, t.end_sec, false); }}>▶ נגן טיזר</button>
                           {t.quote_he && <span className="truncate text-slate-400" dir="auto">״{t.quote_he}״</span>}
                         </label>
                       ))}
@@ -354,6 +365,18 @@ export function Review() {
                   {orderMode === "ai" && !suggested.length && <span className="text-[12px] text-slate-500">ה-AI לא הציע שינוי סדר: אפשר לסדר ידנית עם החיצים.</span>}
                 </div>
                 <ul className="max-h-[28rem] space-y-1 overflow-auto">
+                  {orderMode === "ai" && teaserId && (() => {
+                    const t = teasers.find((x) => x.id === teaserId)!;
+                    return (
+                      <li data-testid="teaser-row" className="flex items-center gap-3 rounded-md border-s-2 border-brand-400 bg-brand-500/10 px-2.5 py-1.5 text-[13px]">
+                        <span className="w-6 text-end text-[12px] text-slate-500"><Bidi mono>0</Bidi></span>
+                        <b>פתיח טיזר · <Bidi mono>{t.id}</Bidi></b>
+                        <Bidi mono>{formatClock(t.start_sec)} – {formatClock(t.end_sec)}</Bidi>
+                        <span className="flex-1 truncate text-slate-400" dir="auto">{t.quote_he}</span>
+                        <button className="text-brand-400 hover:underline" aria-label={`נגן טיזר ${t.id} מהרשימה`} onClick={() => { setSelKeep(null); playSource(t.start_sec, t.end_sec, false); }}>נגן</button>
+                      </li>
+                    );
+                  })()}
                   {rows.map((row) => {
                     if (row.kind === "gap") {
                       const g = row.g;
@@ -395,7 +418,8 @@ export function Review() {
                           {k.score ? <Badge tone={k.score >= 8 ? "ok" : "info"}><span data-testid={`score-${k.id}`}>{k.score}/10 · {CATEGORY_HE[k.category ?? ""] ?? k.category}</span></Badge> : null}
                           <Bidi mono>{formatClock(sT)} – {formatClock(eT)}</Bidi>
                           <span data-testid={`dur-${k.id}`} className="text-[12px] text-slate-400">{dur === null ? "" : <><Bidi mono>{dur.toFixed(1)}</Bidi> ש׳</>}</span>
-                          <span className="flex-1 truncate text-slate-400">{k.tags.map((t) => TAG_HE[t] ?? t).join(" · ")}</span>
+                          <span data-testid={`snippet-${k.id}`} className="flex-1 truncate text-slate-400" dir="auto">{snippetAt(k.start_sec) || k.block_reason}{k.tags.length ? ` · ${k.tags.map((t) => TAG_HE[t] ?? t).join(" · ")}` : ""}</span>
+                          {orderMode === "ai" && idx !== row.n - 1 && <Badge tone="warn">הוזז מ-<Bidi mono>{formatClock(k.start_sec)}</Bidi></Badge>}
                           <button className="text-brand-400 hover:underline" aria-label={`נגן ${k.id}`} onClick={go}>נגן</button>
                           <label className="flex items-center gap-1"><input type="checkbox" aria-label={`לכלול ${k.id}`} checked={!dropKeeps.has(k.id)} onChange={() => toggle(dropKeeps, k.id, setDropKeeps)} /></label>
                           {orderMode === "ai" && (

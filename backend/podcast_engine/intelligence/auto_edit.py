@@ -246,6 +246,17 @@ def enforce_min_cut(tr: Transcript, gone: set[int], plan: AutoEditPlan, ranges: 
     return out
 
 
+def merge_contiguous(tr: Transcript, kept: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Keeps with no removed word between them (only a trimmed pause) are one block again, unless the pause is dead air over `DEAD_AIR_SEC`."""
+    out: list[tuple[int, int]] = []
+    for a, b in kept:
+        if out and a == out[-1][1] + 1 and tr.words[a].start - tr.words[out[-1][1]].end <= DEAD_AIR_SEC:
+            out[-1] = (out[-1][0], b)
+        else:
+            out.append((a, b))
+    return out
+
+
 def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: ShortsPlan | None,
           extra_rejected: list[dict] | None = None) -> tuple[Decisions, list[str]]:
     """Pure: model answers (None = no LLM) -> Decisions with `mode="auto"`."""
@@ -263,14 +274,16 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
     strong = [(ranges[b.from_id][0], ranges[b.to_id][1]) for b in plan.blocks if b.score >= 8 and b.action == "keep" and b.from_id in ranges and b.to_id in ranges]
     for x, y in strong:                                   # a block scored 8-10 stays 100% intact
         gone.difference_update(range(x, y + 1))
-    gone = enforce_min_cut(tr, gone, plan, ranges)
     fillers = cleanup_removals(tr, persona, protected | gone)
     gone |= fillers
+    gone = enforce_min_cut(tr, gone, plan, ranges)          # the 8 s floor runs AFTER every cleanup: a 0.6 s "אה" must not slice the episode
     if "removal_cap_exceeded" in unknown:
         warns.append("W_LLM_REMOVAL_CAP")
     if [u for u in unknown if u != "removal_cap_exceeded"]:
         warns.append("W_LLM_UNKNOWN_ID")
     kept = to_keeps(tr, gone, persona.cleanup.max_silence_ms / 1000)
+    if MIN_CUT_SECONDS > 0:
+        kept = merge_contiguous(tr, kept)
     keeps = [Keep(id=f"K{i + 1:02d}", w_start=a, w_end=b, confidence="green" if plan.removals or not shield else "yellow",
                   provenance=[Provenance(source="auto")], tags=["sponsor"] if any(a <= y and b >= x for x, y in shield) else [])
              for i, (a, b) in enumerate(kept)]
@@ -314,8 +327,8 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
     reasons: dict[str, int] = {}
     for r in plan.removals:
         reasons[r.reason] = reasons.get(r.reason, 0) + 1
-    if fillers:
-        reasons["filler"] = len(fillers)
+    if fillers & gone:
+        reasons["filler"] = len(fillers & gone)
     silence_cuts = sum(1 for (x, y), (x2, y2) in zip(kept, kept[1:]) if x2 == y + 1)
     if silence_cuts:
         reasons["long_pause"] = silence_cuts
@@ -407,12 +420,12 @@ class BoundaryPlan(Model):
 BOUNDARY_SYSTEM = ("אתה עורך וידאו מנוסה. לכל חיבור בין שני קטעים שנשארו (אחרי חיתוך) קיבלת שני משפטים לפני החיתוך ושני משפטים אחריו. "
                    "החזר JSON בלבד: joins = לכל חיבור {after_keep, verdict: ok או restore, reason_he}. restore רק כשהחיתוך שובר רצף: כינוי גוף יתום, "
                    "חצי משפט, או תשובה בלי שאלה. אחרת ok. "
-                   "teaser_options = 2-3 מועמדי פתיח (cold open) שונים, כל אחד 12-22 שניות (start_s,end_s בשניות המקור, בגבולות משפט), רק מרגעים בציון 8-10: "
+                   "teaser_options = חובה 2-3 מועמדי פתיח (cold open) שונים ולא חופפים בכל פרק מעל 3 דקות, כל אחד 12-22 שניות (start_s,end_s בשניות המקור, בגבולות משפט), רק מרגעים בציון 8-10: "
                    "(1) טענה פרובוקטיבית או וידוי, (2) שיא קומי או התנגשות בין המדברים, (3) שאלה פתוחה: חתוך רגע לפני התשובה/הפאנץ'. "
                    "לכל אחד angle_he קצר, quote_he ציטוט קצר מהקטע, reason_he. "
-                   "reordered_blocks = אופציונלי, רק לשיפור שימור צופים: [{block_id, role: body, reason_he}] של 1-2 בלוקים בציון 8-10 מסוף הפרק שכדאי להקדים, "
-                   "ובלוקים של אותו נושא שפוזרו ושכדאי לקבץ יחד, לפי הסדר שאתה מציע. בלוק נשאר שלם (לא לפצל באמצע משפט). "
-                   "אסור לגעת בבלוקי חסות. הסדר הכרונולוגי הוא ברירת המחדל: אל תציע שינוי בלי סיבה טובה.")
+                   "reordered_blocks: כשיש 3 בלוקים או יותר חובה לבנות קשת שימור צופים חזקה יותר מהסדר הכרונולוגי ולא להחזיר אותו כמו שהוא: "
+                   "[{block_id, role: body, reason_he}] של 1-2 בלוקי שיא (8-10) מסוף הפרק שכדאי להקדים, ובלוקים של אותו נושא שפוזרו ושכדאי לקבץ יחד, "
+                   "לפי הסדר שאתה מציע. בלוק נשאר שלם (לא לפצל באמצע משפט). אסור לגעת בבלוקי חסות.")
 MAX_JOINS, MAX_BLOCKS, MAX_RESTORES = 40, 60, 8
 COLD_OPEN_SEC = (10.0, 30.0)
 
@@ -442,13 +455,41 @@ def _teasers(tr: Transcript, dec: Decisions, keeps: list[Keep], raw: list[Teaser
     return out
 
 
+LONG_EPISODE_SEC = 180.0         # from 3 minutes on a cold open is expected: the model's picks are topped up to 2 deterministically
+
+
+def _auto_teasers(tr: Transcript, dec: Decisions, keeps: list[Keep], have: list[dict], want: int = 2) -> list[dict]:
+    """Top up to `want` teasers from the strongest kept blocks: whole sentences, 12-22 s, never over a sponsor or an existing teaser."""
+    S, out = tr.sentences, list(have)
+
+    def score(k: Keep) -> int:
+        return next((x["score"] for x in dec.blocks if x["w_start"] <= k.w_start <= x["w_end"]), 0)
+    for k in sorted((k for k in keeps if "sponsor" not in k.tags), key=lambda k: (-score(k), k.w_start)):
+        if len(out) >= want:
+            break
+        inside = [s for s in S if s.w0 - 1 >= k.w_start and s.w1 - 1 <= k.w_end]
+        for i in range(len(inside)):
+            j = next((j for j in range(i, len(inside)) if inside[j].end - inside[i].start >= 12.0), None)
+            if j is None:
+                break
+            ws, we = inside[i].w0 - 1, inside[j].w1 - 1
+            if tr.words[we].end - tr.words[ws].start <= 22.0 and not any(o["w_start"] <= we and ws <= o["w_end"] for o in out):
+                out.append({"id": "", "start_s": round(tr.words[ws].start, 2), "end_s": round(tr.words[we].end, 2), "w_start": ws, "w_end": we,
+                            "angle_he": "קטע חזק מהפרק", "quote_he": inside[i].text[:120], "reason_he": "נבחר אוטומטית מבלוק חזק"})
+                break
+    for n, t in enumerate(out, 1):
+        t["id"] = f"T{n}"
+    return out
+
+
 def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: LlmClient, check=None) -> tuple[Decisions, list[str]]:
     """After the reduce stage: ONE call that sees only 2 sentences either side of each cut join. Cuts that break the flow are undone (the two keeps are
     re-joined), and an optional block order is proposed (`suggested_order`; never applied unless the human picks it on the Review screen)."""
     import bisect
 
     keeps = list(dec.keeps)
-    if len(keeps) < 2:
+    long_ep = bool(tr.words) and tr.words[-1].end >= LONG_EPISODE_SEC
+    if len(keeps) < 2 and not long_ep:
         return dec, []
     S = tr.sentences
     ends, starts = [s.w1 - 1 for s in S], [s.w0 - 1 for s in S]
@@ -472,7 +513,7 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
             blocks.append(f"{k.id} [{mmss(tr.words[k.w_start].start)}] {dur:.0f}s{star}{' [חסות]' if 'sponsor' in k.tags else ''}: {S[j].text[:70]}")
     strong = [f"[{mmss(tr.words[x['w_start']].start)}-{mmss(tr.words[x['w_end']].end)}] ★{x['score']} {x['category']}: {x.get('reason_he', '')[:60]}"
               for x in sorted(dec.blocks, key=lambda x: -x["score"]) if x["score"] >= 8][:10]
-    if not joins and not blocks:
+    if not joins and not blocks and not long_ep:
         return dec, []
     if check:
         check()
@@ -507,9 +548,19 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
         return tr.words[k.w_end].end - tr.words[k.w_start].start
     roles = [r for r in plan.reordered_blocks if r.block_id in byid and "sponsor" not in byid[r.block_id].tags]
     teasers = _teasers(tr, dec, out, plan.teaser_options)
+    if long_ep and len(teasers) < 2:
+        teasers = _auto_teasers(tr, dec, out, teasers)
     cold = teasers[0]["id"] if teasers else None                      # the default pick is option #1 (the UI can switch or drop it)
     body = [b for b in dict.fromkeys(r.block_id for r in roles if r.role == "body")]
     chron = [k.id for k in out]
+    pulled = None
+    if not body and len(chron) >= 3:
+        def _sc(kid: str) -> int:
+            return next((x["score"] for x in dec.blocks if x["w_start"] <= byid[kid].w_start <= x["w_end"]), 0)
+        late = [kid for kid in chron[len(chron) // 2:] if "sponsor" not in byid[kid].tags]
+        best = max(late, key=_sc, default=None)
+        if best and _sc(best) >= 8 and best != chron[0] and chron.index(best) > 1:
+            pulled = best                                  # a late 8-10 climax moves up right behind the opening block
     moving = set(body) | ({cold} if cold else set())
     order: list[str] = [cold] if cold else []
     placed = False
@@ -520,10 +571,15 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
                 placed = True
             continue
         order.append(kid)
+    if pulled:
+        order = ([cold] if cold else []) + [chron[0], pulled] + [k for k in chron[1:] if k != pulled]
+        body = [pulled]
     keep_roles = [{"block_id": r.block_id, "role": "body", "reason_he": r.reason_he[:200]} for r in roles if r.block_id in body]
+    if pulled:
+        keep_roles.append({"block_id": pulled, "role": "body", "reason_he": "קטע שיא מאוחר הוקדם לשימור צופים"})
     if cold:
         keep_roles.insert(0, {"block_id": cold, "role": "cold_open", "reason_he": teasers[0]["reason_he"]})
-    body_ok = len(body) >= 2 and len(order) - (1 if cold else 0) == len(chron)
+    body_ok = (len(body) >= 2 or bool(pulled)) and len(order) - (1 if cold else 0) == len(chron)
     return dec.model_copy(update={"keeps": out, "teaser_options": teasers, "reordered_blocks": keep_roles if (body_ok or cold) else [],
                                   "suggested_order": order if (body_ok or cold) and (order != chron) and len(order) - (1 if cold else 0) == len(chron) else []}), []
 

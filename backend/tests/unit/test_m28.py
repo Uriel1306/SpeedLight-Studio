@@ -54,7 +54,8 @@ def test_coherence_pass_restores_a_broken_join_and_proposes_an_order():
     c.boundary = lambda u: plan
     dec, warns = ae.coherence_pass(t, _dec(), persona(), c)
     assert not warns and [(k.id, k.w_start, k.w_end) for k in dec.keeps] == [("K1", 0, 299), ("K3", 350, 449), ("K4", 500, 599)]
-    assert dec.suggested_order == ["K1", "K4", "K3"] and {b["block_id"] for b in dec.reordered_blocks} == {"K3", "K4"}
+    assert dec.suggested_order[-3:] == ["K1", "K4", "K3"] and {b["block_id"] for b in dec.reordered_blocks} >= {"K3", "K4"}
+    assert len(dec.teaser_options) >= 2 and dec.suggested_order[0] == "T1"                    # a 5-minute episode always gets 2-3 teaser options
 
 
 def test_coherence_pass_failure_keeps_the_cut():
@@ -164,3 +165,22 @@ def test_shorts_are_diversified_by_archetype():
     assert [c["a"] for c in out] == [0, 30]
     assert len(ae.diversify(S, picked, 4, 3)) == 3                                                # the minimum count is still honoured
     assert len(ae.diversify(S, [mk(0, 9, "story"), mk(10, 8, "story")], 4, 1)) == 2             # nothing tagged: nothing to diversify
+
+
+def test_floor_runs_after_cleanup_and_touching_keeps_merge(monkeypatch):
+    from podcast_engine.intelligence import auto_edit as ae2
+    t = transcript(texts={20: "אה", 90: "אה", 200: "אה"})                       # three fillers a persona would cut
+    monkeypatch.setattr(ae2, "MIN_CUT_SECONDS", 8.0)
+    dec, _ = ae2.build(t, persona(), ae2.AutoEditPlan(), None)
+    assert len(dec.keeps) <= 2                                                 # not one fragment per filler / trimmed pause
+    monkeypatch.setattr(ae2, "MIN_CUT_SECONDS", 0.0)
+    assert len(ae2.build(t, persona(), ae2.AutoEditPlan(), None)[0].keeps) > len(dec.keeps)
+
+
+def test_a_late_climax_is_pulled_up_when_the_model_proposes_no_order():
+    t = transcript()
+    dec = _dec().model_copy(update={"blocks": [{"w_start": 500, "w_end": 599, "score": 9, "category": "hook", "action": "keep", "reason_he": ""}]})
+    c = FakeClient()
+    c.boundary = lambda u: ae.BoundaryPlan()
+    out, _ = ae.coherence_pass(t, dec, persona(), c)
+    assert out.suggested_order[-4:] == ["K1", "K4", "K2", "K3"] and any(b["block_id"] == "K4" for b in out.reordered_blocks)
