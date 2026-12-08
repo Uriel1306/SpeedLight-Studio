@@ -282,3 +282,10 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 ## Cleanup — fixed intro asset removed
 - `intro` is no longer a fixed asset: removed from `assets_map.example.yaml`, the `defaults.insert_intro_at_start` setting, and the `intro` asset kind. The cold-open-then-intro special case in `build_offset_map` is gone; `meunyan_beat`, AI teaser options and `ColdOpen.mp4` are unchanged.
 - Learning Hub chart starts collapsed.
+
+## M34 - packaging upgrades (in progress)
+- Tauri shell lives in `frontend/src-tauri/` (not the repo root). Shutdown is already handled there: Job Object with `KILL_ON_JOB_CLOSE`, `CloseRequested` -> `Sidecar::shutdown`, `RunEvent::Exit` -> `stop_now`.
+- Native dialogs: `pick_folder` / `pick_videos` (Rust commands, dev bridge returns null). There is no `meunyan_beat` file picker: the assets map is only displayed in Settings.
+- `cargo` is NOT installed on this dev machine, so Rust changes are unverified here: run `cargo check` in `frontend/src-tauri` before packaging.
+- Recent small changes: fixed intro asset removed, active model badge (`Progress.model`, `LlmClient.on_switch`), Gemini schema stripping (`strip_additional_properties`).
+- Status of the 5 items is tracked in TASKS.md (M34).

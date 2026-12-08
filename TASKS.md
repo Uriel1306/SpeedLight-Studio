@@ -128,3 +128,12 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] 72. gen_schemas, unit tests, tsc / vitest / build, HANDOFF, commit.
 
 - [x] M33 Conservative Preserve-First Editing + Split-Dont-Delete (4 removal categories, review blocks, adaptive target).
+
+## M34 - Production Tauri packaging: operational upgrades (in progress)
+- [x] Done earlier, recorded here: fixed `intro` asset removed (`1d729cf`); Learning Hub chart starts collapsed; active LLM model badge on the running stage (`d794abb`); Gemini `response_schema` stripped of `additionalProperties` (`a026f4d`).
+- [ ] 1. Startup tolerance: silent retry (0.5 s steps, up to 5 s) of `workspace_connect` / `list_projects` while the sidecar boots; `on_list_projects` returns an empty list instead of `E_WORKSPACE_NOT_FOUND` when no root is set; compact refresh button next to the engine badge.
+- [x] 2. Clean sidecar shutdown: already in `src-tauri` (Job Object `KILL_ON_JOB_CLOSE`, `CloseRequested` -> `shutdown()`, `RunEvent::Exit` -> `stop_now()`); no change needed.
+- [ ] 3. Native pickers already exist (`pick_folder`, `pick_videos`; no `meunyan_beat` picker exists, the assets map is read-only in Settings); add the `open_folder` Rust command and the "פתח תיקיית ייצוא" button in Review.
+- [ ] 4. "הרץ מחדש החלטות AI": `start_job` with `from_stage=decide` + `until_stage=decide` on the cached transcript, then back to Review.
+- [ ] 5. Settings -> Diagnostics: "ייצא לוג תקלות" (keys redacted) and "נקה קבצי תצוגה מקדימה" (reclaimed MB).
+- [ ] 6. Verify: `cargo check` (cargo is not installed on this machine, see HANDOFF), `pytest tests/unit`, `tsc --noEmit`, `npm test`, `npm run build`; commit.
