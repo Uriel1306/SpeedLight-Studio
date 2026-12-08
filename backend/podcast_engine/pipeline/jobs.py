@@ -53,6 +53,7 @@ class JobContext:
     _last_progress: float = 0.0
     _last_thought: float = 0.0
     _t0: float = field(default_factory=time.monotonic)
+    active_model: str | None = None                         # the LLM model in use right now (Gemini id), sent with every progress event
 
     # ---- locations
     @property
@@ -92,7 +93,7 @@ class JobContext:
         import psutil
 
         self.emit("progress", stage=stage, percent=round(percent, 1), eta_sec=eta_sec, detail_code=detail_code,
-                  detail_args=detail_args, rss_mb=round(psutil.Process().memory_info().rss / 2**20, 1))
+                  detail_args=detail_args, rss_mb=round(psutil.Process().memory_info().rss / 2**20, 1), model=self.active_model)
 
     def thought(self, stage: str, text_he: str, *, every: float = 0.7) -> None:
         """`live_thought` event, at most ~1.4/s. Text only: never keys, never raw paths."""

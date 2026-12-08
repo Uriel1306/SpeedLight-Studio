@@ -854,7 +854,7 @@ def client_for(ctx, persona: Persona) -> LlmClient | None:
                                cache_dir=ctx.studio / "llm")
 
         auto = FreeAutoClient(one, seed_model=persona.llm.gemini.model,
-                              on_model=lambda m: ctx.emit("log", level="info", code="I_AUTO_MODEL", args={"model": m}))
+                              on_model=lambda m: (setattr(ctx, "active_model", m), ctx.emit("log", level="info", code="I_AUTO_MODEL", args={"model": m})))
         auto.set_sleep(ctx.cancel.sleep)
         return auto
     if ctx.llm_factory is not None:

@@ -594,6 +594,7 @@ export type DetailCode = string | null;
 export type EtaSec = number | null;
 export type Id44 = string | null;
 export type Job41 = string | null;
+export type Model = string | null;
 export type Percent1 = number;
 export type Re41 = string | null;
 export type RssMb = number | null;
@@ -1316,6 +1317,7 @@ export interface Progress {
   eta_sec: EtaSec;
   id: Id44;
   job: Job41;
+  model: Model;
   percent: Percent1;
   re: Re41;
   rss_mb: RssMb;

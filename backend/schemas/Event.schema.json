@@ -3455,6 +3455,18 @@
           "default": null,
           "title": "Job"
         },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
         "percent": {
           "title": "Percent",
           "type": "number"

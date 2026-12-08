@@ -214,7 +214,7 @@ export function reduce(s: AppData, e: Event): AppData {
       return {
         ...d,
         job: {
-          ...d.job, rssMb: e.rss_mb ?? d.job.rssMb,
+          ...d.job, rssMb: e.rss_mb ?? d.job.rssMb, autoModel: e.model ?? d.job.autoModel,
           stages: { ...d.job.stages, [e.stage]: { ...cur, status: cur.status === "pending" ? "running" : cur.status, percent: e.percent, etaSec: e.eta_sec,
                                                    chunk: num("chunk") ?? cur.chunk, chunks: num("chunks") ?? cur.chunks } },
         },

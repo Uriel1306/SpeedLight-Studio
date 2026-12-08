@@ -739,6 +739,7 @@ class Progress(Ev):
     rss_mb: float | None = None
     detail_code: str | None = None
     detail_args: dict = {}
+    model: str | None = None                # the active LLM model id while an AI step runs (e.g. a Gemini id)
 
 
 class LiveThought(Ev):

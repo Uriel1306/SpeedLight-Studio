@@ -87,4 +87,13 @@ describe("live thoughts and the auto model", () => {
     expect(s.job.thought).toBe("סורק חלון 3/12 (18:00–36:00)");
     expect(s.job.autoModel).toBe("gemini-3.8-flash");
   });
+
+  it("a progress event carries the active model, so a fallback model shows at once", () => {
+    const s = run([
+      { type: "job_accepted", job: "j", stages: [], memory_tier: "standard", warnings: [] },
+      { type: "progress", job: "j", stage: "decide", percent: 30, eta_sec: null, rss_mb: null, detail_code: null, detail_args: {}, model: "gemma-4-31b-it" },
+      { type: "progress", job: "j", stage: "decide", percent: 31, eta_sec: null, rss_mb: null, detail_code: null, detail_args: {} },
+    ]);
+    expect(s.job.autoModel).toBe("gemma-4-31b-it");
+  });
 });

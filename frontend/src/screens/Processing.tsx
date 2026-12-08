@@ -82,7 +82,10 @@ export function Processing() {
               <li key={s} data-testid={`stage-${s}`} className="space-y-1">
                 <div className="flex items-center justify-between">
                   <span className={v.status === "pending" ? "text-slate-500" : "text-slate-200"}>{STAGE_HE[s]}</span>
-                  <Badge tone={b.tone}>{b.text}</Badge>
+                  <span className="flex items-center gap-1.5">
+                    {s === active && model && <Badge tone="info" testId="stage-model">מודל פעיל: <Bidi mono>{model}</Bidi></Badge>}
+                    <Badge tone={b.tone}>{b.text}</Badge>
+                  </span>
                 </div>
                 {v.status === "running" && <Progress percent={v.percent} />}
               </li>

@@ -93,6 +93,7 @@ class LlmClient(ABC):
         self.calls = 0                                          # real provider calls (cache hits excluded)
         self.max_retries = MAX_RETRIES
         self.hard_timeout = HARD_CALL_SEC
+        self.on_switch: Callable[[str], None] | None = None     # told the new model id on every fallback (shown in Processing)
         self.fallback_models: list[str] = []                    # tried in order when the current model stays 503/504 after QUICK_SWITCH_AFTER attempts
         self.max_output_tokens: int | None = None               # None = provider default (tests of a model use a tiny cap)
 
@@ -163,6 +164,8 @@ class LlmClient(ABC):
                     nxt = self.fallback_models.pop(0)
                     log("llm", f"{self.model} unusable (HTTP {e.status}); switching to the next live model {nxt}", level="WARN", model=self.model, to=nxt)
                     self.model, attempt = nxt, 0
+                    if self.on_switch:
+                        self.on_switch(nxt)
                     continue
                 if e.status == 429 and re.search(r"limit:\s*0\b|PerDay|per day", str(raw), re.I):             # a quota that waiting here will not clear: fail now
                     raise EngineError("E_API_RATE_LIMIT", he_message=_he_with_type("E_API_RATE_LIMIT", raw, e.status),

@@ -320,6 +320,18 @@ def test_503_after_two_quick_attempts_switches_to_the_next_flash_model():
     assert c.model == "gemini-2.5-flash" and c.fallback_models == ["gemini-2.5-flash-lite"] and len(c.sleeps) == 1
 
 
+def test_a_fallback_switch_is_reported_to_the_job_at_once():
+    class Boom(Exception):
+        status_code = 503
+
+    c = Fake([Boom("UNAVAILABLE"), Boom("UNAVAILABLE"), '{"n": 1}'])
+    c.fallback_models = ["gemma-4-31b-it"]
+    seen: list[str] = []
+    c.on_switch = seen.append
+    c.generate("s", "u", Out, cache=False)
+    assert seen == ["gemma-4-31b-it"] and c.model == "gemma-4-31b-it"
+
+
 # --------------------------------------------------------------------------- M24: dynamic discovery, skipping fallback, thinking level
 def _models(*ids):
     return [lc.ModelInfo(id=i, display_name=i) for i in ids]

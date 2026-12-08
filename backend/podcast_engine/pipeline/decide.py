@@ -165,6 +165,9 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
     persona = auto_edit.effective(loaded.persona, ctx.state.settings)
     ctx.progress("decide", 20)
     client = auto_edit.client_for(ctx, persona)
+    ctx.active_model = getattr(client, "model", None) or None
+    if client is not None:
+        client.on_switch = lambda m: setattr(ctx, "active_model", m)     # a fallback model shows up at once
     dec, warns = auto_edit.run(tr, persona, client, progress=lambda f: ctx.progress("decide", 20 + 65 * f), check=ctx.check_cancel,
                            thought=lambda t: ctx.thought("decide", t, every=0))
     if not dec.keeps:
