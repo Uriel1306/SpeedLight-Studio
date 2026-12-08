@@ -278,3 +278,7 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - Only 4 auto-remove reasons (`dry_small_talk` >=8 s whole blocks, `long_dead_air` >4.5 s, `major_stutter_retake` >=2.5 s, `sponsor_mistake`); any other tag is rejected in Python (`W_LLM_UNKNOWN_ID`). Legacy names are aliased.
 - Split-Dont-Delete: pauses of 2.0-4.5 s and `borderline_small_talk` become their own kept block (`Keep.needs_review`, `review_label`); Review shows an amber badge. Removed gaps carry their reason (`Decisions.removed_spans`).
 - Prompts: keep everything by default; full episodes (>=60 min) aim for 50-70 min, clips <30 min are never force-trimmed. decide `VERSION` 4.
+
+## Cleanup — fixed intro asset removed
+- `intro` is no longer a fixed asset: removed from `assets_map.example.yaml`, the `defaults.insert_intro_at_start` setting, and the `intro` asset kind. The cold-open-then-intro special case in `build_offset_map` is gone; `meunyan_beat`, AI teaser options and `ColdOpen.mp4` are unchanged.
+- Learning Hub chart starts collapsed.

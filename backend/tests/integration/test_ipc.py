@@ -67,7 +67,7 @@ def test_persona_and_assets_roundtrip(engine, tmp_path):
     assert saved["type"] == "persona_saved" and len(saved["sha256"]) == 64
     assert engine.request("get_persona")["is_default"] is False
     a = engine.request("get_assets_map")
-    assert a["type"] == "assets_map" and a["parsed"]["assets"]["intro"]["mode"] == "insert_external"
+    assert a["type"] == "assets_map" and a["parsed"]["assets"]["meunyan_beat"]["mode"] == "insert_external"
 
 
 def test_preview_text_is_confined_to_workspace(engine, tmp_path):

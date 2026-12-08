@@ -29,7 +29,6 @@
         "kind": {
           "default": "beat",
           "enum": [
-            "intro",
             "beat",
             "transition",
             "outro",
@@ -53,18 +52,6 @@
       ],
       "title": "Asset",
       "type": "object"
-    },
-    "AssetDefaults": {
-      "additionalProperties": false,
-      "properties": {
-        "insert_intro_at_start": {
-          "default": true,
-          "title": "Insert Intro At Start",
-          "type": "boolean"
-        }
-      },
-      "title": "AssetDefaults",
-      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -76,12 +63,6 @@
       "default": {},
       "title": "Assets",
       "type": "object"
-    },
-    "defaults": {
-      "$ref": "#/$defs/AssetDefaults",
-      "default": {
-        "insert_intro_at_start": true
-      }
     },
     "root": {
       "default": "./assets",

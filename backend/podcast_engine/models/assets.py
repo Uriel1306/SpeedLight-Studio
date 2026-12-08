@@ -16,21 +16,16 @@ AssetMode = Literal["insert_external", "source_segment"]
 class Asset(Model):
     file: str
     aliases: list[str] = []
-    kind: Literal["intro", "beat", "transition", "outro", "bumper"] = "beat"
+    kind: Literal["beat", "transition", "outro", "bumper"] = "beat"
     gain_db: float = 0.0
     mode: AssetMode = "insert_external"       # source_segment: keep the source range + BEAT marker, insert nothing
     duck_under_ms: int = Field(0, ge=0)
-
-
-class AssetDefaults(Model):
-    insert_intro_at_start: bool = True
 
 
 class AssetsMap(Model):
     schema_version: int = 1
     root: str = "./assets"
     assets: dict[str, Asset] = {}
-    defaults: AssetDefaults = AssetDefaults()
 
     @model_validator(mode="after")
     def _unique_aliases(self) -> "AssetsMap":

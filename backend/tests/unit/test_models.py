@@ -37,7 +37,7 @@ def test_example_profiles_validate(tmp_path):
     assert p is not None and errs == []
     amap, errs, avail = validate_assets_text(ASSETS, tmp_path)
     assert amap is not None and errs == []
-    assert set(avail) == {"intro", "meunyan_beat"}
+    assert set(avail) == {"meunyan_beat"}
 
 
 @pytest.mark.parametrize("old,new,code", [
@@ -70,15 +70,15 @@ def test_assets_modes_and_duplicate_alias():
     assert amap.assets["meunyan_beat"].mode == "insert_external"
     amap, errs, _ = validate_assets_text(ASSETS.replace("insert_external   #", "source_segment   #"))
     assert amap.assets["meunyan_beat"].mode == "source_segment"
-    amap, errs, _ = validate_assets_text(ASSETS.replace("insert_external\n", "bogus\n", 1))
+    amap, errs, _ = validate_assets_text(ASSETS.replace("insert_external   #", "bogus   #", 1))
     assert amap is None and errs
-    amap, errs, _ = validate_assets_text(ASSETS.replace('["ביט מעוניין"]', '["פתיח"]'))
+    amap, errs, _ = validate_assets_text(ASSETS + '  other:\n    file: "x.mp4"'+'\n    aliases: ["ביט מעוניין"]\n')
     assert amap is None and any(e["code"] == "ALIAS_DUPLICATE" for e in errs)
 
 
 def test_assets_escape_root_is_error(tmp_path):
-    amap, errs, avail = validate_assets_text(ASSETS.replace('"intro.mp4"', '"../../evil.mp4"'), tmp_path)
-    assert errs or avail.get("intro") is False
+    amap, errs, avail = validate_assets_text(ASSETS.replace('"meunyan_beat.mp4"', '"../../evil.mp4"'), tmp_path)
+    assert errs or avail.get("meunyan_beat") is False
 
 
 def test_sentence_id_pattern():

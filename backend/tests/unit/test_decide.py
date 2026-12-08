@@ -46,7 +46,7 @@ def assets(mode: str):
 schema_version: 1
 root: "./assets"
 assets:
-  intro: {{ file: "intro.mp4", aliases: ["פתיח"], kind: intro, mode: insert_external }}
+  intro: {{ file: "intro.mp4", aliases: ["פתיח"], kind: beat, mode: insert_external }}
   meunyan_beat: {{ file: "b.mp4", aliases: ["ביט מעוניין"], kind: beat, mode: {mode} }}
 """)
     assert errs == []

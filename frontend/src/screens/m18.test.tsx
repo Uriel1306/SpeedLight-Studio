@@ -748,6 +748,7 @@ describe("single-item Shorts add + מאגר למידה", () => {
     fireEvent.click(screen.getByRole("button", { name: "מאגר למידה" }));
     await flush();
     await emit({ type: "learning_catalog", total: 2, tiktok: 1, youtube: 1, rated: 0, items: [cat({ upload_date: "20260105", view_count: 500, like_count: 40 }), cat({ id: "y1", platform: "youtube", upload_date: "20260201", view_count: 9000, like_count: 300 })] });
+    fireEvent.click(screen.getByRole("button", { name: "הצג גרף" }));                       // the chart starts collapsed
     expect(screen.getAllByTestId("perf-dot")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "TikTok" }));
     expect(screen.getAllByTestId("perf-dot")).toHaveLength(1);
@@ -762,6 +763,7 @@ describe("single-item Shorts add + מאגר למידה", () => {
     fireEvent.click(screen.getByRole("button", { name: "מאגר למידה" }));
     await flush();
     await emit({ type: "learning_catalog", total: 2, tiktok: 1, youtube: 1, rated: 0, items: [cat({ upload_date: "20260105", view_count: 500, like_count: 40 }), cat({ id: "y1", platform: "youtube", upload_date: "20260301", view_count: 9000, like_count: 300 })] });
+    fireEvent.click(screen.getByRole("button", { name: "הצג גרף" }));                       // the chart starts collapsed
     fireEvent.change(screen.getByLabelText("מדד בגרף"), { target: { value: "likes" } });
     fireEvent.mouseEnter(screen.getAllByTestId("perf-dot")[0]!);
     const hover = screen.getByTestId("perf-hover").textContent ?? "";

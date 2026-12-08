@@ -107,9 +107,6 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
     for ins in dec.inserts:
         inserts_after.setdefault(ins.after_keep if ins.position != "at_start" else None, []).append(ins)
 
-    cold = next((b["block_id"] for b in dec.reordered_blocks if b.get("role") == "cold_open"), None)
-    if reordered and cold and dec.ordered_block_ids[:1] == [cold] and inserts_after.get(None):
-        inserts_after.setdefault(cold, []).extend(inserts_after.pop(None))        # the intro plays right AFTER the cold-open teaser, not before it
     # merge touching/overlapping ranges that have no insert between them
     merged: list[dict] = []
     for r in ranges:

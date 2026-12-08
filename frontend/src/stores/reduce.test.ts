@@ -26,7 +26,7 @@ describe("event reducer", () => {
     const s = run([
       { type: "job_accepted", job: "j", stages: [], memory_tier: "low", warnings: [{ code: "W_LOW_RAM", args: {} }] },
       { type: "warning", job: "j", code: "W_VFR_CONFORMED", args: {}, severity: "low" },
-      { type: "warning", job: "j", code: "W_ASSET_MISSING", args: { asset: "intro" }, severity: "high" },
+      { type: "warning", job: "j", code: "W_ASSET_MISSING", args: { asset: "beat" }, severity: "high" },
       { type: "log", job: "j", level: "info", code: "I_REPORT_DRIFT", args: { drift_sec: -3.2 } },
     ]);
     expect(s.job.autoFixes).toEqual(["W_VFR_CONFORMED"]);

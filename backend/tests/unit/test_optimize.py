@@ -63,17 +63,17 @@ def _tight() -> Transcript:
 
 
 def test_inserts_become_asset_segments_and_missing_assets_are_skipped():
-    ins = [InsertDecision(asset="intro", position="at_start"),
+    ins = [InsertDecision(asset="opener", position="at_start"),
            InsertDecision(asset="beat", position="after_keep", after_keep="K01"),
            InsertDecision(asset="gone", position="after_keep", after_keep="K02")]
     warned = []
-    m = omap([(10, 20), (40, 60)], ins, assets={"intro": (100, "i.mp4", 0.0), "beat": (75, "b.mp4", -2.0)},
+    m = omap([(10, 20), (40, 60)], ins, assets={"opener": (100, "i.mp4", 0.0), "beat": (75, "b.mp4", -2.0)},
              warn=lambda code, **kw: warned.append((code, kw["asset"])))
     kinds = [(s.kind, s.asset) for s in m.segments]
-    assert kinds == [("asset", "intro"), ("source", None), ("asset", "beat"), ("source", None)]
+    assert kinds == [("asset", "opener"), ("source", None), ("asset", "beat"), ("source", None)]
     assert warned == [("W_ASSET_MISSING", "gone")]
     assert m.segments[0].master_in == 0 and m.segments[1].master_in == 100
-    assert m.segments[1].audio_lead_frames > 0                  # a J-cut leads out of the intro too
+    assert m.segments[1].audio_lead_frames > 0                  # a J-cut leads out of the opener too
     assert m.master_frames == sum(s.length for s in m.segments)
     assert off.check_invariants(m) == []
 

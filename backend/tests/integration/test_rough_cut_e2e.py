@@ -111,7 +111,7 @@ def test_asset_insert_adds_its_length_to_the_master(project, tmp_path):
                     "-i", "sine=frequency=880:sample_rate=44100:duration=2", "-c:v", "libx264", "-c:a", "aac", "-shortest",
                     str(assets / "intro.mp4")], check=True)
     (pdir / ".studio" / "assets_map.yaml").write_text(
-        'schema_version: 1\nroot: "./assets"\nassets:\n  intro: { file: "intro.mp4", aliases: ["פתיח"], kind: intro, mode: insert_external }\n',
+        'schema_version: 1\nroot: "./assets"\nassets:\n  intro: { file: "intro.mp4", aliases: ["פתיח"], kind: beat, mode: insert_external }\n',
         encoding="utf-8")
     write_report(pdir, extra={0: "פתיח"})
     r = cli(pdir, "--until", "rough_cut", "--chunk-sec", "30", env_extra=env)

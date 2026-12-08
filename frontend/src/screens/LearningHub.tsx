@@ -74,7 +74,7 @@ export function LearningHub() {
   const { learning: cat, intel, lastError } = useApp();
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("date");
-  const [showChart, setShowChart] = useState(true);
+  const [showChart, setShowChart] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [alsoEditor, setAlsoEditor] = useState(false);
   useEffect(() => { void learning.get(); }, []);
