@@ -261,6 +261,18 @@ _GEN_RE = re.compile(r"gemini-(\d+(?:\.\d+)?)", re.I)
 _PAID_RE = re.compile(r"pro|ultra|opus|exp-|carbon|argon|neon", re.I)          # paid-only name hints while the pricing cache has not loaded
 
 
+_ADDITIONAL_KEYS = ("additionalProperties", "additional_properties")
+
+
+def strip_additional_properties(node):
+    """Gemini's response_schema rejects `additionalProperties` at any depth (400 INVALID_ARGUMENT): remove it recursively."""
+    if isinstance(node, dict):
+        return {k: strip_additional_properties(v) for k, v in node.items() if k not in _ADDITIONAL_KEYS}
+    if isinstance(node, list):
+        return [strip_additional_properties(v) for v in node]
+    return node
+
+
 def gen_of(model_id: str) -> float:
     m = _GEN_RE.search(model_id or "")
     return float(m.group(1)) if m else 0.0
@@ -370,7 +382,7 @@ class GeminiClient(LlmClient):
         kw: dict = {"temperature": 0.2, "response_mime_type": "application/json",
                     "safety_settings": [types.SafetySetting(category=c, threshold="BLOCK_NONE") for c in self.SAFETY_CATEGORIES]}
         if with_schema:
-            kw["system_instruction"], kw["response_schema"] = system, schema
+            kw["system_instruction"], kw["response_schema"] = system, strip_additional_properties(schema.model_json_schema())
         else:                                                    # the API rejected the schema object: the same contract goes in the prompt (our own validation + repair still apply)
             kw["system_instruction"] = system + "\n\nReply with ONLY a JSON object matching this JSON schema:\n" + json.dumps(schema.model_json_schema(), ensure_ascii=False)
         if self.max_output_tokens:

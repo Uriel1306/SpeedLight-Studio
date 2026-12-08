@@ -320,6 +320,22 @@ def test_503_after_two_quick_attempts_switches_to_the_next_flash_model():
     assert c.model == "gemini-2.5-flash" and c.fallback_models == ["gemini-2.5-flash-lite"] and len(c.sleeps) == 1
 
 
+def test_response_schema_drops_additional_properties_at_every_depth():
+    from podcast_engine.models.base import Model          # extra="forbid" -> pydantic emits additionalProperties: false
+
+    class Inner(Model):
+        n: int
+
+    class Outer(Model):
+        items: list[Inner]
+        extra: dict[str, int] = {}
+
+    c = lc.GeminiClient(allow_cloud=True, api_key="K", model="gemini-2.5-flash")
+    cfg = c._config("sys", Outer, True)
+    text = json.dumps(cfg.response_schema, default=str)
+    assert "additionalProperties" not in text and "additional_properties" not in text
+    assert lc.strip_additional_properties({"a": {"additionalProperties": False, "b": [{"additional_properties": True, "c": 1}]}}) == {"a": {"b": [{"c": 1}]}}
+
 def test_a_fallback_switch_is_reported_to_the_job_at_once():
     class Boom(Exception):
         status_code = 503
