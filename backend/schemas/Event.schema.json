@@ -517,6 +517,89 @@
       "title": "CacheCleaned",
       "type": "object"
     },
+    "DiagnosticsExported": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "in_workspace": {
+          "title": "In Workspace",
+          "type": "boolean"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "diagnostics_exported",
+          "default": "diagnostics_exported",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "bytes",
+        "in_workspace"
+      ],
+      "title": "DiagnosticsExported",
+      "type": "object"
+    },
     "EpisodeMetricsEv": {
       "additionalProperties": false,
       "properties": {
@@ -3310,6 +3393,84 @@
       "title": "Pong",
       "type": "object"
     },
+    "PreviewCacheCleaned": {
+      "additionalProperties": false,
+      "properties": {
+        "freed_bytes": {
+          "title": "Freed Bytes",
+          "type": "integer"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "projects": {
+          "title": "Projects",
+          "type": "integer"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "preview_cache_cleaned",
+          "default": "preview_cache_cleaned",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "freed_bytes",
+        "projects"
+      ],
+      "title": "PreviewCacheCleaned",
+      "type": "object"
+    },
     "PreviewReady": {
       "additionalProperties": false,
       "properties": {
@@ -5564,6 +5725,7 @@
       "assets_map_saved": "#/$defs/AssetsMapSaved",
       "budget_status": "#/$defs/BudgetStatusEv",
       "cache_cleaned": "#/$defs/CacheCleaned",
+      "diagnostics_exported": "#/$defs/DiagnosticsExported",
       "episode_metrics": "#/$defs/EpisodeMetricsEv",
       "error": "#/$defs/ErrorEv",
       "hardware": "#/$defs/Hardware",
@@ -5591,6 +5753,7 @@
       "persona_saved": "#/$defs/PersonaSaved",
       "persona_validation": "#/$defs/PersonaValidation",
       "pong": "#/$defs/Pong",
+      "preview_cache_cleaned": "#/$defs/PreviewCacheCleaned",
       "preview_ready": "#/$defs/PreviewReady",
       "progress": "#/$defs/Progress",
       "project_created": "#/$defs/ProjectCreated",
@@ -5647,6 +5810,12 @@
     },
     {
       "$ref": "#/$defs/CacheCleaned"
+    },
+    {
+      "$ref": "#/$defs/DiagnosticsExported"
+    },
+    {
+      "$ref": "#/$defs/PreviewCacheCleaned"
     },
     {
       "$ref": "#/$defs/EpisodeMetricsEv"

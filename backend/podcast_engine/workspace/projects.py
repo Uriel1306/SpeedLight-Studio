@@ -404,6 +404,25 @@ def clean_cache(project_dir: Path) -> int:
     return freed
 
 
+def clean_preview_cache(project_dir: Path) -> int:
+    """Delete `.studio/cache/preview` (the rendered preview clips; they are re-made on demand). Returns the bytes freed; a file in use is skipped."""
+    d = cache_dir_of(project_dir) / "preview"
+    if not d.is_dir() or _is_link(d):
+        return 0
+    freed = 0
+    for f in sorted(d.rglob("*"), reverse=True):
+        try:
+            if f.is_file() and not _is_link(f):
+                n = f.stat().st_size
+                f.unlink()
+                freed += n
+            elif f.is_dir() and not _is_link(f):
+                f.rmdir()
+        except OSError:
+            continue                                         # being played right now: leave it, the next clean gets it
+    return freed
+
+
 def list_projects(root: Path) -> list[ProjectSummary]:
     root = Path(root)
     if not root.is_dir():

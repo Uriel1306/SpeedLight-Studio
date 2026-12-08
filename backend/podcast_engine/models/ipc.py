@@ -28,6 +28,7 @@ class Msg(Model):
 # =============================================================================== commands (-> engine)
 class AppDirsPayload(Model):
     root: str | None = None
+    logs: str | None = None                  # the shell's log folder (engine.log lives there): only used by the sanitized log export
 
 
 class Init(Msg):
@@ -111,6 +112,17 @@ class ScanProject(Msg):
 class CleanProjectCache(Msg):
     type: Literal["clean_project_cache"] = "clean_project_cache"
     project_dir: str
+
+
+class ExportDiagnostics(Msg):
+    """Settings -> Diagnostics: a copy of the recent engine log with every API key redacted."""
+    type: Literal["export_diagnostics"] = "export_diagnostics"
+
+
+class CleanPreviewCache(Msg):
+    """Delete `.studio/cache/preview` of one project, or of every project of the connected workspaces when `project_dir` is null."""
+    type: Literal["clean_preview_cache"] = "clean_preview_cache"
+    project_dir: str | None = None
 
 
 class GetEpisodeMetrics(Msg):
@@ -319,7 +331,7 @@ class Shutdown(Msg):
 
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
-                          ImportInputVideo, GenerateMoreShorts, RenderMoreShorts, GenerateTitles, UpdateProjectMeta, ScanProject, CleanProjectCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
+                          ImportInputVideo, GenerateMoreShorts, RenderMoreShorts, GenerateTitles, UpdateProjectMeta, ScanProject, CleanProjectCache, ExportDiagnostics, CleanPreviewCache, GetEpisodeMetrics, GetReview, DownloadModel, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
                           SavePersona, PatchPersona, GetIntelligenceStatus, SavePlaylistSources, SyncPlaylists, GetLearningCatalog, RateCatalogVideos, ResetAiRatings, SaveCatalogRating, OpenIntelligenceFolder, GetBudget, SetBudget, ReadIntelligenceFile, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
@@ -444,6 +456,19 @@ class CacheCleaned(Ev):
     type: Literal["cache_cleaned"] = "cache_cleaned"
     freed_bytes: int
     summary: ProjectSummary
+
+
+class DiagnosticsExported(Ev):
+    type: Literal["diagnostics_exported"] = "diagnostics_exported"
+    path: str
+    bytes: int
+    in_workspace: bool                       # True: the file sits inside the workspace (the shell can reveal it)
+
+
+class PreviewCacheCleaned(Ev):
+    type: Literal["preview_cache_cleaned"] = "preview_cache_cleaned"
+    freed_bytes: int
+    projects: int
 
 
 class ModelDownloadEv(Ev):
@@ -803,7 +828,7 @@ class Heartbeat(Ev):
 
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
-                        ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
+                        ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, DiagnosticsExported, PreviewCacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
                         PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, MoreShortsProgress, MoreShortsReady, TitlesReady, ShortExamplesEv, ShortImportProgress, ShortImportDone, IntelligenceStatusEv, LearningCatalogEv, BudgetStatusEv, IntelligenceProgress, IntelligenceDone, IntelligenceFileEv, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
                         Progress, LiveThought, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]

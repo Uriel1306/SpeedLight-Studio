@@ -23,12 +23,13 @@ export interface NativeCommands {
   allow_shorts_library: { args: { path: string }; result: void };
   watch_project: { args: { projectDir: string }; result: void };
   reveal: { args: { path: string }; result: void };
+  open_folder: { args: { path: string }; result: void };
 }
 export type NativeName = keyof NativeCommands;
 
 export const NATIVE_COMMAND_NAMES: readonly NativeName[] = [
   "engine_send", "engine_restart", "engine_status", "set_api_key", "delete_api_key", "api_key_status",
-  "list_models", "test_model", "pick_folder", "pick_videos", "set_workspace", "allow_shorts_library", "watch_project", "reveal",
+  "list_models", "test_model", "pick_folder", "pick_videos", "set_workspace", "allow_shorts_library", "watch_project", "reveal", "open_folder",
 ];
 
 export function isTauri(): boolean {

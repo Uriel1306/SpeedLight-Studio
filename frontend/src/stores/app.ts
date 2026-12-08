@@ -98,6 +98,20 @@ export type ReviewEdges = Record<string, { start?: number; end?: number }>;
 
 let lastFromStage: string | undefined;
 
+/** The sidecar may still be starting when the app boots: retry a refused send every 0.5 s for up to 5 s, silently, before giving up. */
+async function sendWithRetry(msg: object, totalMs = 5000): Promise<void> {
+  const t0 = Date.now();
+  for (;;) {
+    try {
+      await engine.send(msg as never);
+      return;
+    } catch (e) {
+      if (Date.now() - t0 >= totalMs) throw e;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+}
+
 /** Send a start_job; a dead engine must end the "starting" state instead of leaving it spinning. */
 async function sendJob(cmd: Record<string, unknown>): Promise<void> {
   try {
@@ -133,7 +147,7 @@ export const actions = {
   send: (c: CommandInput) => engine.send(c as never),
 
   async connect(path: string): Promise<void> {
-    await engine.send({ type: "workspace_connect", path, create_marker: true } as never);   // set_workspace follows the engine's `workspace_info`
+    await sendWithRetry({ type: "workspace_connect", path, create_marker: true });   // set_workspace follows the engine's `workspace_info`
   },
   async pickWorkspace(): Promise<void> {
     const p = await actions.pickNative<string | null>("pick_folder");
@@ -330,6 +344,25 @@ export const actions = {
     }
   },
   /** "התחבר מחדש": the desktop shell restarts its sidecar; the browser dev bridge re-probes the local server from scratch. */
+  /** The top-bar refresh: reconnect when the engine is down, re-probe, and reload the project list. */
+  async refresh(): Promise<void> {
+    if (get().engine.health !== "ready") await actions.reconnect();
+    await probe();
+    void engine.send({ type: "list_projects" } as never).catch(() => undefined);
+  },
+  openFolder: (path: string) => engine.invokeNative("open_folder", { path }),
+  exportDiagnostics: () => engine.send({ type: "export_diagnostics" } as never),
+  cleanPreview: (dir?: string) => engine.send({ type: "clean_preview_cache", project_dir: dir ?? null } as never),
+  /** Re-run ONLY `decide` on the transcript already on disk (seconds, no re-transcription), then back to Review. */
+  async rerunDecide(): Promise<void> {
+    const { currentDir, choices } = get();
+    if (!currentDir) return;
+    const id = engine.nextId("job");
+    set({ screen: "processing", jobDir: currentDir, startReqId: id, modelDownload: null, pausedForReview: true, review: null, preview: null });
+    useApp.setState({ job: { ...blankJob(), status: "starting" } });
+    lastFromStage = "decide";
+    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(choices), from_stage: "decide", until_stage: "decide" });
+  },
   async reconnect(): Promise<boolean> {
     if (get().engine.mode === "tauri") return actions.restartEngine();
     set({ engine: { ...get().engine, health: "starting", reason: null } });
@@ -442,6 +475,7 @@ function restoreSession(): void {
   void pollGpu();
   const ses = loadSession(storage());
   pendingRestore = { projectDir: ses.projectDir };
+  void sendWithRetry({ type: "list_projects" }).catch(() => undefined);              // the engine answers an empty list until a workspace is connected
   setTimeout(() => {
     if (!get().workspace.path && ses.workspace) void actions.connect(ses.workspace).catch(() => undefined);
   }, 400);

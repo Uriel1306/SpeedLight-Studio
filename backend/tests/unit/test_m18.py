@@ -172,7 +172,7 @@ def test_gemini_call_uses_a_bare_model_id_json_schema_and_block_none_on_every_ca
     kw = seen[0]
     assert kw["model"] == "gemini-2.5-flash"                                     # `models/` prefix stripped
     cfg = kw["config"]
-    assert cfg.response_mime_type == "application/json" and cfg.response_schema is Out
+    assert cfg.response_mime_type == "application/json" and cfg.response_schema["title"] == "Out"
     got = {s.category.name if hasattr(s.category, "name") else str(s.category): str(getattr(s.threshold, "name", s.threshold)) for s in cfg.safety_settings}
     assert set(got) == set(c.SAFETY_CATEGORIES) and set(got.values()) == {"BLOCK_NONE"}
 

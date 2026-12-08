@@ -253,6 +253,7 @@ export function Review() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[22px] font-semibold">תוצאות: <Bidi>{p?.display_name ?? ""}</Bidi></h1>
         <div className="flex gap-2">
+          {review && !submitting && <Button variant="ghost" onClick={() => void actions.rerunDecide()}>הרץ מחדש החלטות AI</Button>}
           {canMore && <Button variant="ghost" onClick={() => setMoreOpen(true)}>הפק שורטס נוספים</Button>}
           <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
         </div>
@@ -499,6 +500,11 @@ export function Review() {
                              badge={<><Badge tone={s.virality >= 80 ? "ok" : "info"}>ציון <Bidi>{s.virality}</Bidi></Badge>{fileOf(p, s.id) ? <Badge>מוכן</Badge> : null}{dropShorts.has(s.id) && <Badge tone="warn">לא ייוצא</Badge>}</>} />
               ))}
             </ul>
+          )}
+          {p && p.outputs.some((o) => o.kind === "master") && (
+            <div className="border-t border-white/[0.05] px-4 py-2.5">
+              <Button variant="ghost" onClick={() => void actions.openFolder(inProject(p.dir, p.outputs.find((o) => o.kind === "master")!.path)).catch(() => undefined)}>פתח תיקיית ייצוא</Button>
+            </div>
           )}
           {p && p.outputs.length > 0 && (
             <details className="border-t border-white/[0.05] px-4 py-2.5 text-[12px]">

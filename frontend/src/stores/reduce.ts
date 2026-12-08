@@ -56,6 +56,8 @@ export interface AppData {
   modelTest: Record<string, EventOf<"model_test"> | "pending" | null>;
   keys: { gemini: boolean; anthropic: boolean };
   lastCleaned: { dir: string; freed: number } | null;
+  diag: { path: string; inWorkspace: boolean } | null;                  // the last sanitized log export
+  previewCleaned: { freed: number; projects: number } | null;           // the last "clean preview files" result
   modelDownload: { done: number; total: number; file: string; finished: boolean } | null;
   startReqId: string | null;                 // the start_job command id: an error answering it fails the job instead of hanging "starting"
   viewer: { path: string; content: string } | null;
@@ -90,7 +92,7 @@ export function initialData(): AppData {
   return {
     engine: { health: "starting", reason: null, logPath: null, version: null, mode: null }, hardware: null, gpu: null, gpuPending: false,
     workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
-    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, budget: null, learning: null, intel: { status: null, running: false, text: "", done: null, file: null }, inputCopy: null, moreShorts: null, assets: null,
+    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, diag: null, previewCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, budget: null, learning: null, intel: { status: null, running: false, text: "", done: null, file: null }, inputCopy: null, moreShorts: null, assets: null,
     lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0, projectsLoaded: false,
   };
 }
@@ -151,6 +153,10 @@ export function reduce(s: AppData, e: Event): AppData {
                moreShorts: { re: d.moreShorts?.re ?? "", dir: e.project_dir, running: false, percent: 100, text: "", shorts: e.shorts, rendered: e.rendered } };
     case "cache_cleaned":
       return { ...d, projects: upsertProject(d.projects, e.summary), lastCleaned: { dir: e.summary.dir, freed: e.freed_bytes } };
+    case "diagnostics_exported":
+      return { ...d, diag: { path: e.path, inWorkspace: e.in_workspace } };
+    case "preview_cache_cleaned":
+      return { ...d, previewCleaned: { freed: e.freed_bytes, projects: e.projects } };
     case "episode_metrics":
       return { ...d, metrics: { ...d.metrics, [e.project_dir]: e.metrics as EpisodeMetrics | null } };
     case "models":

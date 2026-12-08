@@ -14,6 +14,8 @@ export type Command =
   | UpdateProjectMeta
   | ScanProject
   | CleanProjectCache
+  | ExportDiagnostics
+  | CleanPreviewCache
   | GetEpisodeMetrics
   | GetReview
   | DownloadModel
@@ -49,6 +51,7 @@ export type Command =
   | Ping
   | Shutdown;
 export type AnthropicApiKey = string | null;
+export type Logs = string | null;
 export type Root = string | null;
 export type GeminiApiKey = string | null;
 export type Id = string | null;
@@ -148,154 +151,165 @@ export type Type12 = "clean_project_cache";
 export type V12 = number;
 export type Id13 = string | null;
 export type Job13 = string | null;
-export type ProjectDir7 = string;
 export type Ts13 = string | null;
-export type Type13 = "get_episode_metrics";
+export type Type13 = "export_diagnostics";
 export type V13 = number;
 export type Id14 = string | null;
 export type Job14 = string | null;
-export type ProjectDir8 = string;
+export type ProjectDir7 = string | null;
 export type Ts14 = string | null;
-export type Type14 = "get_review";
+export type Type14 = "clean_preview_cache";
 export type V14 = number;
 export type Id15 = string | null;
 export type Job15 = string | null;
+export type ProjectDir8 = string;
 export type Ts15 = string | null;
-export type Type15 = "download_model";
+export type Type15 = "get_episode_metrics";
 export type V15 = number;
-export type ApiKey = string | null;
-export type ForceRefresh = boolean;
 export type Id16 = string | null;
 export type Job16 = string | null;
-export type ProjectDir9 = string | null;
-export type Provider = "gemini" | "anthropic";
+export type ProjectDir9 = string;
 export type Ts16 = string | null;
-export type Type16 = "list_models";
+export type Type16 = "get_review";
 export type V16 = number;
-export type ApiKey1 = string | null;
 export type Id17 = string | null;
 export type Job17 = string | null;
-export type ModelId = string;
-export type ProjectDir10 = string | null;
-export type Provider1 = "gemini" | "anthropic";
 export type Ts17 = string | null;
-export type Type17 = "test_model";
+export type Type17 = "download_model";
 export type V17 = number;
-export type Audio = string[];
-export type AudioStream = number;
+export type ApiKey = string | null;
+export type ForceRefresh = boolean;
 export type Id18 = string | null;
 export type Job18 = string | null;
-export type ProjectDir11 = string;
-export type Report = string | null;
+export type ProjectDir10 = string | null;
+export type Provider = "gemini" | "anthropic";
 export type Ts18 = string | null;
-export type Type18 = "select_inputs";
+export type Type18 = "list_models";
 export type V18 = number;
-export type Video = string[];
+export type ApiKey1 = string | null;
 export type Id19 = string | null;
 export type Job19 = string | null;
-export type Path1 = string;
+export type ModelId = string;
+export type ProjectDir11 = string | null;
+export type Provider1 = "gemini" | "anthropic";
 export type Ts19 = string | null;
-export type Type19 = "preview_text";
+export type Type19 = "test_model";
 export type V19 = number;
+export type Audio = string[];
+export type AudioStream = number;
 export type Id20 = string | null;
 export type Job20 = string | null;
-export type Scope = string;
+export type ProjectDir12 = string;
+export type Report = string | null;
 export type Ts20 = string | null;
-export type Type20 = "get_persona";
+export type Type20 = "select_inputs";
 export type V20 = number;
+export type Video = string[];
 export type Id21 = string | null;
 export type Job21 = string | null;
+export type Path1 = string;
 export type Ts21 = string | null;
-export type Type21 = "validate_persona";
+export type Type21 = "preview_text";
 export type V21 = number;
-export type YamlText = string;
 export type Id22 = string | null;
 export type Job22 = string | null;
-export type Scope1 = string;
+export type Scope = string;
 export type Ts22 = string | null;
-export type Type22 = "save_persona";
+export type Type22 = "get_persona";
 export type V22 = number;
-export type YamlText1 = string;
 export type Id23 = string | null;
 export type Job23 = string | null;
-export type Scope2 = string;
 export type Ts23 = string | null;
-export type Type23 = "patch_persona";
+export type Type23 = "validate_persona";
 export type V23 = number;
+export type YamlText = string;
 export type Id24 = string | null;
 export type Job24 = string | null;
+export type Scope1 = string;
 export type Ts24 = string | null;
-export type Type24 = "get_intelligence_status";
+export type Type24 = "save_persona";
 export type V24 = number;
+export type YamlText1 = string;
 export type Id25 = string | null;
 export type Job25 = string | null;
+export type Scope2 = string;
 export type Ts25 = string | null;
-export type Type25 = "save_playlist_sources";
-export type Urls = string[];
+export type Type25 = "patch_persona";
 export type V25 = number;
-export type ForceRefreshMetadata = boolean;
 export type Id26 = string | null;
-export type InsightsOnly = boolean;
 export type Job26 = string | null;
 export type Ts26 = string | null;
-export type Type26 = "sync_playlists";
+export type Type26 = "get_intelligence_status";
 export type V26 = number;
 export type Id27 = string | null;
 export type Job27 = string | null;
 export type Ts27 = string | null;
-export type Type27 = "get_learning_catalog";
+export type Type27 = "save_playlist_sources";
+export type Urls = string[];
 export type V27 = number;
+export type ForceRefreshMetadata = boolean;
 export type Id28 = string | null;
+export type InsightsOnly = boolean;
 export type Job28 = string | null;
 export type Ts28 = string | null;
-export type Type28 = "rate_catalog_videos";
+export type Type28 = "sync_playlists";
 export type V28 = number;
 export type Id29 = string | null;
-export type IncludeEditorOverrides = boolean;
 export type Job29 = string | null;
 export type Ts29 = string | null;
-export type Type29 = "reset_ai_ratings";
+export type Type29 = "get_learning_catalog";
 export type V29 = number;
-export type EditorNote = string | null;
-export type EditorRating = number | null;
 export type Id30 = string | null;
 export type Job30 = string | null;
-export type Platform = "youtube" | "tiktok";
 export type Ts30 = string | null;
-export type Type30 = "save_catalog_rating";
+export type Type30 = "rate_catalog_videos";
 export type V30 = number;
-export type VideoId = string;
 export type Id31 = string | null;
+export type IncludeEditorOverrides = boolean;
 export type Job31 = string | null;
 export type Ts31 = string | null;
-export type Type31 = "open_intelligence_folder";
+export type Type31 = "reset_ai_ratings";
 export type V31 = number;
+export type EditorNote = string | null;
+export type EditorRating = number | null;
 export type Id32 = string | null;
 export type Job32 = string | null;
+export type Platform = "youtube" | "tiktok";
 export type Ts32 = string | null;
-export type Type32 = "get_budget";
+export type Type32 = "save_catalog_rating";
 export type V32 = number;
-export type CapIls = number | null;
+export type VideoId = string;
 export type Id33 = string | null;
 export type Job33 = string | null;
-export type Reset = boolean;
 export type Ts33 = string | null;
-export type Type33 = "set_budget";
-export type UsdToIls = number | null;
+export type Type33 = "open_intelligence_folder";
 export type V33 = number;
 export type Id34 = string | null;
 export type Job34 = string | null;
-export type Name = string;
 export type Ts34 = string | null;
-export type Type34 = "read_intelligence_file";
+export type Type34 = "get_budget";
 export type V34 = number;
+export type CapIls = number | null;
 export type Id35 = string | null;
 export type Job35 = string | null;
+export type Reset = boolean;
 export type Ts35 = string | null;
-export type Type35 = "list_short_examples";
+export type Type35 = "set_budget";
+export type UsdToIls = number | null;
 export type V35 = number;
-export type AnalyzeWithAi = boolean;
 export type Id36 = string | null;
+export type Job36 = string | null;
+export type Name = string;
+export type Ts36 = string | null;
+export type Type36 = "read_intelligence_file";
+export type V36 = number;
+export type Id37 = string | null;
+export type Job37 = string | null;
+export type Ts37 = string | null;
+export type Type37 = "list_short_examples";
+export type V37 = number;
+export type AnalyzeWithAi = boolean;
+export type Id38 = string | null;
 export type DisplayName2 = string | null;
 export type IsGood = boolean | null;
 export type Note = string | null;
@@ -303,41 +317,41 @@ export type Rating = number;
 export type Reason = string | null;
 export type Source1 = string;
 export type Items = ShortSource[];
-export type Job36 = string | null;
-export type Ts36 = string | null;
-export type Type36 = "import_short_examples";
-export type V36 = number;
-export type Id37 = string | null;
-export type Job37 = string | null;
-export type ShortId = string;
-export type Ts37 = string | null;
-export type Type37 = "update_short_example";
-export type V37 = number;
-export type Id38 = string | null;
 export type Job38 = string | null;
-export type ShortId1 = string;
 export type Ts38 = string | null;
-export type Type38 = "delete_short_example";
+export type Type38 = "import_short_examples";
 export type V38 = number;
 export type Id39 = string | null;
 export type Job39 = string | null;
-export type Scope3 = string;
+export type ShortId = string;
 export type Ts39 = string | null;
-export type Type39 = "get_assets_map";
+export type Type39 = "update_short_example";
 export type V39 = number;
 export type Id40 = string | null;
 export type Job40 = string | null;
-export type Scope4 = string;
+export type ShortId1 = string;
 export type Ts40 = string | null;
-export type Type40 = "save_assets_map";
+export type Type40 = "delete_short_example";
 export type V40 = number;
+export type Id41 = string | null;
+export type Job41 = string | null;
+export type Scope3 = string;
+export type Ts41 = string | null;
+export type Type41 = "get_assets_map";
+export type V41 = number;
+export type Id42 = string | null;
+export type Job42 = string | null;
+export type Scope4 = string;
+export type Ts42 = string | null;
+export type Type42 = "save_assets_map";
+export type V42 = number;
 export type YamlText2 = string;
 export type Force = boolean;
 export type FromStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
-export type Id41 = string | null;
-export type Job41 = string | null;
+export type Id43 = string | null;
+export type Job43 = string | null;
 export type Mode = "auto" | "rough_cut";
-export type ProjectDir12 = string;
+export type ProjectDir13 = string;
 export type AllowCloud1 = boolean;
 export type AsrChunkSec = number | null;
 export type AssetsMapPath = string | null;
@@ -355,38 +369,38 @@ export type MaxDurationSec = number;
 export type MinCount = number;
 export type MinDurationSec = number;
 export type ShortTitleIdeasCount = number | null;
-export type Ts41 = string | null;
-export type Type41 = "start_job";
-export type UntilStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
-export type V41 = number;
-export type Id42 = string | null;
-export type Job42 = string | null;
-export type Ts42 = string | null;
-export type Type42 = "submit_review";
-export type V42 = number;
-export type Id43 = string | null;
-export type Job43 = string | null;
 export type Ts43 = string | null;
-export type Type43 = "cancel";
+export type Type43 = "start_job";
+export type UntilStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
 export type V43 = number;
 export type Id44 = string | null;
 export type Job44 = string | null;
-export type ProjectDir13 = string;
-export type SrcIn = number;
-export type SrcOut = number;
 export type Ts44 = string | null;
-export type Type44 = "preview_request";
+export type Type44 = "submit_review";
 export type V44 = number;
 export type Id45 = string | null;
 export type Job45 = string | null;
 export type Ts45 = string | null;
-export type Type45 = "ping";
+export type Type45 = "cancel";
 export type V45 = number;
 export type Id46 = string | null;
 export type Job46 = string | null;
+export type ProjectDir14 = string;
+export type SrcIn = number;
+export type SrcOut = number;
 export type Ts46 = string | null;
-export type Type46 = "shutdown";
+export type Type46 = "preview_request";
 export type V46 = number;
+export type Id47 = string | null;
+export type Job47 = string | null;
+export type Ts47 = string | null;
+export type Type47 = "ping";
+export type V47 = number;
+export type Id48 = string | null;
+export type Job48 = string | null;
+export type Ts48 = string | null;
+export type Type48 = "shutdown";
+export type V48 = number;
 
 export interface Init {
   anthropic_api_key?: AnthropicApiKey;
@@ -401,6 +415,7 @@ export interface Init {
   v?: V;
 }
 export interface AppDirsPayload {
+  logs?: Logs;
   root?: Root;
 }
 export interface SetApiKeys {
@@ -527,97 +542,118 @@ export interface CleanProjectCache {
   type: Type12;
   v?: V12;
 }
-export interface GetEpisodeMetrics {
+/**
+ * Settings -> Diagnostics: a copy of the recent engine log with every API key redacted.
+ */
+export interface ExportDiagnostics {
   id?: Id13;
   job?: Job13;
-  project_dir: ProjectDir7;
   ts?: Ts13;
   type: Type13;
   v?: V13;
 }
-export interface GetReview {
+/**
+ * Delete `.studio/cache/preview` of one project, or of every project of the connected workspaces when `project_dir` is null.
+ */
+export interface CleanPreviewCache {
   id?: Id14;
   job?: Job14;
-  project_dir: ProjectDir8;
+  project_dir?: ProjectDir7;
   ts?: Ts14;
   type: Type14;
   v?: V14;
+}
+export interface GetEpisodeMetrics {
+  id?: Id15;
+  job?: Job15;
+  project_dir: ProjectDir8;
+  ts?: Ts15;
+  type: Type15;
+  v?: V15;
+}
+export interface GetReview {
+  id?: Id16;
+  job?: Job16;
+  project_dir: ProjectDir9;
+  ts?: Ts16;
+  type: Type16;
+  v?: V16;
 }
 /**
  * Fetch the bundled-manifest ASR model into the app models dir (resumable; `cancel` stops it).
  */
 export interface DownloadModel {
-  id?: Id15;
-  job?: Job15;
-  ts?: Ts15;
-  type: Type15;
-  v?: V15;
-}
-export interface ListModels {
-  api_key?: ApiKey;
-  force_refresh?: ForceRefresh;
-  id?: Id16;
-  job?: Job16;
-  project_dir?: ProjectDir9;
-  provider: Provider;
-  ts?: Ts16;
-  type: Type16;
-  v?: V16;
-}
-export interface TestModel {
-  api_key?: ApiKey1;
   id?: Id17;
   job?: Job17;
-  model_id: ModelId;
-  project_dir?: ProjectDir10;
-  provider: Provider1;
   ts?: Ts17;
   type: Type17;
   v?: V17;
 }
-export interface SelectInputs {
-  audio?: Audio;
-  audio_stream?: AudioStream;
+export interface ListModels {
+  api_key?: ApiKey;
+  force_refresh?: ForceRefresh;
   id?: Id18;
   job?: Job18;
-  project_dir: ProjectDir11;
-  report?: Report;
+  project_dir?: ProjectDir10;
+  provider: Provider;
   ts?: Ts18;
   type: Type18;
   v?: V18;
-  video?: Video;
 }
-export interface PreviewText {
+export interface TestModel {
+  api_key?: ApiKey1;
   id?: Id19;
   job?: Job19;
-  path: Path1;
+  model_id: ModelId;
+  project_dir?: ProjectDir11;
+  provider: Provider1;
   ts?: Ts19;
   type: Type19;
   v?: V19;
 }
-export interface GetPersona {
+export interface SelectInputs {
+  audio?: Audio;
+  audio_stream?: AudioStream;
   id?: Id20;
   job?: Job20;
-  scope?: Scope;
+  project_dir: ProjectDir12;
+  report?: Report;
   ts?: Ts20;
   type: Type20;
   v?: V20;
+  video?: Video;
 }
-export interface ValidatePersona {
+export interface PreviewText {
   id?: Id21;
   job?: Job21;
+  path: Path1;
   ts?: Ts21;
   type: Type21;
   v?: V21;
-  yaml_text: YamlText;
 }
-export interface SavePersona {
+export interface GetPersona {
   id?: Id22;
   job?: Job22;
-  scope?: Scope1;
+  scope?: Scope;
   ts?: Ts22;
   type: Type22;
   v?: V22;
+}
+export interface ValidatePersona {
+  id?: Id23;
+  job?: Job23;
+  ts?: Ts23;
+  type: Type23;
+  v?: V23;
+  yaml_text: YamlText;
+}
+export interface SavePersona {
+  id?: Id24;
+  job?: Job24;
+  scope?: Scope1;
+  ts?: Ts24;
+  type: Type24;
+  v?: V24;
   yaml_text: YamlText1;
 }
 /**
@@ -625,120 +661,120 @@ export interface SavePersona {
  */
 export interface PatchPersona {
   fields: Fields;
-  id?: Id23;
-  job?: Job23;
+  id?: Id25;
+  job?: Job25;
   scope?: Scope2;
-  ts?: Ts23;
-  type: Type23;
-  v?: V23;
+  ts?: Ts25;
+  type: Type25;
+  v?: V25;
 }
 export interface Fields {
   [k: string]: unknown;
 }
 export interface GetIntelligenceStatus {
-  id?: Id24;
-  job?: Job24;
-  ts?: Ts24;
-  type: Type24;
-  v?: V24;
-}
-export interface SavePlaylistSources {
-  id?: Id25;
-  job?: Job25;
-  ts?: Ts25;
-  type: Type25;
-  urls: Urls;
-  v?: V25;
-}
-export interface SyncPlaylists {
-  force_refresh_metadata?: ForceRefreshMetadata;
   id?: Id26;
-  insights_only?: InsightsOnly;
   job?: Job26;
   ts?: Ts26;
   type: Type26;
   v?: V26;
 }
-export interface GetLearningCatalog {
+export interface SavePlaylistSources {
   id?: Id27;
   job?: Job27;
   ts?: Ts27;
   type: Type27;
+  urls: Urls;
   v?: V27;
 }
-export interface RateCatalogVideos {
+export interface SyncPlaylists {
+  force_refresh_metadata?: ForceRefreshMetadata;
   id?: Id28;
+  insights_only?: InsightsOnly;
   job?: Job28;
   ts?: Ts28;
   type: Type28;
   v?: V28;
 }
-export interface ResetAiRatings {
+export interface GetLearningCatalog {
   id?: Id29;
-  include_editor_overrides?: IncludeEditorOverrides;
   job?: Job29;
   ts?: Ts29;
   type: Type29;
   v?: V29;
 }
-export interface SaveCatalogRating {
-  editor_note?: EditorNote;
-  editor_rating?: EditorRating;
+export interface RateCatalogVideos {
   id?: Id30;
   job?: Job30;
-  platform: Platform;
   ts?: Ts30;
   type: Type30;
   v?: V30;
-  video_id: VideoId;
 }
-export interface OpenIntelligenceFolder {
+export interface ResetAiRatings {
   id?: Id31;
+  include_editor_overrides?: IncludeEditorOverrides;
   job?: Job31;
   ts?: Ts31;
   type: Type31;
   v?: V31;
 }
-export interface GetBudget {
+export interface SaveCatalogRating {
+  editor_note?: EditorNote;
+  editor_rating?: EditorRating;
   id?: Id32;
   job?: Job32;
+  platform: Platform;
   ts?: Ts32;
   type: Type32;
   v?: V32;
+  video_id: VideoId;
 }
-export interface SetBudget {
-  cap_ils?: CapIls;
+export interface OpenIntelligenceFolder {
   id?: Id33;
   job?: Job33;
-  reset?: Reset;
   ts?: Ts33;
   type: Type33;
-  usd_to_ils?: UsdToIls;
   v?: V33;
 }
-export interface ReadIntelligenceFile {
+export interface GetBudget {
   id?: Id34;
   job?: Job34;
-  name: Name;
   ts?: Ts34;
   type: Type34;
   v?: V34;
 }
-export interface ListShortExamples {
+export interface SetBudget {
+  cap_ils?: CapIls;
   id?: Id35;
   job?: Job35;
+  reset?: Reset;
   ts?: Ts35;
   type: Type35;
+  usd_to_ils?: UsdToIls;
   v?: V35;
 }
-export interface ImportShortExamples {
-  analyze_with_ai?: AnalyzeWithAi;
+export interface ReadIntelligenceFile {
   id?: Id36;
-  items: Items;
   job?: Job36;
+  name: Name;
   ts?: Ts36;
   type: Type36;
   v?: V36;
+}
+export interface ListShortExamples {
+  id?: Id37;
+  job?: Job37;
+  ts?: Ts37;
+  type: Type37;
+  v?: V37;
+}
+export interface ImportShortExamples {
+  analyze_with_ai?: AnalyzeWithAi;
+  id?: Id38;
+  items: Items;
+  job?: Job38;
+  ts?: Ts38;
+  type: Type38;
+  v?: V38;
 }
 export interface ShortSource {
   display_name?: DisplayName2;
@@ -750,53 +786,53 @@ export interface ShortSource {
 }
 export interface UpdateShortExample {
   fields: Fields1;
-  id?: Id37;
-  job?: Job37;
+  id?: Id39;
+  job?: Job39;
   short_id: ShortId;
-  ts?: Ts37;
-  type: Type37;
-  v?: V37;
+  ts?: Ts39;
+  type: Type39;
+  v?: V39;
 }
 export interface Fields1 {
   [k: string]: unknown;
 }
 export interface DeleteShortExample {
-  id?: Id38;
-  job?: Job38;
-  short_id: ShortId1;
-  ts?: Ts38;
-  type: Type38;
-  v?: V38;
-}
-export interface GetAssetsMap {
-  id?: Id39;
-  job?: Job39;
-  scope?: Scope3;
-  ts?: Ts39;
-  type: Type39;
-  v?: V39;
-}
-export interface SaveAssetsMap {
   id?: Id40;
   job?: Job40;
-  scope?: Scope4;
+  short_id: ShortId1;
   ts?: Ts40;
   type: Type40;
   v?: V40;
+}
+export interface GetAssetsMap {
+  id?: Id41;
+  job?: Job41;
+  scope?: Scope3;
+  ts?: Ts41;
+  type: Type41;
+  v?: V41;
+}
+export interface SaveAssetsMap {
+  id?: Id42;
+  job?: Job42;
+  scope?: Scope4;
+  ts?: Ts42;
+  type: Type42;
+  v?: V42;
   yaml_text: YamlText2;
 }
 export interface StartJob {
   force?: Force;
   from_stage?: FromStage;
-  id?: Id41;
-  job?: Job41;
+  id?: Id43;
+  job?: Job43;
   mode?: Mode;
-  project_dir: ProjectDir12;
+  project_dir: ProjectDir13;
   settings?: RunSettings | null;
-  ts?: Ts41;
-  type: Type41;
+  ts?: Ts43;
+  type: Type43;
   until_stage?: UntilStage;
-  v?: V41;
+  v?: V43;
 }
 export interface RunSettings {
   allow_cloud?: AllowCloud1;
@@ -824,44 +860,44 @@ export interface ShortsRange {
   short_title_ideas_count?: ShortTitleIdeasCount;
 }
 export interface SubmitReview {
-  id?: Id42;
-  job?: Job42;
+  id?: Id44;
+  job?: Job44;
   review?: Review;
-  ts?: Ts42;
-  type: Type42;
-  v?: V42;
+  ts?: Ts44;
+  type: Type44;
+  v?: V44;
 }
 export interface Review {
   [k: string]: unknown;
 }
 export interface Cancel {
-  id?: Id43;
-  job?: Job43;
-  ts?: Ts43;
-  type: Type43;
-  v?: V43;
-}
-export interface PreviewRequest {
-  id?: Id44;
-  job?: Job44;
-  project_dir: ProjectDir13;
-  src_in: SrcIn;
-  src_out: SrcOut;
-  ts?: Ts44;
-  type: Type44;
-  v?: V44;
-}
-export interface Ping {
   id?: Id45;
   job?: Job45;
   ts?: Ts45;
   type: Type45;
   v?: V45;
 }
-export interface Shutdown {
+export interface PreviewRequest {
   id?: Id46;
   job?: Job46;
+  project_dir: ProjectDir14;
+  src_in: SrcIn;
+  src_out: SrcOut;
   ts?: Ts46;
   type: Type46;
   v?: V46;
+}
+export interface Ping {
+  id?: Id47;
+  job?: Job47;
+  ts?: Ts47;
+  type: Type47;
+  v?: V47;
+}
+export interface Shutdown {
+  id?: Id48;
+  job?: Job48;
+  ts?: Ts48;
+  type: Type48;
+  v?: V48;
 }

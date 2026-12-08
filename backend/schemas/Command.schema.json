@@ -3,6 +3,18 @@
     "AppDirsPayload": {
       "additionalProperties": false,
       "properties": {
+        "logs": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logs"
+        },
         "root": {
           "anyOf": [
             {
@@ -71,6 +83,73 @@
         }
       },
       "title": "Cancel",
+      "type": "object"
+    },
+    "CleanPreviewCache": {
+      "additionalProperties": false,
+      "description": "Delete `.studio/cache/preview` of one project, or of every project of the connected workspaces when `project_dir` is null.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project Dir"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "clean_preview_cache",
+          "default": "clean_preview_cache",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "CleanPreviewCache",
       "type": "object"
     },
     "CleanProjectCache": {
@@ -321,6 +400,61 @@
         }
       },
       "title": "DownloadModel",
+      "type": "object"
+    },
+    "ExportDiagnostics": {
+      "additionalProperties": false,
+      "description": "Settings -> Diagnostics: a copy of the recent engine log with every API key redacted.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "export_diagnostics",
+          "default": "export_diagnostics",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "ExportDiagnostics",
       "type": "object"
     },
     "GenerateMoreShorts": {
@@ -3609,10 +3743,12 @@
   "discriminator": {
     "mapping": {
       "cancel": "#/$defs/Cancel",
+      "clean_preview_cache": "#/$defs/CleanPreviewCache",
       "clean_project_cache": "#/$defs/CleanProjectCache",
       "create_project": "#/$defs/CreateProject",
       "delete_short_example": "#/$defs/DeleteShortExample",
       "download_model": "#/$defs/DownloadModel",
+      "export_diagnostics": "#/$defs/ExportDiagnostics",
       "generate_more_shorts": "#/$defs/GenerateMoreShorts",
       "generate_titles": "#/$defs/GenerateTitles",
       "get_assets_map": "#/$defs/GetAssetsMap",
@@ -3697,6 +3833,12 @@
     },
     {
       "$ref": "#/$defs/CleanProjectCache"
+    },
+    {
+      "$ref": "#/$defs/ExportDiagnostics"
+    },
+    {
+      "$ref": "#/$defs/CleanPreviewCache"
     },
     {
       "$ref": "#/$defs/GetEpisodeMetrics"

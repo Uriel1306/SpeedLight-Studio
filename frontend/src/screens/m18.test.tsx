@@ -923,4 +923,31 @@ describe("live model badges + prices", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "▶ נגן פודקאסט מלא מההתחלה" })); });
     expect(screen.getByTestId("stage")).toBeInTheDocument();
   });
+  it("Review: re-run AI decisions starts decide only, the export folder opens natively; Settings maintenance and the top-bar refresh send their commands", async () => {
+    await boot([summary({ stage: "done", outputs: [master] })]);
+    await act(async () => { await nav.open(DIR); });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+                 episode_title_ideas: [], youtube_description: "", warnings: [], restore_gaps: [], short_edges: {}, order_ids: [], suggested_order: [], gaps: [], reordered_blocks: [], cues: [],
+                 teaser_options: [], keeps: [{ id: "K01", start_sec: 0, end_sec: 50, confidence: "green", tags: [], w_start: 0, w_end: 99, start_opts: [], end_opts: [], alternatives: [] }], shorts: [] });
+    await flush();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "פתח תיקיית ייצוא" })); });
+    expect(bridge.invoked.at(-1)).toMatchObject({ cmd: "open_folder" });
+    expect(String(bridge.invoked.at(-1)?.args?.["path"])).toContain("Full_Podcast_Clean.mp4");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "הרץ מחדש החלטות AI" })); });
+    await flush();
+    expect(bridge.commands("start_job").at(-1)).toMatchObject({ from_stage: "decide", until_stage: "decide" });
+    const before = bridge.commands("list_projects").length;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "רענן חיבור" })); });
+    await flush();
+    expect(bridge.commands("list_projects").length).toBeGreaterThan(before);
+    fireEvent.click(screen.getByRole("button", { name: "הגדרות" }));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "ייצא לוג תקלות" }));
+    fireEvent.click(screen.getByRole("button", { name: "נקה קבצי תצוגה מקדימה" }));
+    await flush();
+    expect(bridge.commands("export_diagnostics").length).toBe(1);
+    expect(bridge.commands("clean_preview_cache").at(-1)).toMatchObject({ project_dir: null });
+    await emit({ type: "preview_cache_cleaned", freed_bytes: 5_000_000, projects: 2 });
+    expect(screen.getByTestId("diagnostics").textContent).toContain("5.0 MB");
+  });
 });

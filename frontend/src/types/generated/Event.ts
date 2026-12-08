@@ -13,6 +13,8 @@ export type Event =
   | ProjectMetaEv
   | ProjectScan
   | CacheCleaned
+  | DiagnosticsExported
+  | PreviewCacheCleaned
   | EpisodeMetricsEv
   | ReviewDataEv
   | PreviewReady
@@ -198,16 +200,33 @@ export type Re11 = string | null;
 export type Ts11 = string | null;
 export type Type11 = "cache_cleaned";
 export type V11 = number;
+export type Bytes = number;
 export type Id12 = string | null;
+export type InWorkspace = boolean;
 export type Job12 = string | null;
+export type Path4 = string;
+export type Re12 = string | null;
+export type Ts12 = string | null;
+export type Type12 = "diagnostics_exported";
+export type V12 = number;
+export type FreedBytes1 = number;
+export type Id13 = string | null;
+export type Job13 = string | null;
+export type Projects1 = number;
+export type Re13 = string | null;
+export type Ts13 = string | null;
+export type Type13 = "preview_cache_cleaned";
+export type V13 = number;
+export type Id14 = string | null;
+export type Job14 = string | null;
 export type Metrics = {
   [k: string]: unknown;
 } | null;
 export type ProjectDir = string;
-export type Re12 = string | null;
-export type Ts12 = string | null;
-export type Type12 = "episode_metrics";
-export type V12 = number;
+export type Re14 = string | null;
+export type Ts14 = string | null;
+export type Type14 = "episode_metrics";
+export type V14 = number;
 export type AtSec = number;
 export type TitleHe = string;
 export type Chapters = ReviewChapter[];
@@ -223,9 +242,9 @@ export type EpisodeTitleIdeas = string[];
 export type Gaps = {
   [k: string]: unknown;
 }[];
-export type Id13 = string | null;
+export type Id15 = string | null;
 export type IdeasStale = boolean;
-export type Job13 = string | null;
+export type Job15 = string | null;
 export type Current = boolean;
 export type Edge = "start" | "end";
 export type Score = number;
@@ -239,7 +258,7 @@ export type T1 = number;
 export type W1 = number;
 export type EndOpts = WordOpt[];
 export type EndSec = number;
-export type Id14 = string;
+export type Id16 = string;
 export type NeedsReview = boolean;
 export type ReviewLabel = string;
 export type Score1 = number;
@@ -255,7 +274,7 @@ export type Note = string;
 export type Markers = ReviewMarker[];
 export type OrderIds = string[];
 export type ProjectDir1 = string;
-export type Re13 = string | null;
+export type Re15 = string | null;
 export type ReorderedBlocks = {
   [k: string]: unknown;
 }[];
@@ -267,7 +286,7 @@ export type EndOpts1 = {
 export type EndSec1 = number;
 export type Fit = string;
 export type HookQuoteHe = string;
-export type Id15 = string;
+export type Id17 = string;
 export type RationaleLine = string;
 export type StartOpts1 = {
   [k: string]: unknown;
@@ -288,37 +307,37 @@ export type SuggestedOrder = string[];
 export type TeaserOptions = {
   [k: string]: unknown;
 }[];
-export type Ts13 = string | null;
-export type Type13 = "review_data";
+export type Ts15 = string | null;
+export type Type15 = "review_data";
 export type UnresolvedLines = number;
-export type V13 = number;
+export type V15 = number;
 export type Warnings1 = string[];
 export type YoutubeDescription = string;
-export type Id16 = string | null;
-export type Job14 = string | null;
-export type Path4 = string;
+export type Id18 = string | null;
+export type Job16 = string | null;
+export type Path5 = string;
 export type ProjectDir2 = string;
-export type Re14 = string | null;
+export type Re16 = string | null;
 export type SrcIn = number;
 export type SrcOut = number;
-export type Ts14 = string | null;
-export type Type14 = "preview_ready";
-export type V14 = number;
+export type Ts16 = string | null;
+export type Type16 = "preview_ready";
+export type V16 = number;
 export type DoneBytes = number;
 export type File = string;
 export type Finished = boolean;
-export type Id17 = string | null;
-export type Job15 = string | null;
-export type Re15 = string | null;
+export type Id19 = string | null;
+export type Job17 = string | null;
+export type Re17 = string | null;
 export type TotalBytes1 = number;
-export type Ts15 = string | null;
-export type Type15 = "model_download";
-export type V15 = number;
-export type Id18 = string | null;
+export type Ts17 = string | null;
+export type Type17 = "model_download";
+export type V17 = number;
+export type Id20 = string | null;
 export type DisplayName2 = string;
 export type FreeTier = boolean | null;
 export type Generation = number | null;
-export type Id19 = string;
+export type Id21 = string;
 export type InputIls = number | null;
 export type InputTokenLimit = number | null;
 export type InputUsd = number | null;
@@ -326,345 +345,345 @@ export type OutputIls = number | null;
 export type OutputTokenLimit = number | null;
 export type OutputUsd = number | null;
 export type Items1 = ModelItem[];
-export type Job16 = string | null;
+export type Job18 = string | null;
 export type Provider = string;
-export type Re16 = string | null;
-export type Ts16 = string | null;
-export type Type16 = "models";
-export type V16 = number;
+export type Re18 = string | null;
+export type Ts18 = string | null;
+export type Type18 = "models";
+export type V18 = number;
 export type ErrorCode = string | null;
-export type Id20 = string | null;
-export type Job17 = string | null;
+export type Id22 = string | null;
+export type Job19 = string | null;
 export type LatencyMs = number | null;
 export type MessageHe = string;
 export type ModelId = string;
 export type Ok = boolean;
 export type Provider1 = string;
-export type Re17 = string | null;
-export type Ts17 = string | null;
-export type Type17 = "model_test";
-export type V17 = number;
-export type Id21 = string | null;
-export type Job18 = string | null;
-export type Re18 = string | null;
+export type Re19 = string | null;
+export type Ts19 = string | null;
+export type Type19 = "model_test";
+export type V19 = number;
+export type Id23 = string | null;
+export type Job20 = string | null;
+export type Re20 = string | null;
 export type Audio = string[];
 export type AudioStream = number;
 export type Report = string | null;
 export type SchemaVersion1 = number;
 export type Video = string[];
-export type Ts18 = string | null;
-export type Type18 = "inputs_selected";
-export type V18 = number;
+export type Ts20 = string | null;
+export type Type20 = "inputs_selected";
+export type V20 = number;
 export type Content = string;
-export type Id22 = string | null;
-export type Job19 = string | null;
-export type Path5 = string;
-export type Re19 = string | null;
-export type Ts19 = string | null;
-export type Type19 = "text";
-export type V19 = number;
+export type Id24 = string | null;
+export type Job21 = string | null;
+export type Path6 = string;
+export type Re21 = string | null;
+export type Ts21 = string | null;
+export type Type21 = "text";
+export type V21 = number;
 export type Errors = {
   [k: string]: unknown;
 }[];
-export type Id23 = string | null;
+export type Id25 = string | null;
 export type IsDefault = boolean;
-export type Job20 = string | null;
+export type Job22 = string | null;
 export type Parsed = {
   [k: string]: unknown;
 } | null;
-export type Re20 = string | null;
+export type Re22 = string | null;
 export type Scope = string;
-export type Ts20 = string | null;
-export type Type20 = "persona";
-export type V20 = number;
+export type Ts22 = string | null;
+export type Type22 = "persona";
+export type V22 = number;
 export type YamlText = string;
 export type Errors1 = {
   [k: string]: unknown;
 }[];
-export type Id24 = string | null;
-export type Job21 = string | null;
-export type Ok1 = boolean;
-export type Re21 = string | null;
-export type Ts21 = string | null;
-export type Type21 = "persona_validation";
-export type V21 = number;
-export type Id25 = string | null;
-export type Job22 = string | null;
-export type Path6 = string;
-export type Re22 = string | null;
-export type Sha256 = string;
-export type Ts22 = string | null;
-export type Type22 = "persona_saved";
-export type V22 = number;
-export type CopiedBytes = number;
 export type Id26 = string | null;
 export type Job23 = string | null;
-export type Name2 = string;
-export type ProjectDir3 = string;
+export type Ok1 = boolean;
 export type Re23 = string | null;
-export type TotalBytes2 = number;
 export type Ts23 = string | null;
-export type Type23 = "input_copy_progress";
+export type Type23 = "persona_validation";
 export type V23 = number;
-export type AlreadyInside = boolean;
 export type Id27 = string | null;
 export type Job24 = string | null;
 export type Path7 = string;
-export type ProjectDir4 = string;
 export type Re24 = string | null;
+export type Sha256 = string;
 export type Ts24 = string | null;
-export type Type24 = "input_copied";
+export type Type24 = "persona_saved";
 export type V24 = number;
+export type CopiedBytes = number;
 export type Id28 = string | null;
 export type Job25 = string | null;
-export type Percent = number;
+export type Name2 = string;
+export type ProjectDir3 = string;
 export type Re25 = string | null;
-export type TextHe = string;
+export type TotalBytes2 = number;
 export type Ts25 = string | null;
-export type Type25 = "more_shorts_progress";
+export type Type25 = "input_copy_progress";
 export type V25 = number;
+export type AlreadyInside = boolean;
 export type Id29 = string | null;
 export type Job26 = string | null;
-export type ProjectDir5 = string;
+export type Path8 = string;
+export type ProjectDir4 = string;
 export type Re26 = string | null;
+export type Ts26 = string | null;
+export type Type26 = "input_copied";
+export type V26 = number;
+export type Id30 = string | null;
+export type Job27 = string | null;
+export type Percent = number;
+export type Re27 = string | null;
+export type TextHe = string;
+export type Ts27 = string | null;
+export type Type27 = "more_shorts_progress";
+export type V27 = number;
+export type Id31 = string | null;
+export type Job28 = string | null;
+export type ProjectDir5 = string;
+export type Re28 = string | null;
 export type Rendered = boolean;
 export type Shorts1 = {
   [k: string]: unknown;
 }[];
-export type Ts26 = string | null;
-export type Type26 = "more_shorts_ready";
-export type V26 = number;
-export type Id30 = string | null;
-export type Job27 = string | null;
+export type Ts28 = string | null;
+export type Type28 = "more_shorts_ready";
+export type V28 = number;
+export type Id32 = string | null;
+export type Job29 = string | null;
 export type ProjectDir6 = string;
-export type Re27 = string | null;
+export type Re29 = string | null;
 export type Rendered1 = boolean;
 export type Shorts2 = {
   [k: string]: unknown;
 }[];
-export type Ts27 = string | null;
-export type Type27 = "titles_ready";
-export type V27 = number;
-export type Id31 = string | null;
+export type Ts29 = string | null;
+export type Type29 = "titles_ready";
+export type V29 = number;
+export type Id33 = string | null;
 export type Items2 = {
   [k: string]: unknown;
 }[];
-export type Job28 = string | null;
+export type Job30 = string | null;
 export type LibraryDir = string;
-export type Re28 = string | null;
-export type Ts28 = string | null;
-export type Type28 = "short_examples";
-export type V28 = number;
-export type Id32 = string | null;
+export type Re30 = string | null;
+export type Ts30 = string | null;
+export type Type30 = "short_examples";
+export type V30 = number;
+export type Id34 = string | null;
 export type Index = number;
-export type Job29 = string | null;
-export type Re29 = string | null;
+export type Job31 = string | null;
+export type Re31 = string | null;
 export type TextHe1 = string;
 export type Total = number;
-export type Ts29 = string | null;
-export type Type29 = "short_import_progress";
-export type V29 = number;
+export type Ts31 = string | null;
+export type Type31 = "short_import_progress";
+export type V31 = number;
 export type Failed = {
   [k: string]: unknown;
 }[];
-export type Id33 = string | null;
+export type Id35 = string | null;
 export type Imported = string[];
-export type Job30 = string | null;
-export type Re30 = string | null;
+export type Job32 = string | null;
+export type Re32 = string | null;
 export type SuggestedRules = string[];
-export type Ts30 = string | null;
-export type Type30 = "short_import_done";
-export type V30 = number;
+export type Ts32 = string | null;
+export type Type32 = "short_import_done";
+export type V32 = number;
 export type Busy = boolean;
 export type Dir2 = string;
 export type Files = {
   [k: string]: unknown;
 }[];
-export type Id34 = string | null;
-export type Job31 = string | null;
-export type Re31 = string | null;
+export type Id36 = string | null;
+export type Job33 = string | null;
+export type Re33 = string | null;
 export type Sources = {
   [k: string]: unknown;
 }[];
 export type SyncedAt = string | null;
 export type TiktokItems = number;
-export type Ts31 = string | null;
-export type Type31 = "intelligence_status";
-export type V31 = number;
+export type Ts33 = string | null;
+export type Type33 = "intelligence_status";
+export type V33 = number;
 export type YoutubeItems = number;
-export type Id35 = string | null;
+export type Id37 = string | null;
 export type Items3 = {
   [k: string]: unknown;
 }[];
-export type Job32 = string | null;
+export type Job34 = string | null;
 export type Rated = number;
-export type Re32 = string | null;
+export type Re34 = string | null;
 export type Tiktok = number;
 export type Total1 = number;
-export type Ts32 = string | null;
-export type Type32 = "learning_catalog";
-export type V32 = number;
+export type Ts34 = string | null;
+export type Type34 = "learning_catalog";
+export type V34 = number;
 export type Youtube = number;
 export type ActiveModel = string | null;
 export type Calls = number;
 export type CapIls = number | null;
-export type Id36 = string | null;
-export type Job33 = string | null;
-export type Re33 = string | null;
-export type SpentIls = number;
-export type Ts33 = string | null;
-export type Type33 = "budget_status";
-export type UsdToIls = number;
-export type V33 = number;
-export type Id37 = string | null;
-export type Index1 = number;
-export type Job34 = string | null;
-export type Re34 = string | null;
-export type TextHe2 = string;
-export type Total2 = number;
-export type Ts34 = string | null;
-export type Type34 = "intelligence_progress";
-export type V34 = number;
-export type Failed1 = number;
-export type HeMessage = string;
 export type Id38 = string | null;
 export type Job35 = string | null;
-export type New = number;
 export type Re35 = string | null;
+export type SpentIls = number;
 export type Ts35 = string | null;
-export type Type35 = "intelligence_done";
-export type UpToDate = boolean;
+export type Type35 = "budget_status";
+export type UsdToIls = number;
 export type V35 = number;
+export type Id39 = string | null;
+export type Index1 = number;
+export type Job36 = string | null;
+export type Re36 = string | null;
+export type TextHe2 = string;
+export type Total2 = number;
+export type Ts36 = string | null;
+export type Type36 = "intelligence_progress";
+export type V36 = number;
+export type Failed1 = number;
+export type HeMessage = string;
+export type Id40 = string | null;
+export type Job37 = string | null;
+export type New = number;
+export type Re37 = string | null;
+export type Ts37 = string | null;
+export type Type37 = "intelligence_done";
+export type UpToDate = boolean;
+export type V37 = number;
 export type Warnings2 = string[];
 export type Written = string[];
-export type Id39 = string | null;
+export type Id41 = string | null;
 export type Items4 = {
   [k: string]: unknown;
 }[];
-export type Job36 = string | null;
+export type Job38 = string | null;
 export type Name3 = string;
-export type Re36 = string | null;
+export type Re38 = string | null;
 export type Text2 = string;
-export type Ts36 = string | null;
-export type Type36 = "intelligence_file";
-export type V36 = number;
+export type Ts38 = string | null;
+export type Type38 = "intelligence_file";
+export type V38 = number;
 export type Errors2 = {
   [k: string]: unknown;
 }[];
-export type Id40 = string | null;
+export type Id42 = string | null;
 export type IsDefault1 = boolean;
-export type Job37 = string | null;
+export type Job39 = string | null;
 export type Parsed1 = {
   [k: string]: unknown;
 } | null;
-export type Re37 = string | null;
-export type Scope1 = string;
-export type Ts37 = string | null;
-export type Type37 = "assets_map";
-export type V37 = number;
-export type YamlText1 = string;
-export type Id41 = string | null;
-export type Job38 = string | null;
-export type Path8 = string;
-export type Re38 = string | null;
-export type Sha2561 = string;
-export type Ts38 = string | null;
-export type Type38 = "assets_map_saved";
-export type V38 = number;
-export type Id42 = string | null;
-export type Job39 = string | null;
-export type MemoryTier1 = string;
 export type Re39 = string | null;
-export type Stages = string[];
+export type Scope1 = string;
 export type Ts39 = string | null;
-export type Type39 = "job_accepted";
+export type Type39 = "assets_map";
 export type V39 = number;
+export type YamlText1 = string;
+export type Id43 = string | null;
+export type Job40 = string | null;
+export type Path9 = string;
+export type Re40 = string | null;
+export type Sha2561 = string;
+export type Ts40 = string | null;
+export type Type40 = "assets_map_saved";
+export type V40 = number;
+export type Id44 = string | null;
+export type Job41 = string | null;
+export type MemoryTier1 = string;
+export type Re41 = string | null;
+export type Stages = string[];
+export type Ts41 = string | null;
+export type Type41 = "job_accepted";
+export type V41 = number;
 export type Warnings3 = {
   [k: string]: unknown;
 }[];
-export type Id43 = string | null;
-export type Job40 = string | null;
-export type Re40 = string | null;
-export type Stage1 = string;
-export type Status = "started" | "done" | "skipped_cached" | "failed";
-export type Ts40 = string | null;
-export type Type40 = "stage";
-export type V40 = number;
-export type DetailCode = string | null;
-export type EtaSec = number | null;
-export type Id44 = string | null;
-export type Job41 = string | null;
-export type Model = string | null;
-export type Percent1 = number;
-export type Re41 = string | null;
-export type RssMb = number | null;
-export type Stage2 = string;
-export type Ts41 = string | null;
-export type Type41 = "progress";
-export type V41 = number;
 export type Id45 = string | null;
 export type Job42 = string | null;
 export type Re42 = string | null;
-export type Stage3 = string;
-export type TextHe3 = string;
+export type Stage1 = string;
+export type Status = "started" | "done" | "skipped_cached" | "failed";
 export type Ts42 = string | null;
-export type Type42 = "live_thought";
+export type Type42 = "stage";
 export type V42 = number;
-export type Code = string;
+export type DetailCode = string | null;
+export type EtaSec = number | null;
 export type Id46 = string | null;
 export type Job43 = string | null;
-export type Level = "info" | "warn";
+export type Model = string | null;
+export type Percent1 = number;
 export type Re43 = string | null;
+export type RssMb = number | null;
+export type Stage2 = string;
 export type Ts43 = string | null;
-export type Type43 = "log";
+export type Type43 = "progress";
 export type V43 = number;
-export type Code1 = string;
 export type Id47 = string | null;
 export type Job44 = string | null;
 export type Re44 = string | null;
-export type Severity = "low" | "high";
+export type Stage3 = string;
+export type TextHe3 = string;
 export type Ts44 = string | null;
-export type Type44 = "warning";
+export type Type44 = "live_thought";
 export type V44 = number;
+export type Code = string;
 export type Id48 = string | null;
 export type Job45 = string | null;
-export type Kind2 = string;
-export type Path9 = string;
+export type Level = "info" | "warn";
 export type Re45 = string | null;
 export type Ts45 = string | null;
-export type Type45 = "artifact";
+export type Type45 = "log";
 export type V45 = number;
-export type DurationSec = number;
+export type Code1 = string;
 export type Id49 = string | null;
 export type Job46 = string | null;
+export type Re46 = string | null;
+export type Severity = "low" | "high";
+export type Ts46 = string | null;
+export type Type46 = "warning";
+export type V46 = number;
+export type Id50 = string | null;
+export type Job47 = string | null;
+export type Kind2 = string;
+export type Path10 = string;
+export type Re47 = string | null;
+export type Ts47 = string | null;
+export type Type47 = "artifact";
+export type V47 = number;
+export type DurationSec = number;
+export type Id51 = string | null;
+export type Job48 = string | null;
 export type LlmCostUsd = number | null;
 export type Outputs1 = {
   [k: string]: unknown;
 }[];
-export type Re46 = string | null;
-export type Ts46 = string | null;
-export type Type46 = "job_done";
-export type V46 = number;
-export type Id50 = string | null;
-export type Job47 = string | null;
-export type Re47 = string | null;
+export type Re48 = string | null;
+export type Ts48 = string | null;
+export type Type48 = "job_done";
+export type V48 = number;
+export type Id52 = string | null;
+export type Job49 = string | null;
+export type Re49 = string | null;
 export type Stage4 = string | null;
-export type Ts47 = string | null;
-export type Type47 = "job_cancelled";
-export type V47 = number;
+export type Ts49 = string | null;
+export type Type49 = "job_cancelled";
+export type V49 = number;
 export type Code2 = string;
 export type ErrorCode1 = string | null;
 export type HeMessage1 = string;
-export type Id51 = string | null;
-export type Job48 = string | null;
+export type Id53 = string | null;
+export type Job50 = string | null;
 export type MessageHe1 = string | null;
-export type Re48 = string | null;
+export type Re50 = string | null;
 export type Retryable = boolean;
 export type Stage5 = string | null;
 export type TechnicalDetail = string | null;
-export type Ts48 = string | null;
-export type Type48 = "error";
-export type V48 = number;
+export type Ts50 = string | null;
+export type Type50 = "error";
+export type V50 = number;
 export type CpuThreads = number | null;
 export type Encoder = string | null;
 export type AsrDevice1 = "cuda" | "cpu";
@@ -680,14 +699,14 @@ export type QsvLookAhead = boolean;
 export type QualityTier = "high";
 export type Vendor = "nvidia" | "intel" | "amd" | "cpu";
 export type VideoEncoder = string;
-export type Id52 = string | null;
-export type Job49 = string | null;
+export type Id54 = string | null;
+export type Job51 = string | null;
 export type RamFreeGb1 = number | null;
-export type Re49 = string | null;
+export type Re51 = string | null;
 export type RssMb1 = number;
-export type Ts49 = string | null;
-export type Type49 = "heartbeat";
-export type V49 = number;
+export type Ts51 = string | null;
+export type Type51 = "heartbeat";
+export type V51 = number;
 
 export interface Hello {
   capabilities: Capabilities;
@@ -863,15 +882,36 @@ export interface CacheCleaned {
   type: Type11;
   v: V11;
 }
-export interface EpisodeMetricsEv {
+export interface DiagnosticsExported {
+  bytes: Bytes;
   id: Id12;
+  in_workspace: InWorkspace;
   job: Job12;
-  metrics: Metrics;
-  project_dir: ProjectDir;
+  path: Path4;
   re: Re12;
   ts: Ts12;
   type: Type12;
   v: V12;
+}
+export interface PreviewCacheCleaned {
+  freed_bytes: FreedBytes1;
+  id: Id13;
+  job: Job13;
+  projects: Projects1;
+  re: Re13;
+  ts: Ts13;
+  type: Type13;
+  v: V13;
+}
+export interface EpisodeMetricsEv {
+  id: Id14;
+  job: Job14;
+  metrics: Metrics;
+  project_dir: ProjectDir;
+  re: Re14;
+  ts: Ts14;
+  type: Type14;
+  v: V14;
 }
 export interface ReviewDataEv {
   chapters: Chapters;
@@ -882,14 +922,14 @@ export interface ReviewDataEv {
   edit_sheet: EditSheet;
   episode_title_ideas: EpisodeTitleIdeas;
   gaps: Gaps;
-  id: Id13;
+  id: Id15;
   ideas_stale: IdeasStale;
-  job: Job13;
+  job: Job15;
   keeps: Keeps;
   markers: Markers;
   order_ids: OrderIds;
   project_dir: ProjectDir1;
-  re: Re13;
+  re: Re15;
   reordered_blocks: ReorderedBlocks;
   restore_gaps: RestoreGaps;
   short_edges: ShortEdges;
@@ -898,10 +938,10 @@ export interface ReviewDataEv {
   sponsor_blocks: SponsorBlocks;
   suggested_order: SuggestedOrder;
   teaser_options: TeaserOptions;
-  ts: Ts13;
-  type: Type13;
+  ts: Ts15;
+  type: Type15;
   unresolved_lines: UnresolvedLines;
-  v: V13;
+  v: V15;
   warnings: Warnings1;
   youtube_description: YoutubeDescription;
 }
@@ -921,7 +961,7 @@ export interface ReviewKeep {
   confidence: Confidence;
   end_opts: EndOpts;
   end_sec: EndSec;
-  id: Id14;
+  id: Id16;
   needs_review: NeedsReview;
   review_label: ReviewLabel;
   score: Score1;
@@ -956,7 +996,7 @@ export interface ReviewShort {
   end_sec: EndSec1;
   fit: Fit;
   hook_quote_he: HookQuoteHe;
-  id: Id15;
+  id: Id17;
   rationale_line: RationaleLine;
   start_opts: StartOpts1;
   start_sec: StartSec1;
@@ -972,44 +1012,44 @@ export interface ReviewSpan {
   start_sec: StartSec2;
 }
 export interface PreviewReady {
-  id: Id16;
-  job: Job14;
-  path: Path4;
+  id: Id18;
+  job: Job16;
+  path: Path5;
   project_dir: ProjectDir2;
-  re: Re14;
+  re: Re16;
   src_in: SrcIn;
   src_out: SrcOut;
-  ts: Ts14;
-  type: Type14;
-  v: V14;
+  ts: Ts16;
+  type: Type16;
+  v: V16;
 }
 export interface ModelDownloadEv {
   done_bytes: DoneBytes;
   file: File;
   finished: Finished;
-  id: Id17;
-  job: Job15;
-  re: Re15;
+  id: Id19;
+  job: Job17;
+  re: Re17;
   total_bytes: TotalBytes1;
-  ts: Ts15;
-  type: Type15;
-  v: V15;
+  ts: Ts17;
+  type: Type17;
+  v: V17;
 }
 export interface ModelsEv {
-  id: Id18;
+  id: Id20;
   items: Items1;
-  job: Job16;
+  job: Job18;
   provider: Provider;
-  re: Re16;
-  ts: Ts16;
-  type: Type16;
-  v: V16;
+  re: Re18;
+  ts: Ts18;
+  type: Type18;
+  v: V18;
 }
 export interface ModelItem {
   display_name: DisplayName2;
   free_tier: FreeTier;
   generation: Generation;
-  id: Id19;
+  id: Id21;
   input_ils: InputIls;
   input_token_limit: InputTokenLimit;
   input_usd: InputUsd;
@@ -1019,26 +1059,26 @@ export interface ModelItem {
 }
 export interface ModelTestEv {
   error_code: ErrorCode;
-  id: Id20;
-  job: Job17;
+  id: Id22;
+  job: Job19;
   latency_ms: LatencyMs;
   message_he: MessageHe;
   model_id: ModelId;
   ok: Ok;
   provider: Provider1;
-  re: Re17;
-  ts: Ts17;
-  type: Type17;
-  v: V17;
+  re: Re19;
+  ts: Ts19;
+  type: Type19;
+  v: V19;
 }
 export interface InputsSelected {
-  id: Id21;
-  job: Job18;
-  re: Re18;
+  id: Id23;
+  job: Job20;
+  re: Re20;
   selection: Selection;
-  ts: Ts18;
-  type: Type18;
-  v: V18;
+  ts: Ts20;
+  type: Type20;
+  v: V20;
 }
 /**
  * `.studio/selection.json`: which input/ files the user chose in Setup.
@@ -1052,279 +1092,279 @@ export interface Selection {
 }
 export interface Text1 {
   content: Content;
-  id: Id22;
-  job: Job19;
-  path: Path5;
-  re: Re19;
-  ts: Ts19;
-  type: Type19;
-  v: V19;
-}
-export interface PersonaEv {
-  errors: Errors;
-  id: Id23;
-  is_default: IsDefault;
-  job: Job20;
-  parsed: Parsed;
-  re: Re20;
-  scope: Scope;
-  ts: Ts20;
-  type: Type20;
-  v: V20;
-  yaml_text: YamlText;
-}
-export interface PersonaValidation {
-  errors: Errors1;
   id: Id24;
   job: Job21;
-  ok: Ok1;
+  path: Path6;
   re: Re21;
   ts: Ts21;
   type: Type21;
   v: V21;
 }
-export interface PersonaSaved {
+export interface PersonaEv {
+  errors: Errors;
   id: Id25;
+  is_default: IsDefault;
   job: Job22;
-  path: Path6;
+  parsed: Parsed;
   re: Re22;
-  sha256: Sha256;
+  scope: Scope;
   ts: Ts22;
   type: Type22;
   v: V22;
+  yaml_text: YamlText;
 }
-export interface InputCopyProgress {
-  copied_bytes: CopiedBytes;
+export interface PersonaValidation {
+  errors: Errors1;
   id: Id26;
   job: Job23;
-  name: Name2;
-  project_dir: ProjectDir3;
+  ok: Ok1;
   re: Re23;
-  total_bytes: TotalBytes2;
   ts: Ts23;
   type: Type23;
   v: V23;
 }
-export interface InputCopied {
-  already_inside: AlreadyInside;
+export interface PersonaSaved {
   id: Id27;
   job: Job24;
   path: Path7;
-  project_dir: ProjectDir4;
   re: Re24;
-  summary: ProjectSummary;
+  sha256: Sha256;
   ts: Ts24;
   type: Type24;
   v: V24;
 }
-export interface MoreShortsProgress {
+export interface InputCopyProgress {
+  copied_bytes: CopiedBytes;
   id: Id28;
   job: Job25;
-  percent: Percent;
+  name: Name2;
+  project_dir: ProjectDir3;
   re: Re25;
-  text_he: TextHe;
+  total_bytes: TotalBytes2;
   ts: Ts25;
   type: Type25;
   v: V25;
 }
-export interface MoreShortsReady {
+export interface InputCopied {
+  already_inside: AlreadyInside;
   id: Id29;
   job: Job26;
-  project_dir: ProjectDir5;
+  path: Path8;
+  project_dir: ProjectDir4;
   re: Re26;
-  rendered: Rendered;
-  shorts: Shorts1;
   summary: ProjectSummary;
   ts: Ts26;
   type: Type26;
   v: V26;
 }
-export interface TitlesReady {
+export interface MoreShortsProgress {
   id: Id30;
   job: Job27;
-  project_dir: ProjectDir6;
+  percent: Percent;
   re: Re27;
-  rendered: Rendered1;
-  shorts: Shorts2;
-  summary: ProjectSummary;
+  text_he: TextHe;
   ts: Ts27;
   type: Type27;
   v: V27;
+}
+export interface MoreShortsReady {
+  id: Id31;
+  job: Job28;
+  project_dir: ProjectDir5;
+  re: Re28;
+  rendered: Rendered;
+  shorts: Shorts1;
+  summary: ProjectSummary;
+  ts: Ts28;
+  type: Type28;
+  v: V28;
+}
+export interface TitlesReady {
+  id: Id32;
+  job: Job29;
+  project_dir: ProjectDir6;
+  re: Re29;
+  rendered: Rendered1;
+  shorts: Shorts2;
+  summary: ProjectSummary;
+  ts: Ts29;
+  type: Type29;
+  v: V29;
 }
 /**
  * The whole global library (newest last). `library_dir` lets the player build a /media or asset URL.
  */
 export interface ShortExamplesEv {
-  id: Id31;
-  items: Items2;
-  job: Job28;
-  library_dir: LibraryDir;
-  re: Re28;
-  ts: Ts28;
-  type: Type28;
-  v: V28;
-}
-export interface ShortImportProgress {
-  id: Id32;
-  index: Index;
-  job: Job29;
-  re: Re29;
-  text_he: TextHe1;
-  total: Total;
-  ts: Ts29;
-  type: Type29;
-  v: V29;
-}
-export interface ShortImportDone {
-  failed: Failed;
   id: Id33;
-  imported: Imported;
+  items: Items2;
   job: Job30;
+  library_dir: LibraryDir;
   re: Re30;
-  suggested_rules: SuggestedRules;
   ts: Ts30;
   type: Type30;
   v: V30;
+}
+export interface ShortImportProgress {
+  id: Id34;
+  index: Index;
+  job: Job31;
+  re: Re31;
+  text_he: TextHe1;
+  total: Total;
+  ts: Ts31;
+  type: Type31;
+  v: V31;
+}
+export interface ShortImportDone {
+  failed: Failed;
+  id: Id35;
+  imported: Imported;
+  job: Job32;
+  re: Re32;
+  suggested_rules: SuggestedRules;
+  ts: Ts32;
+  type: Type32;
+  v: V32;
 }
 export interface IntelligenceStatusEv {
   busy: Busy;
   dir: Dir2;
   files: Files;
-  id: Id34;
-  job: Job31;
-  re: Re31;
+  id: Id36;
+  job: Job33;
+  re: Re33;
   sources: Sources;
   synced_at: SyncedAt;
   tiktok_items: TiktokItems;
-  ts: Ts31;
-  type: Type31;
-  v: V31;
+  ts: Ts33;
+  type: Type33;
+  v: V33;
   youtube_items: YoutubeItems;
 }
 export interface LearningCatalogEv {
-  id: Id35;
+  id: Id37;
   items: Items3;
-  job: Job32;
+  job: Job34;
   rated: Rated;
-  re: Re32;
+  re: Re34;
   tiktok: Tiktok;
   total: Total1;
-  ts: Ts32;
-  type: Type32;
-  v: V32;
+  ts: Ts34;
+  type: Type34;
+  v: V34;
   youtube: Youtube;
 }
 export interface BudgetStatusEv {
   active_model: ActiveModel;
   calls: Calls;
   cap_ils: CapIls;
-  id: Id36;
-  job: Job33;
-  re: Re33;
-  spent_ils: SpentIls;
-  ts: Ts33;
-  type: Type33;
-  usd_to_ils: UsdToIls;
-  v: V33;
-}
-export interface IntelligenceProgress {
-  id: Id37;
-  index: Index1;
-  job: Job34;
-  re: Re34;
-  text_he: TextHe2;
-  total: Total2;
-  ts: Ts34;
-  type: Type34;
-  v: V34;
-}
-export interface IntelligenceDone {
-  failed: Failed1;
-  he_message: HeMessage;
   id: Id38;
   job: Job35;
-  new: New;
   re: Re35;
+  spent_ils: SpentIls;
   ts: Ts35;
   type: Type35;
-  up_to_date: UpToDate;
+  usd_to_ils: UsdToIls;
   v: V35;
-  warnings: Warnings2;
-  written: Written;
 }
-export interface IntelligenceFileEv {
+export interface IntelligenceProgress {
   id: Id39;
-  items: Items4;
+  index: Index1;
   job: Job36;
-  name: Name3;
   re: Re36;
-  text: Text2;
+  text_he: TextHe2;
+  total: Total2;
   ts: Ts36;
   type: Type36;
   v: V36;
 }
+export interface IntelligenceDone {
+  failed: Failed1;
+  he_message: HeMessage;
+  id: Id40;
+  job: Job37;
+  new: New;
+  re: Re37;
+  ts: Ts37;
+  type: Type37;
+  up_to_date: UpToDate;
+  v: V37;
+  warnings: Warnings2;
+  written: Written;
+}
+export interface IntelligenceFileEv {
+  id: Id41;
+  items: Items4;
+  job: Job38;
+  name: Name3;
+  re: Re38;
+  text: Text2;
+  ts: Ts38;
+  type: Type38;
+  v: V38;
+}
 export interface AssetsMapEv {
   availability: Availability;
   errors: Errors2;
-  id: Id40;
+  id: Id42;
   is_default: IsDefault1;
-  job: Job37;
+  job: Job39;
   parsed: Parsed1;
-  re: Re37;
+  re: Re39;
   scope: Scope1;
-  ts: Ts37;
-  type: Type37;
-  v: V37;
+  ts: Ts39;
+  type: Type39;
+  v: V39;
   yaml_text: YamlText1;
 }
 export interface Availability {
   [k: string]: boolean;
 }
 export interface AssetsMapSaved {
-  id: Id41;
-  job: Job38;
-  path: Path8;
-  re: Re38;
-  sha256: Sha2561;
-  ts: Ts38;
-  type: Type38;
-  v: V38;
-}
-export interface JobAccepted {
-  id: Id42;
-  job: Job39;
-  memory_tier: MemoryTier1;
-  re: Re39;
-  stages: Stages;
-  ts: Ts39;
-  type: Type39;
-  v: V39;
-  warnings: Warnings3;
-}
-export interface StageEv {
   id: Id43;
   job: Job40;
+  path: Path9;
   re: Re40;
-  stage: Stage1;
-  status: Status;
+  sha256: Sha2561;
   ts: Ts40;
   type: Type40;
   v: V40;
+}
+export interface JobAccepted {
+  id: Id44;
+  job: Job41;
+  memory_tier: MemoryTier1;
+  re: Re41;
+  stages: Stages;
+  ts: Ts41;
+  type: Type41;
+  v: V41;
+  warnings: Warnings3;
+}
+export interface StageEv {
+  id: Id45;
+  job: Job42;
+  re: Re42;
+  stage: Stage1;
+  status: Status;
+  ts: Ts42;
+  type: Type42;
+  v: V42;
 }
 export interface Progress {
   detail_args: DetailArgs;
   detail_code: DetailCode;
   eta_sec: EtaSec;
-  id: Id44;
-  job: Job41;
+  id: Id46;
+  job: Job43;
   model: Model;
   percent: Percent1;
-  re: Re41;
+  re: Re43;
   rss_mb: RssMb;
   stage: Stage2;
-  ts: Ts41;
-  type: Type41;
-  v: V41;
+  ts: Ts43;
+  type: Type43;
+  v: V43;
 }
 export interface DetailArgs {
   [k: string]: unknown;
@@ -1333,25 +1373,25 @@ export interface DetailArgs {
  * A throttled, human-readable Hebrew sentence about what the engine is doing right now (grey status line).
  */
 export interface LiveThought {
-  id: Id45;
-  job: Job42;
-  re: Re42;
+  id: Id47;
+  job: Job44;
+  re: Re44;
   stage: Stage3;
   text_he: TextHe3;
-  ts: Ts42;
-  type: Type42;
-  v: V42;
+  ts: Ts44;
+  type: Type44;
+  v: V44;
 }
 export interface Log {
   args: Args;
   code: Code;
-  id: Id46;
-  job: Job43;
+  id: Id48;
+  job: Job45;
   level: Level;
-  re: Re43;
-  ts: Ts43;
-  type: Type43;
-  v: V43;
+  re: Re45;
+  ts: Ts45;
+  type: Type45;
+  v: V45;
 }
 export interface Args {
   [k: string]: unknown;
@@ -1359,62 +1399,62 @@ export interface Args {
 export interface Warning_ {
   args: Args1;
   code: Code1;
-  id: Id47;
-  job: Job44;
-  re: Re44;
+  id: Id49;
+  job: Job46;
+  re: Re46;
   severity: Severity;
-  ts: Ts44;
-  type: Type44;
-  v: V44;
+  ts: Ts46;
+  type: Type46;
+  v: V46;
 }
 export interface Args1 {
   [k: string]: unknown;
 }
 export interface Artifact {
-  id: Id48;
-  job: Job45;
-  kind: Kind2;
-  path: Path9;
-  re: Re45;
-  ts: Ts45;
-  type: Type45;
-  v: V45;
-}
-export interface JobDone {
-  duration_sec: DurationSec;
-  id: Id49;
-  job: Job46;
-  llm_cost_usd: LlmCostUsd;
-  outputs: Outputs1;
-  re: Re46;
-  ts: Ts46;
-  type: Type46;
-  v: V46;
-}
-export interface JobCancelled {
   id: Id50;
   job: Job47;
+  kind: Kind2;
+  path: Path10;
   re: Re47;
-  stage: Stage4;
   ts: Ts47;
   type: Type47;
   v: V47;
+}
+export interface JobDone {
+  duration_sec: DurationSec;
+  id: Id51;
+  job: Job48;
+  llm_cost_usd: LlmCostUsd;
+  outputs: Outputs1;
+  re: Re48;
+  ts: Ts48;
+  type: Type48;
+  v: V48;
+}
+export interface JobCancelled {
+  id: Id52;
+  job: Job49;
+  re: Re49;
+  stage: Stage4;
+  ts: Ts49;
+  type: Type49;
+  v: V49;
 }
 export interface ErrorEv {
   code: Code2;
   details: Details;
   error_code: ErrorCode1;
   he_message: HeMessage1;
-  id: Id51;
-  job: Job48;
+  id: Id53;
+  job: Job50;
   message_he: MessageHe1;
-  re: Re48;
+  re: Re50;
   retryable: Retryable;
   stage: Stage5;
   technical_detail: TechnicalDetail;
-  ts: Ts48;
-  type: Type48;
-  v: V48;
+  ts: Ts50;
+  type: Type50;
+  v: V50;
 }
 export interface Details {
   [k: string]: unknown;
@@ -1423,14 +1463,14 @@ export interface Heartbeat {
   cpu_threads: CpuThreads;
   encoder: Encoder;
   gpu: HardwareProfile | null;
-  id: Id52;
-  job: Job49;
+  id: Id54;
+  job: Job51;
   ram_free_gb: RamFreeGb1;
-  re: Re49;
+  re: Re51;
   rss_mb: RssMb1;
-  ts: Ts49;
-  type: Type49;
-  v: V49;
+  ts: Ts51;
+  type: Type51;
+  v: V51;
 }
 export interface HardwareProfile {
   asr_device: AsrDevice1;

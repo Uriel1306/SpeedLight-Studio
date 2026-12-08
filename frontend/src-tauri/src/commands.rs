@@ -218,6 +218,34 @@ pub fn reveal(path: String, workspace: State<'_, Workspace>) -> Res<()> {
     reveal_in_explorer(&p)
 }
 
+/// Open a folder of the workspace in Explorer (the export folder). A file path opens its parent folder.
+#[tauri::command]
+pub fn open_folder(path: String, workspace: State<'_, Workspace>) -> Res<()> {
+    let root = workspace.0.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("no_workspace")?;
+    let mut p = PathBuf::from(path);
+    if !within(&root, &p) {
+        return Err("outside_workspace".into());
+    }
+    if p.is_file() {
+        p.pop();
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer.exe")
+            .raw_arg(format!("\"{}\"", p.to_string_lossy().replace('/', "\\")))
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = p;
+        Err("unsupported_platform".into())
+    }
+}
+
 /// `explorer.exe /select,<path>`: one argument, no shell, no quoting games (Hebrew paths stay intact).
 fn reveal_in_explorer(p: &std::path::Path) -> Res<()> {
     #[cfg(windows)]

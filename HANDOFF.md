@@ -283,9 +283,13 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - `intro` is no longer a fixed asset: removed from `assets_map.example.yaml`, the `defaults.insert_intro_at_start` setting, and the `intro` asset kind. The cold-open-then-intro special case in `build_offset_map` is gone; `meunyan_beat`, AI teaser options and `ColdOpen.mp4` are unchanged.
 - Learning Hub chart starts collapsed.
 
-## M34 - packaging upgrades (in progress)
+## M34 - packaging upgrades
 - Tauri shell lives in `frontend/src-tauri/` (not the repo root). Shutdown is already handled there: Job Object with `KILL_ON_JOB_CLOSE`, `CloseRequested` -> `Sidecar::shutdown`, `RunEvent::Exit` -> `stop_now`.
 - Native dialogs: `pick_folder` / `pick_videos` (Rust commands, dev bridge returns null). There is no `meunyan_beat` file picker: the assets map is only displayed in Settings.
 - `cargo` is NOT installed on this dev machine, so Rust changes are unverified here: run `cargo check` in `frontend/src-tauri` before packaging.
 - Recent small changes: fixed intro asset removed, active model badge (`Progress.model`, `LlmClient.on_switch`), Gemini schema stripping (`strip_additional_properties`).
 - Status of the 5 items is tracked in TASKS.md (M34).
+- New IPC: `export_diagnostics` (-> `diagnostics_exported`, last 512 KB of `engine.log` scrubbed of key shapes, saved to `<workspace>/_diagnostics/`; the log folder arrives in `init.app_dirs.logs`) and `clean_preview_cache` (-> `preview_cache_cleaned`, one project or all connected workspaces).
+- `list_projects` before any workspace returns an empty list; `connect` / boot `list_projects` retry for 5 s; top-bar 🔄 = `actions.refresh()`.
+- Review: "הרץ מחדש החלטות AI" = `actions.rerunDecide()` (`start_job` from_stage=decide, until_stage=decide); it replaces unsaved review edits. "פתח תיקיית ייצוא" calls the new Rust `open_folder` command (workspace-only).
+- Rust changes (`open_folder`, `logs` in init) were written without `cargo check` (cargo missing here): verify before building the installer.

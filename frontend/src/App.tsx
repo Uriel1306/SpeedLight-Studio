@@ -40,6 +40,8 @@ function EnginePill() {
         {up && tag && <span className="text-[11px] font-normal text-green-400/80">· {tag}{hardware ? <> · <Bidi mono>{hardware.memory_tier}</Bidi></> : null}</span>}
         {!up && !starting && engine.reason && engine.reason !== "unreachable" && engine.reason !== "no_engine" && <span className="text-[11px] font-normal">· <Bidi mono>{engine.reason}</Bidi></span>}
       </span>
+      <button aria-label="רענן חיבור" title="רענן / התחבר מחדש" data-testid="engine-refresh"
+              className="h-6 rounded-md bg-ink-800 px-1.5 text-[12px] shadow-hair hover:bg-ink-750" onClick={() => void actions.refresh()}>🔄</button>
       {engine.health === "down" && (
         <button className="h-6 rounded-md bg-ink-800 px-2 text-[12px] shadow-hair hover:bg-ink-750" onClick={() => void actions.reconnect()}>התחבר מחדש</button>
       )}

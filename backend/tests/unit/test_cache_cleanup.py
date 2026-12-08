@@ -186,3 +186,35 @@ def test_concat_lists_escape_apostrophes_and_cross_volume_moves_fall_back(tmp_pa
     monkeypatch.setattr(mr.os, "replace", fake)
     mr.move_into_place(tmp, out)
     assert out.read_bytes() == b"data" and not tmp.exists() and not list(out.parent.glob(".*partial"))
+
+
+def test_list_projects_before_any_workspace_is_empty_not_an_error():
+    e, out = engine()
+    e.handle(m.ListProjects(id="l1"))
+    assert out[-1]["type"] == "projects" and out[-1]["items"] == [] and out[-1]["re"] == "l1"
+
+
+def test_preview_cache_clean_frees_only_the_preview_folder(tmp_path):
+    pdir = make(tmp_path)
+    prev = pdir / ".studio" / "cache" / "preview"
+    prev.mkdir(parents=True)
+    (prev / "p1.mp4").write_bytes(b"p" * 3000)
+    e, out = engine()
+    e.handle(m.CleanPreviewCache(id="p1", project_dir=str(pdir)))
+    ev = wait(out, "preview_cache_cleaned")
+    assert ev["freed_bytes"] == 3000 and ev["projects"] == 1 and not (prev / "p1.mp4").exists()
+    assert (pdir / ".studio" / "cache" / "audio_48k.wav").exists()          # the rest of the cache is untouched
+
+
+def test_exported_log_has_no_api_keys(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "engine.log").write_text("ERROR call failed key=AIzaSyA1234567890abcdefghijklmnop\nok line\n", encoding="utf-8")
+    e, out = engine()
+    e.log_dir, e.connected = logs, [root]
+    e.handle(m.ExportDiagnostics(id="d1"))
+    ev = wait(out, "diagnostics_exported")
+    text = open(ev["path"], encoding="utf-8").read()
+    assert ev["in_workspace"] and "AIza" not in text and "ok line" in text

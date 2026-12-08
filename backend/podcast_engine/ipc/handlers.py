@@ -49,6 +49,7 @@ class Engine:
         _budget.set_listener(self._emit_budget)
         self.keys: dict[str, str | None] = {"gemini": None, "anthropic": None}   # memory only, never persisted/logged
         self.roots: list[Path] = []
+        self.log_dir: Path | None = None                    # the shell's log folder, from `init.app_dirs.logs`
         self.connected: list[Path] = []                     # ONLY workspace_connect adds here: the read-only file viewer is scoped to it
         self.workspace_id: str | None = None
         self._job_lock = threading.Lock()
@@ -120,6 +121,8 @@ class Engine:
     def on_init(self, c: m.Init) -> None:
         if c.app_dirs and c.app_dirs.root:
             os.environ["PODCASTSTUDIO_HOME"] = c.app_dirs.root
+        if c.app_dirs and c.app_dirs.logs:
+            self.log_dir = Path(c.app_dirs.logs)
         paths.inject_truststore()
         self.keys.update(gemini=c.gemini_api_key, anthropic=c.anthropic_api_key)
         paths.app_dirs().ensure()
@@ -166,6 +169,9 @@ class Engine:
             self.emit("workspace_found", re=c.id, path=str(found), workspace_id=c.workspace_id)
 
     def on_list_projects(self, c: m.ListProjects) -> None:
+        if not c.root and not self.roots:                    # app boot, before any workspace is connected: an empty list, not an error
+            self.emit("projects", re=c.id, root="", items=[])
+            return
         root = self._root(c.root)
         self.emit("projects", re=c.id, root=str(root),
                   items=[s.model_dump(mode="json") for s in projects.list_projects(root)])
@@ -299,6 +305,37 @@ class Engine:
             self.emit("cache_cleaned", re=c.id, freed_bytes=freed, summary=projects.summarize(pdir).model_dump(mode="json"))
         work.cmd_id = c.id                                                              # type: ignore[attr-defined]
         self._in_thread("clean_cache", work)
+
+    def on_export_diagnostics(self, c: m.ExportDiagnostics) -> None:
+        """The last ~512 KB of engine.log, scrubbed of every key shape, saved in the workspace (`_diagnostics/`) or the app folder."""
+        from ..core.log import scrub
+
+        src = self.log_dir / "engine.log" if self.log_dir else None
+        text = ""
+        if src is not None and src.is_file():
+            with src.open("rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 512 * 1024))
+                text = f.read().decode("utf-8", errors="replace")
+        text = scrub(text or "(no engine log available)", tuple(self.keys.values()))
+        in_ws = bool(self.connected)
+        out_dir = (self.connected[-1] / "_diagnostics") if in_ws else paths.app_dirs().root / "diagnostics"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        dest = out_dir / f"engine-log-{time.strftime('%Y%m%d-%H%M%S')}.txt"
+        dest.write_text(text, encoding="utf-8")
+        self.emit("diagnostics_exported", re=c.id, path=str(dest), bytes=dest.stat().st_size, in_workspace=in_ws)
+
+    def on_clean_preview_cache(self, c: m.CleanPreviewCache) -> None:
+        with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or self._cleaning or (self._import is not None and self._import[1].is_alive()):
+                raise EngineError("E_BUSY")
+        dirs = [self._project(c.project_dir)] if c.project_dir else [Path(s.dir) for r in self.connected for s in projects.list_projects(r)]
+
+        def work() -> None:                                  # rmtree of GBs: never on the dispatcher thread
+            freed = sum(projects.clean_preview_cache(d) for d in dirs)
+            self.emit("preview_cache_cleaned", re=c.id, freed_bytes=freed, projects=len(dirs))
+        work.cmd_id = c.id                                                              # type: ignore[attr-defined]
+        self._in_thread("clean_preview", work)
 
     def on_get_episode_metrics(self, c: m.GetEpisodeMetrics) -> None:
         pdir = self._project(c.project_dir)

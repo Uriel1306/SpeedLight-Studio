@@ -34,6 +34,7 @@ pub fn run() {
             commands::allow_shorts_library,
             commands::watch_project,
             commands::reveal,
+            commands::open_folder,
         ])
         .setup(|app| {
             let sidecar = app.state::<Arc<Sidecar>>().inner().clone();
