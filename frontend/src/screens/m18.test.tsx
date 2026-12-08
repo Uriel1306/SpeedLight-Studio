@@ -978,4 +978,8 @@ describe("live model badges + prices", () => {
     expect((screen.getByLabelText("הצעת סדר של ה-AI") as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText("ללא טיזר") as HTMLInputElement).checked).toBe(true);
   });
+  it("the project card shows the number of exported Short videos", async () => {
+    await boot([summary({ stage: "done", outputs: [master], shorts_count: 3 })]);
+    expect(screen.getByTestId("project-card").textContent).toContain("3 שורטס");
+  });
 });

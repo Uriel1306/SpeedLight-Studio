@@ -22,7 +22,7 @@ from .rough_cut.executor import ExecResult, execute
 from .rough_cut.lexer import load_report, structure
 from .rough_cut.snapper import Word
 
-VERSION = "4"
+VERSION = "5"
 
 
 def load_transcript(ctx: jobs.JobContext) -> Transcript:
@@ -168,8 +168,10 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
     ctx.active_model = getattr(client, "model", None) or None
     if client is not None:
         client.on_switch = lambda m: setattr(ctx, "active_model", m)     # a fallback model shows up at once
+    rel = ctx.state.stages["ingest"].artifacts.get("audio_48k")
+    energy = auto_edit.wav_energy(ctx.abs(rel)) if rel and ctx.abs(rel).is_file() else None      # laughter guard: a loud "dead air" is a reaction
     dec, warns = auto_edit.run(tr, persona, client, progress=lambda f: ctx.progress("decide", 20 + 65 * f), check=ctx.check_cancel,
-                           thought=lambda t: ctx.thought("decide", t, every=0))
+                           thought=lambda t: ctx.thought("decide", t, every=0), energy=energy)
     if not dec.keeps:
         raise EngineError("E_TIMELINE_EMPTY")
     ctx.progress("decide", 90)

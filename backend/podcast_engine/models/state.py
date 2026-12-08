@@ -179,5 +179,6 @@ class ProjectSummary(Model):
     locked_by: dict | None = None
     total_bytes: int = 0             # whole project folder
     missing_assets: list[str] = []   # report mentions these insert assets but no file exists
+    shorts_count: int = 0            # exported Short videos (`output/Shorts/*.mp4`): the number on the project card
     cache_bytes: int = 0             # `.studio/cache/` scratch that `clean_project_cache` can free
     thumbnail_path: str | None = None    # project-relative card still (`.studio/thumb.jpg`); None = an older project (UI placeholder)

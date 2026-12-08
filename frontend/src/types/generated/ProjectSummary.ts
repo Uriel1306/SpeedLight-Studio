@@ -25,6 +25,7 @@ export type Size1 = number;
 export type Outputs = OutputFileInfo[];
 export type ProjectId = string | null;
 export type SelectedShortExampleIds = string[] | null;
+export type ShortsCount = number;
 export type Stage =
   | "awaiting_input"
   | "ready"
@@ -55,6 +56,7 @@ export interface ProjectSummary {
   outputs: Outputs;
   project_id: ProjectId;
   selected_short_example_ids: SelectedShortExampleIds;
+  shorts_count: ShortsCount;
   stage: Stage;
   stage_percent: StagePercent;
   thumbnail_path: ThumbnailPath;

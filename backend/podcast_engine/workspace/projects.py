@@ -242,6 +242,12 @@ def list_inputs(project_dir: Path, min_age_sec: float = 5.0) -> list[InputFileIn
     return out
 
 
+def shorts_exported(project_dir: Path) -> int:
+    """Exported Short videos only: the .mp4 files of `output/Shorts/`, not their .srt/.ass/.jpg sidecars."""
+    d = Path(project_dir) / "output" / "Shorts"
+    return len([f for f in d.glob("*.mp4") if f.is_file()]) if d.is_dir() else 0
+
+
 def list_outputs(project_dir: Path) -> list[OutputFileInfo]:
     base = Path(project_dir) / "output"
     out: list[OutputFileInfo] = []
@@ -316,7 +322,7 @@ def summarize(project_dir: Path) -> ProjectSummary:
     total, cache_b = storage(project_dir)
     if not (studio(project_dir) / "project.json").exists():
         return ProjectSummary(dir=str(project_dir), display_name=project_dir.name, stage="adoptable",
-                              inputs=inputs, outputs=outputs, total_bytes=total, cache_bytes=cache_b)
+                              inputs=inputs, outputs=outputs, total_bytes=total, cache_bytes=cache_b, shorts_count=shorts_exported(project_dir))
     meta = load_meta(project_dir)
     try:
         state: ProjectState | None = load_state(project_dir)
@@ -335,7 +341,8 @@ def summarize(project_dir: Path) -> ProjectSummary:
                           missing_assets=missing, created_at=meta.created_at, allow_cloud=meta.allow_cloud, selected_short_example_ids=meta.selected_short_example_ids, stage=stage,  # type: ignore[arg-type]
                           stage_percent=pct, last_error_code=state.last_error.code if state and state.last_error else None,
                           inputs=inputs, outputs=outputs, locked_by=locked,
-                          total_bytes=total, cache_bytes=cache_b, thumbnail_path=thumbs.project_thumb_rel(project_dir))
+                          total_bytes=total, cache_bytes=cache_b, thumbnail_path=thumbs.project_thumb_rel(project_dir),
+                          shorts_count=shorts_exported(project_dir))
 
 
 # ----------------------------------------------------------------------------- storage / cache cleanup

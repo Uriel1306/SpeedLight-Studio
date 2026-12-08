@@ -470,3 +470,45 @@ def test_borderline_small_talk_is_a_review_block_and_a_short_clip_is_not_force_t
     client.generate = lambda system, user, schema, **kw: (systems.append(system), orig(system, user, schema, **kw))[1]
     ae.map_reduce(transcript(), persona(), client, None)
     assert any("אל תכריח" in x for x in systems) and not any("50-70" in x for x in systems)                              # 5-minute clip: the prompt forbids forcing a trim
+
+
+def _gap_build(monkeypatch, energy, texts=None, plan=None):
+    monkeypatch.setattr(ae, "MIN_CUT_SECONDS", 8.0)
+    monkeypatch.setattr(ae, "MIN_BY_REASON", {"major_stutter_retake": 2.5, "sponsor_mistake": 2.5})
+    return ae.build(transcript(texts, gaps={30: 5.0}), persona(), plan, None, energy=energy)[0]
+
+
+def test_loud_pause_is_laughter_kept_for_review_but_silent_dead_air_is_cut(monkeypatch):
+    silent = _gap_build(monkeypatch, lambda t0, t1: -70.0)
+    assert len(silent.keeps) == 2 and not any(k.needs_review for k in silent.keeps)          # true dead air over 4.5 s: cut
+    loud = _gap_build(monkeypatch, lambda t0, t1: -20.0)
+    review = [k for k in loud.keeps if k.needs_review]
+    assert len(review) == 1 and review[0].review_label == "לבדיקה · צחוק / תגובה" and (review[0].w_start, review[0].w_end) == (29, 30)
+    assert cut_words(loud) == set()                                                          # nothing of the laughter was dropped
+    cue = _gap_build(monkeypatch, None, texts={29: "חחח"})                                   # no audio probe: the transcript cue alone protects it
+    assert any(k.review_label == "לבדיקה · צחוק / תגובה" for k in cue.keeps)
+
+
+def test_a_long_dead_air_removal_over_audible_sound_is_not_applied(monkeypatch):
+    plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U0010", to_id="U0013", reason="long_dead_air")])      # 10 s the model called dead air
+    dec = _gap_build(monkeypatch, lambda t0, t1: -30.0, plan=plan)
+    assert cut_words(dec) == set()                                                          # the model's "dead air" was kept: it has sound in it
+    assert any(k.needs_review and k.review_label == "לבדיקה · צחוק / תגובה" for k in dec.keeps)
+
+
+def test_wav_energy_tells_silence_from_a_loud_burst(tmp_path):
+    import wave
+
+    import numpy as np
+
+    sr = 8000
+    x = np.concatenate([np.zeros(sr), 0.3 * np.sin(np.linspace(0, 2000, sr))]).astype(np.float32)
+    pcm = (x * 32767).astype("<i2")
+    p = tmp_path / "a.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm.tobytes())
+    probe = ae.wav_energy(p)
+    assert probe(0.0, 1.0) < -45 and probe(1.0, 2.0) > -45

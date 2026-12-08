@@ -8,6 +8,9 @@ With `allow_cloud: false` no client is ever built: the plan is the deterministic
 """
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, ValidationError
@@ -226,9 +229,48 @@ def to_keeps(tr: Transcript, gone: set[int], max_silence_sec: float, lo: int = 0
 ALLOWED_REASONS = ("dry_small_talk", "long_dead_air", "major_stutter_retake", "sponsor_mistake")
 REASON_ALIAS = {"dead_silence": "long_dead_air", "retake": "major_stutter_retake", "tangent": "dry_small_talk", "off_topic": "dry_small_talk"}
 MIN_BY_REASON = {"major_stutter_retake": 2.5, "sponsor_mistake": 2.5}      # a stutter shorter than this is a hesitation: never cut
+LAUGH_DB = -45.0                                                            # a "dead air" span with any 50 ms window at or above this is studio sound, not silence
+LAUGH_RE = re.compile(r"צחוק|צוחק|חח|laugh", re.I)                          # transcript cues: "צחוק", "צוחקת", "חחח", "[laughter]"
+LAUGH_LABEL = "לבדיקה · צחוק / תגובה"
 PAUSE_REVIEW_SEC = 2.0                                                      # pauses up to this stay as they are; 2.0-4.5 s become a review block
 MIN_CUT_SECONDS = 8.0          # a removal shorter than this is a jump cut in the middle of a conversation: never made ...
 DEAD_AIR_SEC = 4.5             # dead air is only cut above this; a shorter pause (>= 2.0 s) is split out as a review block
+
+
+def wav_energy(path: Path) -> Callable[[float, float], float | None]:
+    """`(t0, t1) -> loudest 50 ms RMS window in dBFS` of a 16-bit PCM WAV; None when the file cannot be read (then the guard stays silent)."""
+    import wave
+
+    import numpy as np
+
+    def peak_db(t0: float, t1: float) -> float | None:
+        try:
+            with wave.open(str(path), "rb") as w:
+                sr, ch, sw = w.getframerate(), w.getnchannels(), w.getsampwidth()
+                if sw != 2 or t1 <= t0:
+                    return None
+                w.setpos(max(0, int(t0 * sr)))
+                raw = w.readframes(int((t1 - t0) * sr))
+        except (OSError, EOFError, wave.Error):
+            return None
+        x = np.frombuffer(raw[: len(raw) // (2 * ch) * 2 * ch], dtype="<i2").astype(np.float32) / 32768.0
+        if ch > 1:
+            x = x.reshape(-1, ch).mean(axis=1)
+        n = max(1, int(0.05 * sr))
+        m = len(x) // n
+        if m == 0:
+            return None
+        rms = np.sqrt((x[: m * n].reshape(m, n) ** 2).mean(axis=1))
+        return float(20 * np.log10(max(float(rms.max()), 1e-9)))
+    return peak_db
+
+
+def audible(tr: Transcript, a: int, b: int, t0: float, t1: float, energy: Callable[[float, float], float | None] | None) -> bool:
+    """Is the span words[a..b] / [t0, t1] really laughter or a reaction? A laughter cue within 3 words, or audio at or above LAUGH_DB."""
+    if any(LAUGH_RE.search(tr.words[i].text) for i in range(max(0, a - 3), min(len(tr.words) - 1, b + 3) + 1)):
+        return True
+    db = energy(t0, t1) if energy is not None else None
+    return db is not None and db >= LAUGH_DB
 
 
 def _floor(reason: str | None) -> float:
@@ -295,8 +337,8 @@ def merge_contiguous(tr: Transcript, kept: list[tuple[int, int]]) -> list[tuple[
 
 
 def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: ShortsPlan | None,
-          extra_rejected: list[dict] | None = None) -> tuple[Decisions, list[str]]:
-    """Pure: model answers (None = no LLM) -> Decisions with `mode="auto"`."""
+          extra_rejected: list[dict] | None = None, energy: Callable[[float, float], float | None] | None = None) -> tuple[Decisions, list[str]]:
+    """Pure: model answers (None = no LLM) -> Decisions with `mode="auto"`. `energy` = the audio-level probe of the laughter guard."""
     warns: list[str] = []
     ranges = sentence_ranges(tr)
     plan = plan or AutoEditPlan()
@@ -308,6 +350,8 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
         a, b = ranges.get(r.from_id), ranges.get(r.to_id)
         if n == "borderline_small_talk" and a and b and a[0] <= b[1]:
             review_spans.append((a[0], b[1], "לבדיקה · סמול טוק"))
+        elif n == "long_dead_air" and a and b and a[0] <= b[1] and audible(tr, a[0], b[1], tr.words[a[0]].start, tr.words[b[1]].end, energy):
+            review_spans.append((a[0], b[1], LAUGH_LABEL))      # laughter / a reaction after a punchline: never "dead air"
         elif n in ALLOWED_REASONS:
             clean_removals.append(r.model_copy(update={"reason": n}))
         else:
@@ -333,6 +377,19 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
     if MIN_CUT_SECONDS > 0:
         kept = merge_contiguous(tr, kept)
     spans = [(x, y, l) for x, y, l in review_spans if not any(x <= q and y >= p for p, q in shield)]
+    laugh: set[int] = set()
+    for (a, b), (c, d) in zip(kept, kept[1:]):
+        if c == b + 1 and tr.words[c].start - tr.words[b].end > DEAD_AIR_SEC and audible(tr, b, c, tr.words[b].end, tr.words[c].start, energy):
+            laugh.add(b)
+    if laugh:                                                 # join across the loud pause and show it as a 2-word review block
+        joined: list[tuple[int, int]] = []
+        for a, b in kept:
+            if joined and joined[-1][1] in laugh and a == joined[-1][1] + 1:
+                spans.append((joined[-1][1], a, LAUGH_LABEL))
+                joined[-1] = (joined[-1][0], b)
+            else:
+                joined.append((a, b))
+        kept = joined
     if MIN_CUT_SECONDS > 0:                               # 2.0-4.5 s pauses are not cut: split out as a block the editor can drop with one click
         for (a, b), (c, d) in zip(kept, kept[1:]):
             if c == b + 1 and PAUSE_REVIEW_SEC < tr.words[c].start - tr.words[b].end <= DEAD_AIR_SEC and not any(p <= b and c <= q for p, q in shield):
@@ -435,7 +492,7 @@ SHORT_EDGE_RULES = ("הידוק גבולות חובה: (1) פתיחה תוך ח�
 MAP_SYSTEM = ("אתה עורך וידאו מנוסה לפודקאסט בעברית. אתה מקבל חלון אחד מתוך פרק ארוך: משפטים עם מזהים (U0001...). "
               "החזר JSON בלבד: removals = שמור הכול כברירת מחדל (כימיה בין המגישים, בדיחות, התגרות, תגובות שלא נראות בתמלול). הסרה אוטומטית רק עם reason אחד מארבעה: "
               "dry_small_talk (סמול טוק יבש: לוגיסטיקת אולפן, בדיקת טלפון, פטפוט חסר הומור; בלוק שלם של 8 שניות ומעלה), "
-              "long_dead_air (שתיקה מתה מעל 4.5 שניות בלבד), major_stutter_retake (פתיחה כושלת/התחלה מחדש או גמגום ממושך של 2.5 שניות ומעלה, לעולם לא היסוס של מילה אחת), "
+              "long_dead_air (שתיקה מתה אמיתית מעל 4.5 שניות בלבד; שתיקה של 4.5-7 שניות מיד אחרי בדיחה או פאנץ׳ היא צחוק באולפן: להשאיר, לא להסיר), major_stutter_retake (פתיחה כושלת/התחלה מחדש או גמגום ממושך של 2.5 שניות ומעלה, לעולם לא היסוס של מילה אחת), "
               "sponsor_mistake (טייק פגום של פרסומת או פטפוט הכנה לחסות; הקריאה הנקייה של החסות נשארת שלמה). "
               "רגע גבולי (פטפוט אישי לא חד-משמעי): reason=borderline_small_talk, הוא לא יוסר אלא יסומן לבדיקה. כל reason אחר נדחה. "
               "sponsors = טווחי משפטים של חסות/פרסומת, shorts = מועמדים לקליפים קצרים (מזהי משפט, virality 0-100, title_he, hook, why_he בשורה אחת, archetype: story|hot_take|dilemma|banter, "
@@ -444,7 +501,7 @@ MAP_SYSTEM = ("אתה עורך וידאו מנוסה לפודקאסט בעברי
               "blocks = חלוקת החלון כולו לבלוקים נרטיביים רציפים (30 שניות עד 4 דקות): {from_id,to_id,score 1-10,category (hook|story|banter|tangent|housekeeping|sponsor),"
               "action (keep|trim_edges|remove_block),reason_he}. ציון 8-10 = להשאיר שלם לגמרי (כולל כ-2 שניות זנב תגובה אחרי פאנץ'/צחוק); "
               "5-7 = לקצץ רק פתיחה מגומגמת או סיכום חוזר; 1-4 = להסיר בלוק שלם של סטייה/ענייני ניהול חלשים (remove_block).")
-REDUCE_SYSTEM = ("אתה מפיק ראשי של פודקאסט בעברית. שמור הכול כברירת מחדל (כימיה, בדיחות, התגרות); רק ארבע סיבות הסרה מותרות (dry_small_talk, long_dead_air, major_stutter_retake, sponsor_mistake). אתה מקבל סיכומי חלונות של פרק שלם ומאגר מועמדי קליפים (C01...) לאחר הסרת כפילויות. "
+REDUCE_SYSTEM = ("אתה מפיק ראשי של פודקאסט בעברית. שמור הכול כברירת מחדל (כימיה, בדיחות, התגרות); רק ארבע סיבות הסרה מותרות (dry_small_talk, long_dead_air, major_stutter_retake, sponsor_mistake). שתיקה של 4.5-7 שניות מיד אחרי בדיחה או פאנץ׳ היא צחוק באולפן: להשאיר, לא long_dead_air. אתה מקבל סיכומי חלונות של פרק שלם ומאגר מועמדי קליפים (C01...) לאחר הסרת כפילויות. "
                  "החזר JSON בלבד: selected = הקליפים הטובים ביותר לכל הפרק (cid, score 0-100, why_he בשורה אחת) כשהם מפוזרים לאורך הפרק ולא מקובצים; "
                  "לכל קליפ שבחרת אפשר להחזיר start_id/end_id מהודקים (בתוך טווח המועמד). " + SHORT_EDGE_RULES + " "
                  "rejected = מועמדים חזקים שנדחו עם reason_he קצר; chapters = פרקי יוטיוב לכל הפרק (at_id ממזהי המשפטים בסיכומים, title_he קצר).")
@@ -807,13 +864,13 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     return AutoEditPlan(removals=removals, chapters=chapters, sponsors=sponsors, blocks=blocks_out), shorts, rejected, warns
 
 
-def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=None, check=None, thought=None) -> tuple[Decisions, list[str]]:
+def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=None, check=None, thought=None, energy=None) -> tuple[Decisions, list[str]]:
     """`client=None` = local-only: deterministic cleanup, no Shorts."""
     if client is None:
-        dec, warns = build(tr, persona, None, None)
+        dec, warns = build(tr, persona, None, None, energy=energy)
         return dec, warns + ["W_AUTO_LOCAL_ONLY"]
     plan, shorts, rejected, warns = map_reduce(tr, persona, client, progress, check, thought)
-    dec, w2 = build(tr, persona, plan, shorts, extra_rejected=rejected)
+    dec, w2 = build(tr, persona, plan, shorts, extra_rejected=rejected, energy=energy)
     dec, w3 = coherence_pass(tr, dec, persona, client, check)
     return dec, list(dict.fromkeys(warns + w2 + w3))
 

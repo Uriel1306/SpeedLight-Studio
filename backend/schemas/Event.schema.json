@@ -4089,6 +4089,11 @@
           "default": null,
           "title": "Selected Short Example Ids"
         },
+        "shorts_count": {
+          "default": 0,
+          "title": "Shorts Count",
+          "type": "integer"
+        },
         "stage": {
           "default": "awaiting_input",
           "enum": [

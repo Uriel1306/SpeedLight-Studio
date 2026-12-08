@@ -29,7 +29,7 @@ export function ProjectCard({ p, onPlay }: { p: ProjectSummary; onPlay?: (t: Pla
   const rationale = p.outputs.find((o) => o.kind === "shorts_rationale");
   const sheet = p.outputs.find((o) => o.kind === "edit_sheet");
   const hasMaster = p.outputs.some((o) => o.kind === "master");
-  const shorts = p.outputs.filter((o) => o.kind === "short").length;
+  const shorts = p.shorts_count;
   const canMore = hasMaster && !p.locked_by && !RUNNING.has(p.stage) && !bg;
   const cleanable = p.cache_bytes > 0 && !p.locked_by && !RUNNING.has(p.stage) && !bg;
   const resultsReady = hasMaster || p.stage === "awaiting_review";

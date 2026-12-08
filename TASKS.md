@@ -142,3 +142,7 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] No teaser unless chosen: AI order excludes teaser ids, "ללא טיזר" is the default, `cold_open_clip` only follows an explicit order; radio label is "הצעת סדר של ה-AI".
 - [x] Export stage writes `.studio/export_info.json` ({order, teaser}); `review_data.exported` feeds the "גרסה מיוצאת" badge and the order radio on Results.
 - [x] Results hides the keeps panel behind "ערוך קטעים וייצא מחדש"; "זמן שנחסך" never renders a double minus.
+
+## M36 - Laughter guard + project card Shorts count
+- [x] `long_dead_air` is only cut when the span is truly silent: `auto_edit.audible()` checks a laughter cue (`צחוק`, `חח`, laugh) within 3 words or any 50 ms window >= -45 dBFS (`wav_energy` on `audio_48k.wav`); audible spans become `needs_review` blocks labelled "לבדיקה · צחוק / תגובה". MAP/REDUCE prompts say a 4.5-7 s pause after a punchline is laughter. decide `VERSION` 5.
+- [x] `ProjectSummary.shorts_count` = `.mp4` files in `output/Shorts/`; the project card uses it (was every file under Shorts: 9 instead of 3).

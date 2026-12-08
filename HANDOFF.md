@@ -297,3 +297,6 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 ## M35 - Results screen defaults
 - `ColdOpen.mp4` and the master teaser now exist only when the editor picked a teaser (`ordered_block_ids[0]` is a teaser id). Old projects without `export_info.json` show no exported badge until re-exported.
 - Tests that edit keeps on a finished export must open the panel first (the m18/screens `emit` helpers do it on `review_data`).
+
+## M36 notes
+- The audio probe reads 16-bit PCM WAV only; an unreadable file disables the energy check (transcript cues still apply). Re-run decide to apply the guard to old projects (cache version bumped).
