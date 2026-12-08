@@ -66,11 +66,38 @@ def run_export(ctx: jobs.JobContext) -> dict[str, str]:
     write_bytes_atomic(files["edit_sheet"], edit_sheet.render(ctx.meta.display_name, dec.keeps, tr).encode("utf-8"))
     write_bytes_atomic(files["timecodes"], cw.write_timecodes(omap, {k.id: k.confidence for k in dec.keeps}))
     files.update(write_nle(ctx, omap, out_dir))
+    files.update(write_cold_open(ctx, dec, tr, persona, omap, out_dir, audio))
     if "shorts" in ctx.state.settings.outputs:
         files.update(write_shorts(ctx, dec, tr, persona, omap, out_dir, audio))
     else:
         remove_stale_shorts(out_dir)
     return {k: ctx.rel(v) for k, v in files.items()}
+
+
+def cold_open_clip(dec: Decisions) -> dict | None:
+    """The kept block the AI picked as the cold-open teaser, as a one-range clip (None = no cold open in this cut)."""
+    cid = next((b["block_id"] for b in dec.reordered_blocks if b.get("role") == "cold_open"), None)
+    k = next((k for k in dec.keeps if k.id == cid), None)
+    return {"id": "ColdOpen", "w_start": k.w_start, "w_end": k.w_end, "keeps": [[k.w_start, k.w_end]]} if k else None
+
+
+def write_cold_open(ctx: jobs.JobContext, dec: Decisions, tr, persona, omap: OffsetMap, out_dir: Path, audio: Path) -> dict[str, Path]:
+    """`ColdOpen.mp4` (+ sidecar .srt/.ass) next to the full episode: the selected teaser as a standalone clip. Never burns subtitles in."""
+    from ..core import offsets as off
+    from ..export.shorts_render import render_shorts
+    from .optimize import load_media_info, master_video, video_frames
+
+    clip = cold_open_clip(dec)
+    if clip is None:
+        for p in out_dir.glob("ColdOpen.*"):
+            p.unlink(missing_ok=True)                           # a stale teaser from an earlier plan must not linger
+        return {}
+    info = load_media_info(ctx)
+    rate = off.rate_of(omap)
+    made = render_shorts([clip], tr, persona, rate, video_frames(info, rate), master_video(ctx, info), ctx.state.stages["ingest"].artifacts["audio_48k"],
+                         ctx.project_dir, audio, out_dir, ctx.cache_dir / "render_cold_open", ctx.cancel, lambda code, **kw: ctx.warn(code, **kw),
+                         block_sec=ctx.plan.pcm_block_sec, roomtone_rel=omap.roomtone_path)
+    return {{"mp4": "cold_open", "srt": "cold_open_srt", "ass": "cold_open_ass"}[n.rsplit(".", 1)[1]]: p for n, p in made.items()}
 
 
 def write_shorts(ctx: jobs.JobContext, dec: Decisions, tr, persona, omap: OffsetMap, out_dir: Path, audio: Path) -> dict[str, Path]:

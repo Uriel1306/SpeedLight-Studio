@@ -113,3 +113,19 @@ def test_removed_stretches_are_listed_restorable_and_short_edges_trim_the_clip()
     assert [k.id for k in out.keeps] == ["K1", "K2", "G02", "K3", "K4"] and out.keeps[2].tags == ["restored"]
     assert out.shorts[0]["w_start"] == 152 and out.shorts[0]["keeps"] == [[152, 197]]
     assert [k.id for k in rd.apply(dec, clean, drops=False).keeps] == ["K1", "K2", "K3", "K4"]          # the Review screen lists the gap apart
+
+
+def test_reorder_puts_the_intro_after_the_cold_open_and_exports_the_teaser_alone():
+    from podcast_engine.core import timebase as tb
+    from podcast_engine.models.timeline import InsertDecision
+    from podcast_engine.pipeline.export import cold_open_clip
+    from podcast_engine.pipeline.optimize import build_offset_map
+
+    dec = _dec().model_copy(update={"ordered_block_ids": ["K3", "K1", "K2", "K4"], "reordered_blocks": [{"block_id": "K3", "role": "cold_open"}],
+                                    "inserts": [InsertDecision(asset="intro", position="at_start")]})
+    clip = cold_open_clip(dec)
+    assert clip and clip["id"] == "ColdOpen" and (clip["w_start"], clip["w_end"]) == (350, 449)
+    assert cold_open_clip(_dec()) is None
+    omap = build_offset_map(dec, transcript(), tb.Rate(25, 1), 25 * 400, "v.mp4", "a.wav", persona(), {"intro": (50, "i.mp4", 0.0)})
+    kinds = [s.kind for s in omap.segments]
+    assert kinds[:2] == ["source", "asset"]                    # cold open first, the intro right after it
