@@ -46,7 +46,7 @@ class ScoredBlock(Model):
     """A contiguous narrative block (30 s - 4 min) the model scored: 8-10 keep intact, 5-7 trim only the rambling edges, 1-4 remove whole."""
     from_id: str
     to_id: str
-    score: int = Field(ge=1, le=10)
+    score: int = Field(5, ge=1, le=10)                # a missing score is 'middle', never a failed window
     category: Literal["hook", "story", "banter", "tangent", "housekeeping", "sponsor"] = "story"
     action: Literal["keep", "trim_edges", "remove_block"] = "keep"
     reason_he: str = ""
@@ -605,6 +605,7 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     sponsors: list[SponsorOut] = []
     pool: list[dict] = []
     bspans: list[tuple[int, int, int, str]] = []
+    blocks_out: list[ScoredBlock] = []                 # initialised before any window loop: an empty or block-less window must never leave it unbound
     for w, p in zip(wins, plans):
         for r in p.removals:
             sp = span(w, r.from_id, r.to_id)
@@ -634,7 +635,6 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
                              "archetype": c.archetype, "hook_quote_he": c.hook_quote_he,
                              "window": w.index, "edge": int(sp[0] == w.s0 or sp[1] == w.s1) if not single else 0,
                              "off": abs((sp[0] + sp[1]) / 2 - w.center)})
-    blocks_out: list[ScoredBlock] = []
     removals: list[Removal] = []
     for j in sorted(marks):
         if removals and idx[removals[-1].to_id] == j - 1 and removals[-1].reason == marks[j]:

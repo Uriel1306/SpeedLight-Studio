@@ -412,3 +412,25 @@ def test_overlap_coefficient_dedup_catches_containment_and_near_duplicates():
     assert W.dedup([big, edge]) == [big]
     part = {"a": 150, "b": 190, "virality": 70, "edge": 0, "off": 1, "window": 1}         # 15/41 = 37 %: both stay
     assert len(W.dedup([big, part])) == 2
+
+
+def test_multi_window_map_reduce_with_blocks_in_one_window_and_empty_others():
+    """Regression: `blocks_out` was read before it was bound, so any scored block crashed the map stage (UnboundLocalError)."""
+    t = long_transcript(50)
+    ids = [s.id for s in t.sentences]
+    p = persona(llm={"window_minutes": 4})
+    c = FakeClient(lambda u: ae.WindowPlan(blocks=[ae.ScoredBlock(from_id=ids[0], to_id=ids[8], score=9, category="hook")]) if "חלון 1/" in u
+                   else ae.WindowPlan(blocks=[ae.ScoredBlock(from_id="NOPE", to_id="NOPE", score=2)]),           # a foreign id is dropped, not fatal
+                   lambda u: ae.GlobalPlan())
+    plan, _, _, _ = ae.map_reduce(t, p, c)
+    assert [(b.from_id, b.score) for b in plan.blocks] == [(ids[0], 9)]
+    dec, _ = ae.run(t, p, c)                                                  # the whole path, incl. coherence pass
+    assert dec.blocks and dec.blocks[0]["score"] == 9
+
+
+def test_missing_optional_fields_never_fail_a_window():
+    b = ae.ScoredBlock.model_validate({"from_id": "U0001", "to_id": "U0002"})
+    assert b.score == 5 and b.category == "story" and b.action == "keep"
+    assert ae.BoundaryPlan.model_validate({}).teaser_options == []
+    from podcast_engine.models.timeline import Decisions
+    assert ae._teasers(transcript(), Decisions(mode="auto", keeps=[]), [], []) == []         # no keeps, no teasers, no crash
