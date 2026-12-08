@@ -22,7 +22,7 @@ from .rough_cut.executor import ExecResult, execute
 from .rough_cut.lexer import load_report, structure
 from .rough_cut.snapper import Word
 
-VERSION = "3"
+VERSION = "4"
 
 
 def load_transcript(ctx: jobs.JobContext) -> Transcript:

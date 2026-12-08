@@ -28,7 +28,7 @@ from .llm_client import LlmClient
 class Removal(Model):
     from_id: str
     to_id: str
-    reason: Literal["dead_silence", "retake", "tangent", "filler", "off_topic"]
+    reason: str                                 # one of ALLOWED_REASONS (or borderline_small_talk); anything else is rejected in Python
 
 
 class ChapterOut(Model):
@@ -223,22 +223,34 @@ def to_keeps(tr: Transcript, gone: set[int], max_silence_sec: float, lo: int = 0
     return keeps
 
 
+ALLOWED_REASONS = ("dry_small_talk", "long_dead_air", "major_stutter_retake", "sponsor_mistake")
+REASON_ALIAS = {"dead_silence": "long_dead_air", "retake": "major_stutter_retake", "tangent": "dry_small_talk", "off_topic": "dry_small_talk"}
+MIN_BY_REASON = {"major_stutter_retake": 2.5, "sponsor_mistake": 2.5}      # a stutter shorter than this is a hesitation: never cut
+PAUSE_REVIEW_SEC = 2.0                                                      # pauses up to this stay as they are; 2.0-4.5 s become a review block
 MIN_CUT_SECONDS = 8.0          # a removal shorter than this is a jump cut in the middle of a conversation: never made ...
-DEAD_AIR_SEC = 4.0             # ... unless it is dead air (reason dead_silence) longer than this
+DEAD_AIR_SEC = 4.5             # dead air is only cut above this; a shorter pause (>= 2.0 s) is split out as a review block
+
+
+def _floor(reason: str | None) -> float:
+    if reason == "long_dead_air":
+        return DEAD_AIR_SEC
+    return MIN_BY_REASON.get(reason, MIN_CUT_SECONDS) if reason else MIN_CUT_SECONDS      # dry_small_talk / unreasoned cleanup (fillers): the 8 s floor
 
 
 def enforce_min_cut(tr: Transcript, gone: set[int], plan: AutoEditPlan, ranges: dict[str, tuple[int, int]]) -> set[int]:
-    """Deterministic guard: every run of removed words shorter than `MIN_CUT_SECONDS` is put back, except dead air over `DEAD_AIR_SEC`."""
-    dead: set[int] = set()
+    """Deterministic guard: a run of removed words is put back when it is shorter than its category's floor (small talk 8 s, dead air 4.5 s, stutter /
+    sponsor mistake 2.5 s; cleanup with no category, e.g. a filler word, 8 s)."""
+    reason: dict[int, str] = {}
     for r in plan.removals:
         a, b = ranges.get(r.from_id), ranges.get(r.to_id)
-        if r.reason == "dead_silence" and a and b:
-            dead.update(range(a[0], b[1] + 1))
+        if a and b:
+            for i in range(a[0], b[1] + 1):
+                reason.setdefault(i, REASON_ALIAS.get(r.reason, r.reason))
     out, run = set(gone), []
     for i in [*sorted(gone), None]:
         if run and (i is None or i != run[-1] + 1):
             dur = tr.words[run[-1]].end - tr.words[run[0]].start
-            if dur < MIN_CUT_SECONDS and not (dur > DEAD_AIR_SEC and all(x in dead for x in run)):
+            if dur < min(_floor(reason.get(x)) for x in run):
                 out.difference_update(run)
             run = []
         if i is not None:
@@ -246,11 +258,36 @@ def enforce_min_cut(tr: Transcript, gone: set[int], plan: AutoEditPlan, ranges: 
     return out
 
 
+def carve(kept: list[tuple[int, int]], spans: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    """Split the keeps so each review span becomes its own keep `(a, b, label)`; everything else keeps label ''. Touching spans with one label join."""
+    out: list[tuple[int, int, str]] = [(a, b, "") for a, b in kept]
+    for x, y, label in sorted(spans):
+        res: list[tuple[int, int, str]] = []
+        for a, b, l in out:
+            lo, hi = max(a, x), min(b, y)
+            if l or lo > hi:
+                res.append((a, b, l))
+                continue
+            if lo > a:
+                res.append((a, lo - 1, ""))
+            res.append((lo, hi, label))
+            if hi < b:
+                res.append((hi + 1, b, ""))
+        out = res
+    joined: list[tuple[int, int, str]] = []
+    for a, b, l in out:
+        if joined and l and joined[-1][2] == l and joined[-1][1] + 1 == a:
+            joined[-1] = (joined[-1][0], b, l)
+        else:
+            joined.append((a, b, l))
+    return joined
+
+
 def merge_contiguous(tr: Transcript, kept: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """Keeps with no removed word between them (only a trimmed pause) are one block again, unless the pause is dead air over `DEAD_AIR_SEC`."""
+    """Keeps with no removed word between them (only a trimmed pause) are one block again while the pause is at most `PAUSE_REVIEW_SEC`."""
     out: list[tuple[int, int]] = []
     for a, b in kept:
-        if out and a == out[-1][1] + 1 and tr.words[a].start - tr.words[out[-1][1]].end <= DEAD_AIR_SEC:
+        if out and a == out[-1][1] + 1 and tr.words[a].start - tr.words[out[-1][1]].end <= PAUSE_REVIEW_SEC:
             out[-1] = (out[-1][0], b)
         else:
             out.append((a, b))
@@ -263,13 +300,24 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
     warns: list[str] = []
     ranges = sentence_ranges(tr)
     plan = plan or AutoEditPlan()
-    skip = {r for r, on in (("retake", persona.cleanup.remove_retakes), ("tangent", persona.cleanup.remove_tangents),
-                            ("off_topic", persona.cleanup.remove_tangents)) if not on}
+    unknown: list[str] = []
+    clean_removals: list[Removal] = []
+    review_spans: list[tuple[int, int, str]] = []
+    for r in plan.removals:                                   # only the 4 categories may remove anything; borderline small talk is split out for review
+        n = REASON_ALIAS.get(r.reason, r.reason)
+        a, b = ranges.get(r.from_id), ranges.get(r.to_id)
+        if n == "borderline_small_talk" and a and b and a[0] <= b[1]:
+            review_spans.append((a[0], b[1], "לבדיקה · סמול טוק"))
+        elif n in ALLOWED_REASONS:
+            clean_removals.append(r.model_copy(update={"reason": n}))
+        else:
+            unknown.append(f"reason:{r.reason}")
+    plan = plan.model_copy(update={"removals": clean_removals})
+    skip = {r for r, on in (("major_stutter_retake", persona.cleanup.remove_retakes), ("dry_small_talk", persona.cleanup.remove_tangents)) if not on}
     if skip:
         plan = plan.model_copy(update={"removals": [r for r in plan.removals if r.reason not in skip]})
     shield = sponsor_spans(tr, persona, plan.sponsors, ranges)
     protected = {i for a, b in shield for i in range(a, b + 1)}
-    unknown: list[str] = []
     gone = removed_words(tr, plan, ranges, shield, unknown)
     strong = [(ranges[b.from_id][0], ranges[b.to_id][1]) for b in plan.blocks if b.score >= 8 and b.action == "keep" and b.from_id in ranges and b.to_id in ranges]
     for x, y in strong:                                   # a block scored 8-10 stays 100% intact
@@ -284,9 +332,15 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
     kept = to_keeps(tr, gone, persona.cleanup.max_silence_ms / 1000)
     if MIN_CUT_SECONDS > 0:
         kept = merge_contiguous(tr, kept)
-    keeps = [Keep(id=f"K{i + 1:02d}", w_start=a, w_end=b, confidence="green" if plan.removals or not shield else "yellow",
-                  provenance=[Provenance(source="auto")], tags=["sponsor"] if any(a <= y and b >= x for x, y in shield) else [])
-             for i, (a, b) in enumerate(kept)]
+    spans = [(x, y, l) for x, y, l in review_spans if not any(x <= q and y >= p for p, q in shield)]
+    if MIN_CUT_SECONDS > 0:                               # 2.0-4.5 s pauses are not cut: split out as a block the editor can drop with one click
+        for (a, b), (c, d) in zip(kept, kept[1:]):
+            if c == b + 1 and PAUSE_REVIEW_SEC < tr.words[c].start - tr.words[b].end <= DEAD_AIR_SEC and not any(p <= b and c <= q for p, q in shield):
+                spans.append((b, c, "לבדיקה · שתיקה קצרה"))
+    keeps = [Keep(id=f"K{i + 1:02d}", w_start=a, w_end=b, confidence="yellow" if label else ("green" if plan.removals or not shield else "yellow"),
+                  provenance=[Provenance(source="auto")], tags=["sponsor"] if any(a <= y and b >= x for x, y in shield) else [],
+                  needs_review=bool(label), review_label=label)
+             for i, (a, b, label) in enumerate(carve(kept, spans))]
     chapters = []
     for c in plan.chapters:
         r = ranges.get(c.at_id)
@@ -334,6 +388,8 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
         reasons["long_pause"] = silence_cuts
     dec = Decisions(mode="auto", semantics="keep-list", keeps=keeps, sponsor_blocks=[SponsorBlock(w_start=a, w_end=b) for a, b in shield],
                     chapters=chapters, shorts=out_shorts, cut_reasons=reasons, rejected_shorts=rejected_out,
+                    removed_spans=[{"w_start": ranges[r.from_id][0], "w_end": ranges[r.to_id][1], "reason": r.reason} for r in plan.removals
+                                   if r.from_id in ranges and r.to_id in ranges and any(i in gone for i in range(ranges[r.from_id][0], ranges[r.to_id][1] + 1))],
                     blocks=[{"w_start": ranges[b.from_id][0], "w_end": ranges[b.to_id][1], "score": b.score, "category": b.category, "action": b.action,
                              "reason_he": b.reason_he[:200]} for b in plan.blocks if b.from_id in ranges and b.to_id in ranges])
     return dec, warns
@@ -377,14 +433,18 @@ SHORT_EDGE_RULES = ("הידוק גבולות חובה: (1) פתיחה תוך ח�
 
 
 MAP_SYSTEM = ("אתה עורך וידאו מנוסה לפודקאסט בעברית. אתה מקבל חלון אחד מתוך פרק ארוך: משפטים עם מזהים (U0001...). "
-              "החזר JSON בלבד: removals = טווחי משפטים להסרה (שתיקה מתה, טייק חוזר, סטייה מהנושא, מילות מילוי, off_topic), "
+              "החזר JSON בלבד: removals = שמור הכול כברירת מחדל (כימיה בין המגישים, בדיחות, התגרות, תגובות שלא נראות בתמלול). הסרה אוטומטית רק עם reason אחד מארבעה: "
+              "dry_small_talk (סמול טוק יבש: לוגיסטיקת אולפן, בדיקת טלפון, פטפוט חסר הומור; בלוק שלם של 8 שניות ומעלה), "
+              "long_dead_air (שתיקה מתה מעל 4.5 שניות בלבד), major_stutter_retake (פתיחה כושלת/התחלה מחדש או גמגום ממושך של 2.5 שניות ומעלה, לעולם לא היסוס של מילה אחת), "
+              "sponsor_mistake (טייק פגום של פרסומת או פטפוט הכנה לחסות; הקריאה הנקייה של החסות נשארת שלמה). "
+              "רגע גבולי (פטפוט אישי לא חד-משמעי): reason=borderline_small_talk, הוא לא יוסר אלא יסומן לבדיקה. כל reason אחר נדחה. "
               "sponsors = טווחי משפטים של חסות/פרסומת, shorts = מועמדים לקליפים קצרים (מזהי משפט, virality 0-100, title_he, hook, why_he בשורה אחת, archetype: story|hot_take|dilemma|banter, "
               "hook_quote_he = משפט הפתיחה המדויק). קליפים רק מבלוקים בציון 7-10 (לעולם לא מסטייה/ניהול/חסות), עם " + SHORT_EDGE_RULES + " "
               "summary = שני משפטים בעברית שמסכמים את החלון. השתמש רק במזהים שמופיעים בחלון. אל תסיר תוכן ענייני. "
               "blocks = חלוקת החלון כולו לבלוקים נרטיביים רציפים (30 שניות עד 4 דקות): {from_id,to_id,score 1-10,category (hook|story|banter|tangent|housekeeping|sponsor),"
               "action (keep|trim_edges|remove_block),reason_he}. ציון 8-10 = להשאיר שלם לגמרי (כולל כ-2 שניות זנב תגובה אחרי פאנץ'/צחוק); "
               "5-7 = לקצץ רק פתיחה מגומגמת או סיכום חוזר; 1-4 = להסיר בלוק שלם של סטייה/ענייני ניהול חלשים (remove_block).")
-REDUCE_SYSTEM = ("אתה מפיק ראשי של פודקאסט בעברית. אתה מקבל סיכומי חלונות של פרק שלם ומאגר מועמדי קליפים (C01...) לאחר הסרת כפילויות. "
+REDUCE_SYSTEM = ("אתה מפיק ראשי של פודקאסט בעברית. שמור הכול כברירת מחדל (כימיה, בדיחות, התגרות); רק ארבע סיבות הסרה מותרות (dry_small_talk, long_dead_air, major_stutter_retake, sponsor_mistake). אתה מקבל סיכומי חלונות של פרק שלם ומאגר מועמדי קליפים (C01...) לאחר הסרת כפילויות. "
                  "החזר JSON בלבד: selected = הקליפים הטובים ביותר לכל הפרק (cid, score 0-100, why_he בשורה אחת) כשהם מפוזרים לאורך הפרק ולא מקובצים; "
                  "לכל קליפ שבחרת אפשר להחזיר start_id/end_id מהודקים (בתוך טווח המועמד). " + SHORT_EDGE_RULES + " "
                  "rejected = מועמדים חזקים שנדחו עם reason_he קצר; chapters = פרקי יוטיוב לכל הפרק (at_id ממזהי המשפטים בסיכומים, title_he קצר).")
@@ -630,6 +690,11 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     want_shorts = persona.shorts.max_count > 0
     ask = f"\nבקש עד {max(3, persona.shorts.max_count) if single else 3} מועמדי קליפים." if want_shorts else "\nאל תחזיר קליפים (shorts ריק)."
     ask += "\nהחזר גם chapters." if single else "\nאל תחזיר chapters."
+    total_sec = tr.words[-1].end if tr.words else 0.0
+    if total_sec >= 3600:
+        ask += "\nפרק מלא: יעד אורך סופי 50-70 דקות (קיצוץ של כ-35-40%) באמצעות הסרת בלוקים שלמים וחלשים של dry_small_talk בלבד."
+    elif total_sec < 1800:
+        ask += "\nקליפ קצר: אל תכריח קיצוץ. הסר רק מקרים ברורים מארבע הסיבות, והשאר את השאר."
     ask += extra_ask
     plans: list[WindowPlan] = []
     pblock = persona_block(persona, tr)                               # once: the contrastive pack is ranked against THIS transcript
@@ -668,16 +733,16 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
             if sp:
                 for j in range(sp[0], sp[1] + 1):
                     if own[j] == w.index:
-                        marks.setdefault(j, r.reason)
+                        marks.setdefault(j, REASON_ALIAS.get(r.reason, r.reason))
         for b in p.blocks:
             sp = span(w, b.from_id, b.to_id)
             if sp:
                 blocks_out.append(b)
                 bspans.append((sp[0], sp[1], b.score, b.category))
-                if b.action == "remove_block" and b.score <= 4 and b.category != "sponsor":       # a weak block goes whole, as one cut
+                if b.action == "remove_block" and b.score <= 4 and b.category in ("tangent", "housekeeping"):       # only dry small talk goes, whole
                     for j in range(sp[0], sp[1] + 1):
                         if own[j] == w.index:
-                            marks.setdefault(j, "off_topic")
+                            marks.setdefault(j, "dry_small_talk")
         for o in p.sponsors:
             if span(w, o.from_id, o.to_id):
                 sponsors.append(o)

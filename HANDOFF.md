@@ -273,3 +273,8 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - `coherence_pass` also returns `teaser_options` (T1..T3, 10-25 s, sentence-snapped, inside one strong kept block). `ordered_block_ids` may start with a teaser id: `build_offset_map` plays a COPY first (intro after it); `src_frame_to_master` prefers the real place; `cold_open_clip` follows the active teaser.
 - Shorts: candidates only from blocks 7-10, `ShortOut.archetype/hook_quote_he`, `PoolPick.start_id/end_id`, `diversify`; default max length 95 s. Review shows score badges, the teaser radio group, the archetype pill and the hook line.
 - Captions of the teaser copy are not generated (word lookup maps to the real place).
+
+## M33 — Conservative Preserve-First Editing
+- Only 4 auto-remove reasons (`dry_small_talk` >=8 s whole blocks, `long_dead_air` >4.5 s, `major_stutter_retake` >=2.5 s, `sponsor_mistake`); any other tag is rejected in Python (`W_LLM_UNKNOWN_ID`). Legacy names are aliased.
+- Split-Dont-Delete: pauses of 2.0-4.5 s and `borderline_small_talk` become their own kept block (`Keep.needs_review`, `review_label`); Review shows an amber badge. Removed gaps carry their reason (`Decisions.removed_spans`).
+- Prompts: keep everything by default; full episodes (>=60 min) aim for 50-70 min, clips <30 min are never force-trimmed. decide `VERSION` 4.

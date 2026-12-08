@@ -100,6 +100,11 @@
           "title": "Id",
           "type": "string"
         },
+        "needs_review": {
+          "default": false,
+          "title": "Needs Review",
+          "type": "boolean"
+        },
         "provenance": {
           "default": [],
           "items": {
@@ -107,6 +112,11 @@
           },
           "title": "Provenance",
           "type": "array"
+        },
+        "review_label": {
+          "default": "",
+          "title": "Review Label",
+          "type": "string"
         },
         "tags": {
           "default": [],
@@ -427,6 +437,15 @@
         "type": "object"
       },
       "title": "Rejected Shorts",
+      "type": "array"
+    },
+    "removed_spans": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Removed Spans",
       "type": "array"
     },
     "reordered_blocks": {

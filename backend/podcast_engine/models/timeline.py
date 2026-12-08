@@ -23,6 +23,8 @@ class Keep(Model):
     confidence: Confidence
     provenance: list[Provenance] = []
     tags: list[str] = []
+    needs_review: bool = False                   # a borderline pause / small-talk block split out on purpose: the editor unchecks it in one click
+    review_label: str = ""
 
 
 class InsertDecision(Model):
@@ -86,6 +88,7 @@ class Decisions(Model):
     reordered_blocks: list[dict] = []            # AI proposal {block_id (= keep id), role: cold_open|body, reason_he}; chronological order stays the default
     suggested_order: list[str] = []              # the proposal as a full keep-id order ([] = no change worth proposing)
     ordered_block_ids: list[str] = []            # the ACTIVE export order (from the Review screen); [] = chronological
+    removed_spans: list[dict] = []               # {w_start, w_end, reason}: what the cut really removed and why (one of the 4 allowed reasons)
     blocks: list[dict] = []                      # scored narrative blocks {w_start, w_end, score 1-10, category, action, reason_he}
     teaser_options: list[dict] = []              # 2-3 cold-open candidates {id T1.., start_s, end_s, w_start, w_end, angle_he, quote_he, reason_he}
     ideas_key: str = ""                          # `channel_style.ideas_stamp()` the ideas were made from: a mismatch = "ideas out of date", never a re-cut

@@ -240,6 +240,8 @@ export type W1 = number;
 export type EndOpts = WordOpt[];
 export type EndSec = number;
 export type Id14 = string;
+export type NeedsReview = boolean;
+export type ReviewLabel = string;
 export type Score1 = number;
 export type StartOpts = WordOpt[];
 export type StartSec = number;
@@ -919,6 +921,8 @@ export interface ReviewKeep {
   end_opts: EndOpts;
   end_sec: EndSec;
   id: Id14;
+  needs_review: NeedsReview;
+  review_label: ReviewLabel;
   score: Score1;
   start_opts: StartOpts;
   start_sec: StartSec;

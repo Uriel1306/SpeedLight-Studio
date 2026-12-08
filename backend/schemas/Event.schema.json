@@ -4418,6 +4418,16 @@
           "title": "Id",
           "type": "string"
         },
+        "needs_review": {
+          "default": false,
+          "title": "Needs Review",
+          "type": "boolean"
+        },
+        "review_label": {
+          "default": "",
+          "title": "Review Label",
+          "type": "string"
+        },
         "score": {
           "default": 0,
           "title": "Score",

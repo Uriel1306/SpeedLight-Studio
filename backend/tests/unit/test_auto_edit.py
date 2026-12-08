@@ -19,6 +19,7 @@ WPS, STEP, N = 5, 0.5, 600
 def _no_min_cut(monkeypatch):
     """These tests cut single 2.5 s sentences: the 8 s jump-cut guard has its own tests (test_m28)."""
     monkeypatch.setattr(ae, "MIN_CUT_SECONDS", 0.0)
+    monkeypatch.setattr(ae, "MIN_BY_REASON", {})
 
 
 def persona(**over) -> Persona:
@@ -61,10 +62,10 @@ def cut_words(dec) -> set[int]:
 
 
 def test_removal_by_sentence_ids_becomes_word_cuts():
-    plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U0003", to_id="U0004", reason="retake")])
+    plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U0003", to_id="U0004", reason="major_stutter_retake")])
     dec, w = ae.build(transcript(), persona(), plan, None)
     assert cut_words(dec) == set(range(10, 20)) and w == [] and dec.mode == "auto"
-    assert dec.cut_reasons == {"retake": 1}
+    assert dec.cut_reasons == {"major_stutter_retake": 1}
 
 
 def test_sponsor_shield_protects_persona_terms_and_llm_flagged_blocks():
@@ -82,8 +83,8 @@ def test_sponsor_shield_protects_persona_terms_and_llm_flagged_blocks():
 
 
 def test_unknown_or_inverted_ids_are_ignored_with_a_warning():
-    plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U9999", to_id="U9999", reason="retake"),
-                                     ae.Removal(from_id="U0005", to_id="U0004", reason="retake")],
+    plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U9999", to_id="U9999", reason="major_stutter_retake"),
+                                     ae.Removal(from_id="U0005", to_id="U0004", reason="major_stutter_retake")],
                            chapters=[ae.ChapterOut(at_id="U0777", title_he="x")])
     dec, w = ae.build(transcript(), persona(), plan, None)
     assert cut_words(dec) == set() and "W_LLM_UNKNOWN_ID" in w and dec.chapters == []
@@ -104,7 +105,7 @@ def test_trim_isolated_keeps_fillers_glued_into_fluent_speech():
 
 
 def test_persona_flags_filter_llm_removals():
-    plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U0002", to_id="U0002", reason="retake"),
+    plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U0002", to_id="U0002", reason="major_stutter_retake"),
                                      ae.Removal(from_id="U0004", to_id="U0004", reason="tangent")])
     d1, _ = ae.build(transcript(), persona(), plan, None)               # defaults: retakes yes, tangents no
     assert cut_words(d1) == set(range(5, 10))
@@ -232,18 +233,18 @@ def test_overlap_cut_decisions_come_from_the_owning_window_only():
     def asks(k_cut):
         def window(u):
             k = int(u.split("חלון ")[1].split("/")[0])
-            return ae.WindowPlan(removals=[ae.Removal(from_id=sid, to_id=sid, reason="retake")]) if k == k_cut else ae.WindowPlan()
+            return ae.WindowPlan(removals=[ae.Removal(from_id=sid, to_id=sid, reason="major_stutter_retake")]) if k == k_cut else ae.WindowPlan()
         return window
     plan, _, _, w = ae.map_reduce(t, persona(), FakeClient(asks(1)), None)       # window 0 (not the owner) wants it cut
     assert plan.removals == [] and w == []
     plan, _, _, _ = ae.map_reduce(t, persona(), FakeClient(asks(2)), None)       # window 1 (the owner) wants it cut
-    assert [(r.from_id, r.to_id, r.reason) for r in plan.removals] == [(sid, sid, "retake")]
+    assert [(r.from_id, r.to_id, r.reason) for r in plan.removals] == [(sid, sid, "major_stutter_retake")]
 
 
 def test_ids_outside_the_window_are_unknown():
     t = long_transcript(50)
     far = t.sentences[-1].id
-    c = FakeClient(lambda u: ae.WindowPlan(removals=[ae.Removal(from_id=far, to_id=far, reason="retake")]) if "חלון 1/" in u else ae.WindowPlan())
+    c = FakeClient(lambda u: ae.WindowPlan(removals=[ae.Removal(from_id=far, to_id=far, reason="major_stutter_retake")]) if "חלון 1/" in u else ae.WindowPlan())
     plan, _, _, w = ae.map_reduce(t, persona(), c, None)
     assert plan.removals == [] and w == ["W_LLM_UNKNOWN_ID"]
 
@@ -251,9 +252,9 @@ def test_ids_outside_the_window_are_unknown():
 def test_adjacent_removals_coalesce_per_reason():
     t = long_transcript(10)
     ids = [s.id for s in t.sentences]
-    plan, *_ = ae.map_reduce(t, persona(), FakeClient(lambda u: ae.WindowPlan(removals=[ae.Removal(from_id=ids[3], to_id=ids[5], reason="retake"),
+    plan, *_ = ae.map_reduce(t, persona(), FakeClient(lambda u: ae.WindowPlan(removals=[ae.Removal(from_id=ids[3], to_id=ids[5], reason="major_stutter_retake"),
                                                                                ae.Removal(from_id=ids[6], to_id=ids[6], reason="filler")])), None)
-    assert [(r.from_id, r.to_id, r.reason) for r in plan.removals] == [(ids[3], ids[5], "retake"), (ids[6], ids[6], "filler")]
+    assert [(r.from_id, r.to_id, r.reason) for r in plan.removals] == [(ids[3], ids[5], "major_stutter_retake"), (ids[6], ids[6], "filler")]
 
 
 def test_iou_dedup_keeps_the_better_cross_window_candidate():
@@ -434,3 +435,38 @@ def test_missing_optional_fields_never_fail_a_window():
     assert ae.BoundaryPlan.model_validate({}).teaser_options == []
     from podcast_engine.models.timeline import Decisions
     assert ae._teasers(transcript(), Decisions(mode="auto", keeps=[]), [], []) == []         # no keeps, no teasers, no crash
+
+
+def test_only_the_four_categories_remove_anything():
+    plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U0002", to_id="U0002", reason="funny_joke"),
+                                     ae.Removal(from_id="U0003", to_id="U0003", reason="filler"),
+                                     ae.Removal(from_id="U0004", to_id="U0004", reason="sponsor_mistake")])
+    dec, w = ae.build(transcript(), persona(), plan, None)
+    assert cut_words(dec) == set(range(15, 20))                                  # only sponsor_mistake took effect
+    assert {x["reason"] for x in dec.removed_spans} == {"sponsor_mistake"}
+    assert "W_LLM_UNKNOWN_ID" in w
+
+
+def test_dead_air_is_cut_only_above_4_5_s_and_a_short_pause_is_split_for_review(monkeypatch):
+    monkeypatch.setattr(ae, "MIN_CUT_SECONDS", 8.0)
+    monkeypatch.setattr(ae, "MIN_BY_REASON", {"major_stutter_retake": 2.5, "sponsor_mistake": 2.5})
+    long = ae.build(transcript(gaps={30: 5.0}), persona(), None, None)[0]
+    assert len(long.keeps) == 2 and not any(k.needs_review for k in long.keeps)  # > 4.5 s: a real cut
+    mid = ae.build(transcript(gaps={30: 3.0}), persona(), None, None)[0]
+    review = [k for k in mid.keeps if k.needs_review]
+    assert len(review) == 1 and review[0].review_label == "לבדיקה · שתיקה קצרה" and (review[0].w_start, review[0].w_end) == (29, 30)
+    assert cut_words(mid) == set()                                               # nothing removed, only split into its own block
+    short = ae.build(transcript(gaps={30: 1.0}), persona(), None, None)[0]
+    assert len(short.keeps) == 1 and not short.keeps[0].needs_review             # an ordinary pause stays as it is
+
+
+def test_borderline_small_talk_is_a_review_block_and_a_short_clip_is_not_force_trimmed():
+    plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U0003", to_id="U0004", reason="borderline_small_talk")])
+    dec, _ = ae.build(transcript(), persona(), plan, None)
+    assert cut_words(dec) == set() and [k.review_label for k in dec.keeps if k.needs_review] == ["לבדיקה · סמול טוק"]
+    systems: list[str] = []
+    client = FakeClient()
+    orig = client.generate
+    client.generate = lambda system, user, schema, **kw: (systems.append(system), orig(system, user, schema, **kw))[1]
+    ae.map_reduce(transcript(), persona(), client, None)
+    assert any("אל תכריח" in x for x in systems) and not any("50-70" in x for x in systems)                              # 5-minute clip: the prompt forbids forcing a trim

@@ -302,6 +302,7 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
     keeps = [{"id": k.id, "start_sec": round(t0(k.w_start), 3), "end_sec": round(t1(k.w_end), 3),
               "confidence": k.confidence, "tags": list(k.tags), "w_start": k.w_start, "w_end": k.w_end,
               "start_opts": opts(k.w_start, t0), "end_opts": opts(k.w_end, t1),
+              "needs_review": k.needs_review, "review_label": k.review_label,
               "score": block_at(dec, k.w_start).get("score", 0), "category": block_at(dec, k.w_start).get("category", ""),
               "block_reason": block_at(dec, k.w_start).get("reason_he", ""),
               "alternatives": [{"edge": side, **x} for side in ("start", "end") for x in alts.get((k.id, side), [])]} for k in dec.keeps]
@@ -326,7 +327,9 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
         "restore_gaps": [g["id"] for g in (overrides or {}).get("restore_gaps", [])],
         "short_edges": dict((overrides or {}).get("short_edges", {})),
         "gaps": [{**g, "start_sec": round(t0(g["w_start"]), 3), "end_sec": round(t1(g["w_end"]), 3), "score": block_at(dec, g["w_start"]).get("score", 0),
-                  "category": block_at(dec, g["w_start"]).get("category", "")} for g in gaps_of(original or dec, n)],
+                  "category": block_at(dec, g["w_start"]).get("category", ""),
+                  "reason": next((x["reason"] for x in (original or dec).removed_spans if x["w_start"] <= g["w_start"] <= x["w_end"]), "")}
+                 for g in gaps_of(original or dec, n)],
         "teaser_options": [{"id": t["id"], "start_sec": t["start_s"], "end_sec": t["end_s"], "angle_he": t["angle_he"], "quote_he": t["quote_he"],
                             "reason_he": t["reason_he"]} for t in dec.teaser_options],
         "unresolved_lines": len(dec.unresolved_lines), "drift_sec": dec.drift.drift_sec,

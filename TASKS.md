@@ -126,3 +126,5 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] 70. Title ideas + YouTube description (`episode_title_ideas_count` / `short_title_ideas_count` steppers), `Decisions.episode_title_ideas|youtube_description`, `Short.title_ideas`, `output/YouTube_Titles_And_Description.txt`, Review panel (copy / set as title).
 - [x] 71. IPC `get_intelligence_status` / `save_playlist_sources` / `sync_playlists` (progress, cancel) / `read_intelligence_file`; Settings section with read-only viewer + scanned items tab.
 - [x] 72. gen_schemas, unit tests, tsc / vitest / build, HANDOFF, commit.
+
+- [x] M33 Conservative Preserve-First Editing + Split-Dont-Delete (4 removal categories, review blocks, adaptive target).

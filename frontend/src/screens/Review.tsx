@@ -8,7 +8,7 @@ import { EpisodeTitles, IdeaList } from "../components/review/TitleIdeas";
 import { EditSheet } from "../components/review/EditSheet";
 import { NleTimeline } from "../components/review/NleTimeline";
 import { VideoPlayer } from "../components/player/VideoPlayer";
-import { ARCHETYPE_HE, CATEGORY_HE, codeText, formatClock, MARKER_HE, OUTPUT_HE, TAG_HE } from "../i18n/he";
+import { ARCHETYPE_HE, CATEGORY_HE, codeText, formatClock, MARKER_HE, OUTPUT_HE, REASON_HE, TAG_HE } from "../i18n/he";
 import * as engine from "../engine";
 import { cutMarkers, parseSrt, type Cue } from "../lib/player";
 import { actions, nav, useApp } from "../stores/app";
@@ -19,7 +19,7 @@ import { canMove, durationOf, editsPayload, timeOf, wordOf, type Edge, type Edit
 const DOT = { green: "bg-ok", yellow: "bg-warn", red: "bg-bad" } as const;
 const FULL = "__full__";
 
-type Gap = { id: string; w_start: number; w_end: number; start_sec: number; end_sec: number; score?: number; category?: string };
+type Gap = { id: string; w_start: number; w_end: number; start_sec: number; end_sec: number; score?: number; category?: string; reason?: string };
 type Teaser = { id: string; start_sec: number; end_sec: number; angle_he: string; quote_he: string };
 type Opt = { w: number; t: number };
 type ShortEdits = Record<string, { start?: number; end?: number }>;
@@ -389,7 +389,7 @@ export function Review() {
                             <Bidi mono>{formatClock(g.start_sec)} – {formatClock(g.end_sec)}</Bidi>
                             <span className="text-[12px] text-slate-400"><Bidi mono>{(g.end_sec - g.start_sec).toFixed(1)}</Bidi> ש׳</span>
                             <span className="flex-1 truncate text-slate-500" dir="auto">{cueTextAt(g.start_sec)}</span>
-                            {g.score ? <Badge>{g.score}/10 · {CATEGORY_HE[g.category ?? ""] ?? g.category}{on ? "" : " — הוסר"}</Badge> : !on && <Badge>הוסר</Badge>}
+                            {g.reason && REASON_HE[g.reason] ? <Badge>{REASON_HE[g.reason]}</Badge> : g.score ? <Badge>{g.score}/10 · {CATEGORY_HE[g.category ?? ""] ?? g.category}{on ? "" : " — הוסר"}</Badge> : !on && <Badge>הוסר</Badge>}
                             <button className="text-brand-400 hover:underline" aria-label={`נגן ${g.id}`} onClick={() => { setSelKeep(null); playSource(g.start_sec, g.end_sec, false); }}>נגן</button>
                             <label className="flex items-center gap-1"><input type="checkbox" aria-label={`לכלול ${g.id}`} checked={on} onChange={() => toggle(restoreGaps, g.id, setRestoreGaps)} /></label>
                           </div>
@@ -415,6 +415,7 @@ export function Review() {
                           <span className="w-6 text-end text-[12px] text-slate-500"><Bidi mono>{row.n}</Bidi></span>
                           <Bidi mono>{k.id}</Bidi>
                           {roleOf(k.id) === "cold_open" && <Badge tone="info">פתיח</Badge>}
+                          {k.needs_review ? <Badge tone="warn"><span data-testid={`review-${k.id}`}>{k.review_label}</span></Badge> : null}
                           {k.score ? <Badge tone={k.score >= 8 ? "ok" : "info"}><span data-testid={`score-${k.id}`}>{k.score}/10 · {CATEGORY_HE[k.category ?? ""] ?? k.category}</span></Badge> : null}
                           <Bidi mono>{formatClock(sT)} – {formatClock(eT)}</Bidi>
                           <span data-testid={`dur-${k.id}`} className="text-[12px] text-slate-400">{dur === null ? "" : <><Bidi mono>{dur.toFixed(1)}</Bidi> ש׳</>}</span>

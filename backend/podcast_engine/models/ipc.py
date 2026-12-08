@@ -478,6 +478,8 @@ class ReviewKeep(Model):
     start_opts: list[WordOpt]
     end_opts: list[WordOpt]
     alternatives: list[ReviewAlt]
+    needs_review: bool = False
+    review_label: str = ""
     score: int = 0                        # narrative-block score 1-10 (0 = not scored)
     category: str = ""
     block_reason: str = ""

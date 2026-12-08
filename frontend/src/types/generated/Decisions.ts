@@ -22,9 +22,11 @@ export type SlotReport = string[] | null;
 export type Inserts = InsertDecision[];
 export type Confidence = "green" | "yellow" | "red";
 export type Id = string;
+export type NeedsReview = boolean;
 export type Lines = number[];
 export type Source = string;
 export type Provenance = Provenance1[];
+export type ReviewLabel = string;
 export type Tags = string[];
 export type WEnd = number;
 export type WStart = number;
@@ -37,6 +39,9 @@ export type Markers = MarkerDecision[];
 export type Mode1 = "auto" | "rough_cut";
 export type OrderedBlockIds = string[];
 export type RejectedShorts = {
+  [k: string]: unknown;
+}[];
+export type RemovedSpans = {
   [k: string]: unknown;
 }[];
 export type ReorderedBlocks = {
@@ -85,6 +90,7 @@ export interface Decisions {
   mode: Mode1;
   ordered_block_ids: OrderedBlockIds;
   rejected_shorts: RejectedShorts;
+  removed_spans: RemovedSpans;
   reordered_blocks: ReorderedBlocks;
   schema_version: SchemaVersion;
   semantics: Semantics;
@@ -114,7 +120,9 @@ export interface InsertDecision {
 export interface Keep {
   confidence: Confidence;
   id: Id;
+  needs_review: NeedsReview;
   provenance: Provenance;
+  review_label: ReviewLabel;
   tags: Tags;
   w_end: WEnd;
   w_start: WStart;
