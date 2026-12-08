@@ -130,7 +130,7 @@ def test_the_default_persona_ships_the_calibrated_lemi_ichpat_prompt():
     for tag in ("show_and_audience_context", "full_episode_editing_rules", "shorts_selection_rules", "scoring_rubric"):
         assert f"<{tag}>" in p.editor_prompt and f"</{tag}>" in p.editor_prompt
     assert default_editor_prompt() == p.editor_prompt.strip()
-    assert (p.shorts.min_duration_sec, p.shorts.max_duration_sec, p.shorts.min_count, p.shorts.max_count) == (30, 60, 3, 8)
+    assert (p.shorts.min_duration_sec, p.shorts.max_duration_sec, p.shorts.min_count, p.shorts.max_count) == (30, 95, 3, 8)
     assert p.shorts.overlap_dedup_threshold == 0.7
 
 

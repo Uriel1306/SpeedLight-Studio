@@ -15,6 +15,12 @@ EXAMPLE = Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.
 WPS, STEP, N = 5, 0.5, 600
 
 
+@pytest.fixture(autouse=True)
+def _no_min_cut(monkeypatch):
+    """These tests cut single 2.5 s sentences: the 8 s jump-cut guard has its own tests (test_m28)."""
+    monkeypatch.setattr(ae, "MIN_CUT_SECONDS", 0.0)
+
+
 def persona(**over) -> Persona:
     d = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
     for k, v in over.items():

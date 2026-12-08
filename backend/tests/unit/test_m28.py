@@ -129,3 +129,38 @@ def test_reorder_puts_the_intro_after_the_cold_open_and_exports_the_teaser_alone
     omap = build_offset_map(dec, transcript(), tb.Rate(25, 1), 25 * 400, "v.mp4", "a.wav", persona(), {"intro": (50, "i.mp4", 0.0)})
     kinds = [s.kind for s in omap.segments]
     assert kinds[:2] == ["source", "asset"]                    # cold open first, the intro right after it
+
+
+def test_min_cut_guard_puts_back_short_removals_but_not_long_dead_air():
+    t = transcript()
+    plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U0002", to_id="U0002", reason="tangent"),         # 2.5 s: a jump cut mid-dialogue
+                                     ae.Removal(from_id="U0010", to_id="U0013", reason="tangent"),         # 10 s: allowed
+                                     ae.Removal(from_id="U0030", to_id="U0032", reason="dead_silence")])   # 7.5 s of dead air (>4 s)
+    ranges = ae.sentence_ranges(t)
+    gone = set()
+    for r in plan.removals:
+        gone.update(range(ranges[r.from_id][0], ranges[r.to_id][1] + 1))
+    kept = ae.enforce_min_cut(t, gone, plan, ranges)
+    assert not (set(range(*[ranges["U0002"][0], ranges["U0002"][1] + 1])) & kept)
+    assert set(range(ranges["U0010"][0], ranges["U0013"][1] + 1)) <= kept and set(range(ranges["U0030"][0], ranges["U0032"][1] + 1)) <= kept
+
+
+def test_scored_blocks_protect_strong_ones_and_teasers_are_validated():
+    t = transcript()
+    blk = ae.ScoredBlock(from_id="U0001", to_id="U0020", score=9, category="hook")
+    plan = ae.AutoEditPlan(blocks=[blk], removals=[ae.Removal(from_id="U0003", to_id="U0008", reason="tangent")])
+    dec, _ = ae.build(t, persona(), plan, None)
+    assert dec.blocks and dec.blocks[0]["score"] == 9 and dec.keeps[0].w_start == 0 and dec.keeps[0].w_end >= 99        # an 8-10 block stays whole
+    teasers = ae._teasers(t, dec.model_copy(update={"blocks": []}), dec.keeps,
+                          [ae.TeaserOut(start_s=1, end_s=3, angle_he="קצר"), ae.TeaserOut(start_s=5, end_s=20, angle_he="טוב", quote_he="ציטוט")])
+    assert [x["id"] for x in teasers] == ["T1"] and teasers[0]["angle_he"] == "טוב"
+
+
+def test_shorts_are_diversified_by_archetype():
+    S = transcript().sentences
+    mk = lambda a, v, arch: {"a": a, "b": a + 1, "virality": v, "archetype": arch}                # noqa: E731
+    picked = [mk(0, 90, "story"), mk(10, 80, "story"), mk(20, 70, "story"), mk(30, 60, "banter")]
+    out = ae.diversify(S, picked, 4, 1)                                                           # cap = ceil(4/4) = 1 per archetype
+    assert [c["a"] for c in out] == [0, 30]
+    assert len(ae.diversify(S, picked, 4, 3)) == 3                                                # the minimum count is still honoured
+    assert len(ae.diversify(S, [mk(0, 9, "story"), mk(10, 8, "story")], 4, 1)) == 2             # nothing tagged: nothing to diversify

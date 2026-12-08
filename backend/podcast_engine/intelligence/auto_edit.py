@@ -42,7 +42,18 @@ class SponsorOut(Model):
     name: str = ""
 
 
+class ScoredBlock(Model):
+    """A contiguous narrative block (30 s - 4 min) the model scored: 8-10 keep intact, 5-7 trim only the rambling edges, 1-4 remove whole."""
+    from_id: str
+    to_id: str
+    score: int = Field(ge=1, le=10)
+    category: Literal["hook", "story", "banter", "tangent", "housekeeping", "sponsor"] = "story"
+    action: Literal["keep", "trim_edges", "remove_block"] = "keep"
+    reason_he: str = ""
+
+
 class AutoEditPlan(Model):
+    blocks: list[ScoredBlock] = []
     removals: list[Removal] = []
     chapters: list[ChapterOut] = []
     sponsors: list[SponsorOut] = []
@@ -55,6 +66,8 @@ class ShortOut(Model):
     title_he: str
     hook: str = ""
     why_he: str = ""                  # one Hebrew line: why this moment (payoff, persona fit)
+    archetype: Literal["story", "hot_take", "dilemma", "banter"] = "story"
+    hook_quote_he: str = ""           # the exact opening line of the clip
 
 
 class ShortsPlan(Model):
@@ -210,6 +223,29 @@ def to_keeps(tr: Transcript, gone: set[int], max_silence_sec: float, lo: int = 0
     return keeps
 
 
+MIN_CUT_SECONDS = 8.0          # a removal shorter than this is a jump cut in the middle of a conversation: never made ...
+DEAD_AIR_SEC = 4.0             # ... unless it is dead air (reason dead_silence) longer than this
+
+
+def enforce_min_cut(tr: Transcript, gone: set[int], plan: AutoEditPlan, ranges: dict[str, tuple[int, int]]) -> set[int]:
+    """Deterministic guard: every run of removed words shorter than `MIN_CUT_SECONDS` is put back, except dead air over `DEAD_AIR_SEC`."""
+    dead: set[int] = set()
+    for r in plan.removals:
+        a, b = ranges.get(r.from_id), ranges.get(r.to_id)
+        if r.reason == "dead_silence" and a and b:
+            dead.update(range(a[0], b[1] + 1))
+    out, run = set(gone), []
+    for i in [*sorted(gone), None]:
+        if run and (i is None or i != run[-1] + 1):
+            dur = tr.words[run[-1]].end - tr.words[run[0]].start
+            if dur < MIN_CUT_SECONDS and not (dur > DEAD_AIR_SEC and all(x in dead for x in run)):
+                out.difference_update(run)
+            run = []
+        if i is not None:
+            run.append(i)
+    return out
+
+
 def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: ShortsPlan | None,
           extra_rejected: list[dict] | None = None) -> tuple[Decisions, list[str]]:
     """Pure: model answers (None = no LLM) -> Decisions with `mode="auto"`."""
@@ -224,6 +260,10 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
     protected = {i for a, b in shield for i in range(a, b + 1)}
     unknown: list[str] = []
     gone = removed_words(tr, plan, ranges, shield, unknown)
+    strong = [(ranges[b.from_id][0], ranges[b.to_id][1]) for b in plan.blocks if b.score >= 8 and b.action == "keep" and b.from_id in ranges and b.to_id in ranges]
+    for x, y in strong:                                   # a block scored 8-10 stays 100% intact
+        gone.difference_update(range(x, y + 1))
+    gone = enforce_min_cut(tr, gone, plan, ranges)
     fillers = cleanup_removals(tr, persona, protected | gone)
     gone |= fillers
     if "removal_cap_exceeded" in unknown:
@@ -248,7 +288,8 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
         for s in shorts.shorts:
             a, b = ranges.get(s.from_id), ranges.get(s.to_id)
             if a and b and a[0] <= b[1] and (s.virality >= sp.quality_floor or sp.fill_policy == "fill_flagged"):
-                cands.append(guardrails.Candidate(a[0], b[1], s.virality, s.title_he, meta={"hook": s.hook, "why_he": s.why_he}))
+                cands.append(guardrails.Candidate(a[0], b[1], s.virality, s.title_he, meta={"hook": s.hook, "why_he": s.why_he, "archetype": s.archetype,
+                                                                                   "hook_quote_he": s.hook_quote_he}))
         short_gone = fillers if sp.apply_cleanup else set()
         max_gap = persona.cleanup.max_silence_ms / 1000
         res = guardrails.fit(tr, cands, min_count=sp.min_count, max_count=sp.max_count, min_sec=sp.min_duration_sec,
@@ -256,6 +297,7 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
                              clean=lambda a, b: to_keeps(tr, short_gone, max_gap, a, b))
         for s in res.shorts:
             d = s.as_dict()
+            d["archetype"], d["hook_quote_he"] = s.meta.get("archetype", "story"), s.meta.get("hook_quote_he", "")
             hook, why = s.meta.get("hook", ""), s.meta.get("why_he", "")
             inside = range(s.w_start, s.w_end + 1)
             sk = to_keeps(tr, fillers if sp.apply_cleanup else set(), persona.cleanup.max_silence_ms / 1000, s.w_start, s.w_end)
@@ -278,7 +320,9 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
     if silence_cuts:
         reasons["long_pause"] = silence_cuts
     dec = Decisions(mode="auto", semantics="keep-list", keeps=keeps, sponsor_blocks=[SponsorBlock(w_start=a, w_end=b) for a, b in shield],
-                    chapters=chapters, shorts=out_shorts, cut_reasons=reasons, rejected_shorts=rejected_out)
+                    chapters=chapters, shorts=out_shorts, cut_reasons=reasons, rejected_shorts=rejected_out,
+                    blocks=[{"w_start": ranges[b.from_id][0], "w_end": ranges[b.to_id][1], "score": b.score, "category": b.category, "action": b.action,
+                             "reason_he": b.reason_he[:200]} for b in plan.blocks if b.from_id in ranges and b.to_id in ranges])
     return dec, warns
 
 
@@ -286,6 +330,7 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
 class WindowPlan(Model):
     """Pass 1 answer for ONE window: decisions on sentence ids, local Short candidates, a 2-sentence summary."""
     removals: list[Removal] = []
+    blocks: list[ScoredBlock] = []
     sponsors: list[SponsorOut] = []
     chapters: list[ChapterOut] = []          # only asked for when the episode is a single window
     shorts: list[ShortOut] = []
@@ -294,6 +339,8 @@ class WindowPlan(Model):
 
 class PoolPick(Model):
     cid: str
+    start_id: str = ""                # tightened boundaries (inside the candidate's own range); empty = unchanged
+    end_id: str = ""
     score: int = Field(ge=0, le=100)
     why_he: str = ""
 
@@ -310,12 +357,23 @@ class GlobalPlan(Model):
     chapters: list[ChapterOut] = []
 
 
+SHORT_EDGE_RULES = ("הידוק גבולות חובה: (1) פתיחה תוך חצי שנייה: זרוק מבוא שיחתי (למשל ״אז תקשיבי מה קרה...״) כך שההתחלה נוחתת ישר על הטענה הפרובוקטיבית, "
+                    "השאלה הישירה או שיא העימות; (2) עצמאי בלי הקשר: אל תתחיל במשפט שנשען על כינוי גוף לא מפורש (״ואז הוא אמר לה על זה״): דחה את ההתחלה; "
+                    "(3) סיום שמעורר תגובות: זרוק 1-2 משפטי ריכוך/סיכום אחרונים כך שהסיום נוחת על הפאנץ', שיא הצחוק או הדעה המקוטבת. "
+                    "גוון את הארכיטיפים ואת מיקומם בפרק (לא כמה קליפים בטווח של 5 דקות).")
+
+
 MAP_SYSTEM = ("אתה עורך וידאו מנוסה לפודקאסט בעברית. אתה מקבל חלון אחד מתוך פרק ארוך: משפטים עם מזהים (U0001...). "
               "החזר JSON בלבד: removals = טווחי משפטים להסרה (שתיקה מתה, טייק חוזר, סטייה מהנושא, מילות מילוי, off_topic), "
-              "sponsors = טווחי משפטים של חסות/פרסומת, shorts = מועמדים לקליפים קצרים (מזהי משפט, virality 0-100, title_he, hook, why_he בשורה אחת), "
-              "summary = שני משפטים בעברית שמסכמים את החלון. השתמש רק במזהים שמופיעים בחלון. אל תסיר תוכן ענייני.")
+              "sponsors = טווחי משפטים של חסות/פרסומת, shorts = מועמדים לקליפים קצרים (מזהי משפט, virality 0-100, title_he, hook, why_he בשורה אחת, archetype: story|hot_take|dilemma|banter, "
+              "hook_quote_he = משפט הפתיחה המדויק). קליפים רק מבלוקים בציון 7-10 (לעולם לא מסטייה/ניהול/חסות), עם " + SHORT_EDGE_RULES + " "
+              "summary = שני משפטים בעברית שמסכמים את החלון. השתמש רק במזהים שמופיעים בחלון. אל תסיר תוכן ענייני. "
+              "blocks = חלוקת החלון כולו לבלוקים נרטיביים רציפים (30 שניות עד 4 דקות): {from_id,to_id,score 1-10,category (hook|story|banter|tangent|housekeeping|sponsor),"
+              "action (keep|trim_edges|remove_block),reason_he}. ציון 8-10 = להשאיר שלם לגמרי (כולל כ-2 שניות זנב תגובה אחרי פאנץ'/צחוק); "
+              "5-7 = לקצץ רק פתיחה מגומגמת או סיכום חוזר; 1-4 = להסיר בלוק שלם של סטייה/ענייני ניהול חלשים (remove_block).")
 REDUCE_SYSTEM = ("אתה מפיק ראשי של פודקאסט בעברית. אתה מקבל סיכומי חלונות של פרק שלם ומאגר מועמדי קליפים (C01...) לאחר הסרת כפילויות. "
                  "החזר JSON בלבד: selected = הקליפים הטובים ביותר לכל הפרק (cid, score 0-100, why_he בשורה אחת) כשהם מפוזרים לאורך הפרק ולא מקובצים; "
+                 "לכל קליפ שבחרת אפשר להחזיר start_id/end_id מהודקים (בתוך טווח המועמד). " + SHORT_EDGE_RULES + " "
                  "rejected = מועמדים חזקים שנדחו עם reason_he קצר; chapters = פרקי יוטיוב לכל הפרק (at_id ממזהי המשפטים בסיכומים, title_he קצר).")
 
 
@@ -331,20 +389,57 @@ class BlockRole(Model):
     reason_he: str = ""
 
 
+class TeaserOut(Model):
+    start_s: float
+    end_s: float
+    angle_he: str = ""
+    quote_he: str = ""
+    reason_he: str = ""
+
+
 class BoundaryPlan(Model):
-    """The ONE compact coherence pass: a verdict per cut join, plus an optional proposal to reorder blocks."""
+    """The ONE compact coherence pass: a verdict per cut join, plus an optional proposal to reorder blocks and 2-3 cold-open teasers."""
     joins: list[JoinVerdict] = []
     reordered_blocks: list[BlockRole] = []
+    teaser_options: list[TeaserOut] = []
 
 
 BOUNDARY_SYSTEM = ("אתה עורך וידאו מנוסה. לכל חיבור בין שני קטעים שנשארו (אחרי חיתוך) קיבלת שני משפטים לפני החיתוך ושני משפטים אחריו. "
                    "החזר JSON בלבד: joins = לכל חיבור {after_keep, verdict: ok או restore, reason_he}. restore רק כשהחיתוך שובר רצף: כינוי גוף יתום, "
                    "חצי משפט, או תשובה בלי שאלה. אחרת ok. "
-                   "reordered_blocks = אופציונלי, רק אם שינוי סדר משפר בבירור: [{block_id, role, reason_he}]. role=cold_open לבלוק אחד של 15-25 שניות "
-                   "עם טיזר חזק לפתיחה; role=body לבלוקים של אותו נושא שפוזרו בפרק ושכדאי לקבץ יחד לפי הסדר שאתה מציע. "
+                   "teaser_options = 2-3 מועמדי פתיח (cold open) שונים, כל אחד 12-22 שניות (start_s,end_s בשניות המקור, בגבולות משפט), רק מרגעים בציון 8-10: "
+                   "(1) טענה פרובוקטיבית או וידוי, (2) שיא קומי או התנגשות בין המדברים, (3) שאלה פתוחה: חתוך רגע לפני התשובה/הפאנץ'. "
+                   "לכל אחד angle_he קצר, quote_he ציטוט קצר מהקטע, reason_he. "
+                   "reordered_blocks = אופציונלי, רק לשיפור שימור צופים: [{block_id, role: body, reason_he}] של 1-2 בלוקים בציון 8-10 מסוף הפרק שכדאי להקדים, "
+                   "ובלוקים של אותו נושא שפוזרו ושכדאי לקבץ יחד, לפי הסדר שאתה מציע. בלוק נשאר שלם (לא לפצל באמצע משפט). "
                    "אסור לגעת בבלוקי חסות. הסדר הכרונולוגי הוא ברירת המחדל: אל תציע שינוי בלי סיבה טובה.")
 MAX_JOINS, MAX_BLOCKS, MAX_RESTORES = 40, 60, 8
 COLD_OPEN_SEC = (10.0, 30.0)
+
+
+def _teasers(tr: Transcript, dec: Decisions, keeps: list[Keep], raw: list[TeaserOut]) -> list[dict]:
+    """Validate the model's cold-open candidates: snapped to whole sentences, 10-25 s, inside ONE kept non-sponsor block (and, when blocks are scored,
+    in a block of 8+), no two overlapping. At most 3."""
+    S, out = tr.sentences, []
+    for t in raw:
+        a = next((j for j, s in enumerate(S) if s.end > t.start_s), None)
+        b = next((j for j in range(len(S) - 1, -1, -1) if S[j].start < t.end_s), None)
+        if a is None or b is None or b < a:
+            continue
+        ws, we = S[a].w0 - 1, S[b].w1 - 1
+        if not 10.0 <= tr.words[we].end - tr.words[ws].start <= 25.0:
+            continue
+        if not any(k.w_start <= ws and we <= k.w_end and "sponsor" not in k.tags for k in keeps):
+            continue
+        if dec.blocks and not any(x["w_start"] <= ws <= x["w_end"] and x["score"] >= 8 for x in dec.blocks):
+            continue
+        if any(o["w_start"] <= we and ws <= o["w_end"] for o in out):
+            continue
+        out.append({"id": f"T{len(out) + 1}", "start_s": round(tr.words[ws].start, 2), "end_s": round(tr.words[we].end, 2), "w_start": ws, "w_end": we,
+                    "angle_he": t.angle_he[:80], "quote_he": t.quote_he[:160], "reason_he": t.reason_he[:200]})
+        if len(out) == 3:
+            break
+    return out
 
 
 def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: LlmClient, check=None) -> tuple[Decisions, list[str]]:
@@ -372,7 +467,11 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
         for k in keeps[:MAX_BLOCKS]:
             j = max(0, bisect.bisect_right(starts, k.w_start) - 1)
             dur = tr.words[k.w_end].end - tr.words[k.w_start].start
-            blocks.append(f"{k.id} [{mmss(tr.words[k.w_start].start)}] {dur:.0f}s{' [חסות]' if 'sponsor' in k.tags else ''}: {S[j].text[:70]}")
+            sc = next((x for x in dec.blocks if x["w_start"] <= k.w_start <= x["w_end"]), None)
+            star = f" ★{sc['score']}" if sc else ""
+            blocks.append(f"{k.id} [{mmss(tr.words[k.w_start].start)}] {dur:.0f}s{star}{' [חסות]' if 'sponsor' in k.tags else ''}: {S[j].text[:70]}")
+    strong = [f"[{mmss(tr.words[x['w_start']].start)}-{mmss(tr.words[x['w_end']].end)}] ★{x['score']} {x['category']}: {x.get('reason_he', '')[:60]}"
+              for x in sorted(dec.blocks, key=lambda x: -x["score"]) if x["score"] >= 8][:10]
     if not joins and not blocks:
         return dec, []
     if check:
@@ -380,7 +479,8 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
     head = (persona.editor_prompt.strip()[:1200] + "\n\n") if persona.editor_prompt.strip() else ""
     try:
         plan = client.generate(BOUNDARY_SYSTEM + ("\n\nהנחיות העורך:\n" + head if head else ""),
-                               "חיבורים:\n" + ("\n".join(joins) or "(אין)") + "\n\nבלוקים:\n" + ("\n".join(blocks) or "(אין)"), BoundaryPlan)
+                               "חיבורים:\n" + ("\n".join(joins) or "(אין)") + "\n\nבלוקים:\n" + ("\n".join(blocks) or "(אין)")
+                               + ("\n\nרגעים חזקים (8-10):\n" + "\n".join(strong) if strong else ""), BoundaryPlan)
     except EngineError as e:
         if e.code == "E_CANCELLED":
             raise
@@ -406,8 +506,9 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
         k = byid[kid]
         return tr.words[k.w_end].end - tr.words[k.w_start].start
     roles = [r for r in plan.reordered_blocks if r.block_id in byid and "sponsor" not in byid[r.block_id].tags]
-    cold = next((r.block_id for r in roles if r.role == "cold_open" and COLD_OPEN_SEC[0] <= dur(r.block_id) <= COLD_OPEN_SEC[1]), None)
-    body = [b for b in dict.fromkeys(r.block_id for r in roles if r.role == "body") if b != cold]
+    teasers = _teasers(tr, dec, out, plan.teaser_options)
+    cold = teasers[0]["id"] if teasers else None                      # the default pick is option #1 (the UI can switch or drop it)
+    body = [b for b in dict.fromkeys(r.block_id for r in roles if r.role == "body")]
     chron = [k.id for k in out]
     moving = set(body) | ({cold} if cold else set())
     order: list[str] = [cold] if cold else []
@@ -419,11 +520,12 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
                 placed = True
             continue
         order.append(kid)
-    keep_roles = [{"block_id": r.block_id, "role": "cold_open" if r.block_id == cold else "body", "reason_he": r.reason_he[:200]}
-                  for r in roles if r.block_id == cold or r.block_id in body]
-    changed = len(body) >= 2 or cold is not None
-    return dec.model_copy(update={"keeps": out, "reordered_blocks": keep_roles if changed else [],
-                                  "suggested_order": order if changed and order != chron and len(order) == len(chron) else []}), []
+    keep_roles = [{"block_id": r.block_id, "role": "body", "reason_he": r.reason_he[:200]} for r in roles if r.block_id in body]
+    if cold:
+        keep_roles.insert(0, {"block_id": cold, "role": "cold_open", "reason_he": teasers[0]["reason_he"]})
+    body_ok = len(body) >= 2 and len(order) - (1 if cold else 0) == len(chron)
+    return dec.model_copy(update={"keeps": out, "teaser_options": teasers, "reordered_blocks": keep_roles if (body_ok or cold) else [],
+                                  "suggested_order": order if (body_ok or cold) and (order != chron) and len(order) - (1 if cold else 0) == len(chron) else []}), []
 
 
 def _mmss(t: float) -> str:
@@ -438,6 +540,29 @@ def window_block(tr: Transcript, w, n: int) -> str:
 
 def mmss(t: float) -> str:
     return f"{int(t) // 60}:{int(t) % 60:02d}"
+
+
+SHORT_SPREAD_SEC = 300.0         # no two Shorts from the same 5-minute window (unless the minimum count needs them)
+
+
+def diversify(S, picked: list[dict], max_count: int, min_count: int) -> list[dict]:
+    """Greedy by virality: a Short is skipped when another one already starts within 5 minutes of it, or when its archetype already fills its share
+    (ceil(max/4)). Skipped ones come back, best first, only to reach `min_count`."""
+    cap = max(1, -(-max_count // 4)) if len({c.get("archetype", "story") for c in picked}) > 1 else max_count     # untagged: nothing to diversify
+    spread = SHORT_SPREAD_SEC if S and S[-1].end > 2 * SHORT_SPREAD_SEC else 0.0                                   # a short episode cannot be spread out
+    out: list[dict] = []
+    used: dict[str, int] = {}
+    rest: list[dict] = []
+    for c in sorted(picked, key=lambda c: -c["virality"]):
+        arch = c.get("archetype", "story")
+        near = any(abs(S[c["a"]].start - S[o["a"]].start) < spread for o in out)
+        if len(out) < max_count and not near and used.get(arch, 0) < cap:
+            out.append(c)
+            used[arch] = used.get(arch, 0) + 1
+        else:
+            rest.append(c)
+    out += rest[:max(0, min_count - len(out))]
+    return sorted(out, key=lambda c: c["a"])
 
 
 def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=None, check=None, thought=None, extra_ask: str = "") -> tuple[AutoEditPlan, ShortsPlan | None, list[dict], list[str]]:
@@ -479,6 +604,7 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     marks: dict[int, str] = {}
     sponsors: list[SponsorOut] = []
     pool: list[dict] = []
+    bspans: list[tuple[int, int, int, str]] = []
     for w, p in zip(wins, plans):
         for r in p.removals:
             sp = span(w, r.from_id, r.to_id)
@@ -486,15 +612,29 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
                 for j in range(sp[0], sp[1] + 1):
                     if own[j] == w.index:
                         marks.setdefault(j, r.reason)
+        for b in p.blocks:
+            sp = span(w, b.from_id, b.to_id)
+            if sp:
+                blocks_out.append(b)
+                bspans.append((sp[0], sp[1], b.score, b.category))
+                if b.action == "remove_block" and b.score <= 4 and b.category != "sponsor":       # a weak block goes whole, as one cut
+                    for j in range(sp[0], sp[1] + 1):
+                        if own[j] == w.index:
+                            marks.setdefault(j, "off_topic")
         for o in p.sponsors:
             if span(w, o.from_id, o.to_id):
                 sponsors.append(o)
         for c in p.shorts if want_shorts else []:
             sp = span(w, c.from_id, c.to_id)
+            blk = next((x for x in bspans if sp and x[0] <= sp[0] <= x[1]), None)
+            if blk and (blk[2] < 7 or blk[3] in ("tangent", "housekeeping", "sponsor")):      # Shorts come from strong narrative blocks only
+                continue
             if sp:
                 pool.append({"a": sp[0], "b": sp[1], "virality": c.virality, "title_he": c.title_he, "hook": c.hook, "why_he": c.why_he,
+                             "archetype": c.archetype, "hook_quote_he": c.hook_quote_he,
                              "window": w.index, "edge": int(sp[0] == w.s0 or sp[1] == w.s1) if not single else 0,
                              "off": abs((sp[0] + sp[1]) / 2 - w.center)})
+    blocks_out: list[ScoredBlock] = []
     removals: list[Removal] = []
     for j in sorted(marks):
         if removals and idx[removals[-1].to_id] == j - 1 and removals[-1].reason == marks[j]:
@@ -525,6 +665,9 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
             if c is None:
                 unknown += 1
                 continue
+            a, b = idx.get(pk.start_id), idx.get(pk.end_id)
+            if a is not None and b is not None and c["a"] <= a <= b <= c["b"]:                 # the reduce step's tightened edges (only ever inside the candidate)
+                c = {**c, "a": a, "b": b}
             picked.append({**c, "virality": pk.score, "why_he": pk.why_he or c["why_he"]})
         for rj in g.rejected:
             c = next((x for x in pool if x["cid"] == rj.cid), None)
@@ -536,9 +679,11 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
         chapters = g.chapters
     if unknown:
         warns.append("W_LLM_UNKNOWN_ID")
+    picked = diversify(S, picked, persona.shorts.max_count, persona.shorts.min_count)
     shorts = ShortsPlan(shorts=[ShortOut(from_id=S[c["a"]].id, to_id=S[c["b"]].id, virality=c["virality"], title_he=c["title_he"],
-                                         hook=c["hook"], why_he=c["why_he"]) for c in picked]) if want_shorts else None
-    return AutoEditPlan(removals=removals, chapters=chapters, sponsors=sponsors), shorts, rejected, warns
+                                         hook=c["hook"], why_he=c["why_he"], archetype=c.get("archetype", "story"), hook_quote_he=c.get("hook_quote_he", ""))
+                                for c in picked]) if want_shorts else None
+    return AutoEditPlan(removals=removals, chapters=chapters, sponsors=sponsors, blocks=blocks_out), shorts, rejected, warns
 
 
 def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=None, check=None, thought=None) -> tuple[Decisions, list[str]]:

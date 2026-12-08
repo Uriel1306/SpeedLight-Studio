@@ -509,7 +509,7 @@
           "type": "integer"
         },
         "max_duration_sec": {
-          "default": 60,
+          "default": 95,
           "maximum": 180,
           "title": "Max Duration Sec",
           "type": "integer"
@@ -794,7 +794,7 @@
         "fill_policy": "fill_flagged",
         "hook_rules": [],
         "max_count": 8,
-        "max_duration_sec": 60,
+        "max_duration_sec": 95,
         "min_count": 3,
         "min_duration_sec": 30,
         "overlap_dedup_threshold": 0.7,

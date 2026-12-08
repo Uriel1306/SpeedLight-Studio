@@ -76,9 +76,13 @@ def run_export(ctx: jobs.JobContext) -> dict[str, str]:
 
 def cold_open_clip(dec: Decisions) -> dict | None:
     """The kept block the AI picked as the cold-open teaser, as a one-range clip (None = no cold open in this cut)."""
-    cid = next((b["block_id"] for b in dec.reordered_blocks if b.get("role") == "cold_open"), None)
-    k = next((k for k in dec.keeps if k.id == cid), None)
-    return {"id": "ColdOpen", "w_start": k.w_start, "w_end": k.w_end, "keeps": [[k.w_start, k.w_end]]} if k else None
+    cold = next((b["block_id"] for b in dec.reordered_blocks if b.get("role") == "cold_open"), None)
+    cid = dec.ordered_block_ids[0] if dec.ordered_block_ids else cold          # an explicit order decides; otherwise the AI's default pick
+    src = next((t for t in dec.teaser_options if t["id"] == cid), None) or (next((k for k in dec.keeps if k.id == cid), None) if cid == cold else None)
+    if src is None:
+        return None                                                            # no teaser proposed, or the human chose "ללא טיזר"
+    ws, we = (src["w_start"], src["w_end"]) if isinstance(src, dict) else (src.w_start, src.w_end)
+    return {"id": "ColdOpen", "w_start": ws, "w_end": we, "keeps": [[ws, we]]}
 
 
 def write_cold_open(ctx: jobs.JobContext, dec: Decisions, tr, persona, omap: OffsetMap, out_dir: Path, audio: Path) -> dict[str, Path]:

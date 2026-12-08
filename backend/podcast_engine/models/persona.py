@@ -73,7 +73,7 @@ class Shorts(Model):
     short_title_ideas_count: int = Field(2, ge=0, le=10)     # title ideas per Short (0 = none)
     max_count: int = Field(8, ge=0, le=50)
     min_duration_sec: int = Field(30, ge=5)
-    max_duration_sec: int = Field(60, le=180)
+    max_duration_sec: int = Field(95, le=180)         # the channel's viral TikTok hits run 55-110 s
     quality_floor: int = Field(60, ge=0, le=100)
     overlap_dedup_threshold: float = Field(0.7, ge=0.5, le=0.9)   # overlapping candidates from adjacent windows collapse above this overlap
     fill_policy: Literal["strict", "fill_flagged"] = "fill_flagged"

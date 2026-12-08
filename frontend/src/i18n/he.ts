@@ -37,6 +37,8 @@ export const OUTPUT_HE: Record<string, string> = {
   shorts_rationale: "נימוקי הקליפים", short: "קליפ קצר", other: "קובץ",
 };
 
+export const CATEGORY_HE: Record<string, string> = { hook: "הוק חזק", story: "סיפור", banter: "שיא שיחה", tangent: "סטייה", housekeeping: "ניהול שוטף", sponsor: "חסות" };
+export const ARCHETYPE_HE: Record<string, string> = { story: "סיפור מביך", hot_take: "הצהרה חריפה", dilemma: "דילמה", banter: "עקיצה" };
 export const TAG_HE: Record<string, string> = { sponsor: "חסות", both_frames: "בשני הפריימים", unpaired: "ללא זוג", restored: "שוחזר" };
 export const MARKER_HE: Record<string, string> = { CAM: "מצלמה", NOTE: "הערה", SPONSOR: "חסות", BEAT: "ביט" };
 

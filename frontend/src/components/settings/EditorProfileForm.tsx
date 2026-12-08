@@ -36,7 +36,7 @@ export function EditorProfileForm() {
   useEffect(() => {
     if (!parsed) return;
     setT({
-      dur: [sh["min_duration_sec"] ?? 30, sh["max_duration_sec"] ?? 60], count: [sh["min_count"] ?? 3, sh["max_count"] ?? 8], eps: sh["episode_title_ideas_count"] ?? 5, sps: sh["short_title_ideas_count"] ?? 2,
+      dur: [sh["min_duration_sec"] ?? 30, sh["max_duration_sec"] ?? 95], count: [sh["min_count"] ?? 3, sh["max_count"] ?? 8], eps: sh["episode_title_ideas_count"] ?? 5, sps: sh["short_title_ideas_count"] ?? 2,
       dedup: Math.round((sh["overlap_dedup_threshold"] ?? 0.7) * 100), beam: asr["beam_size"] ?? 5, hot: ((asr["hotwords"] ?? []) as string[]).join(", "),
     });
   }, [techKey]);   // eslint-disable-line react-hooks/exhaustive-deps

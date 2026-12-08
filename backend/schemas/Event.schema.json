@@ -4308,6 +4308,15 @@
           "title": "Suggested Order",
           "type": "array"
         },
+        "teaser_options": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Teaser Options",
+          "type": "array"
+        },
         "ts": {
           "anyOf": [
             {
@@ -4375,6 +4384,16 @@
           "title": "Alternatives",
           "type": "array"
         },
+        "block_reason": {
+          "default": "",
+          "title": "Block Reason",
+          "type": "string"
+        },
+        "category": {
+          "default": "",
+          "title": "Category",
+          "type": "string"
+        },
         "confidence": {
           "enum": [
             "green",
@@ -4398,6 +4417,11 @@
         "id": {
           "title": "Id",
           "type": "string"
+        },
+        "score": {
+          "default": 0,
+          "title": "Score",
+          "type": "integer"
         },
         "start_opts": {
           "items": {
@@ -4468,6 +4492,11 @@
     "ReviewShort": {
       "additionalProperties": false,
       "properties": {
+        "archetype": {
+          "default": "",
+          "title": "Archetype",
+          "type": "string"
+        },
         "end_opts": {
           "default": [],
           "items": {
@@ -4483,6 +4512,11 @@
         },
         "fit": {
           "title": "Fit",
+          "type": "string"
+        },
+        "hook_quote_he": {
+          "default": "",
+          "title": "Hook Quote He",
           "type": "string"
         },
         "id": {

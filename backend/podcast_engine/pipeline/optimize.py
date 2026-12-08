@@ -97,6 +97,10 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
         a, b, floor = keep_frame_range(tr, k.w_start, k.w_end, rate, c.pads.before_ms, c.pads.after_ms, total_frames)
         ranges.append({"keep": k.id, "a": a, "b": b, "floor": floor, "w0": k.w_start})
     order = {kid: n for n, kid in enumerate(dec.ordered_block_ids)}
+    teaser = next((t for t in dec.teaser_options if dec.ordered_block_ids[:1] == [t["id"]]), None)
+    if teaser:                                                # the cold-open teaser plays first, as a COPY of a range that also plays in its own place
+        a, b, floor = keep_frame_range(tr, teaser["w_start"], teaser["w_end"], rate, c.pads.before_ms, c.pads.after_ms, total_frames)
+        ranges.append({"keep": teaser["id"], "a": a, "b": b, "floor": floor, "w0": teaser["w_start"]})
     reordered = bool(order)                                 # an explicit block order (AI proposal / human) replaces the chronological one
     ranges.sort(key=lambda r: (order.get(r["keep"], len(order)), r["a"]) if reordered else r["a"])
     inserts_after: dict[str | None, list] = {}

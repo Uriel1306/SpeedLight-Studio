@@ -3,6 +3,9 @@
 export type AudioPatches = {
   [k: string]: unknown;
 }[];
+export type Blocks = {
+  [k: string]: unknown;
+}[];
 export type Chapters = {
   [k: string]: unknown;
 }[];
@@ -62,11 +65,15 @@ export type WEnd1 = number;
 export type WStart1 = number;
 export type SponsorBlocks = SponsorBlock[];
 export type SuggestedOrder = string[];
+export type TeaserOptions = {
+  [k: string]: unknown;
+}[];
 export type UnresolvedLines = number[];
 export type YoutubeDescription = string;
 
 export interface Decisions {
   audio_patches: AudioPatches;
+  blocks: Blocks;
   chapters: Chapters;
   cut_reasons: CutReasons;
   drift: Drift;
@@ -85,6 +92,7 @@ export interface Decisions {
   snaps: Snaps;
   sponsor_blocks: SponsorBlocks;
   suggested_order: SuggestedOrder;
+  teaser_options: TeaserOptions;
   unresolved_lines: UnresolvedLines;
   youtube_description: YoutubeDescription;
 }

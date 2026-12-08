@@ -25,6 +25,11 @@ MAX_CUE_CHARS = 240            # subtitle overlay lines (client-side WebVTT) com
 EMPTY: dict = {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles": {}, "order_ids": [], "restore_gaps": [], "short_edges": {}}
 
 
+def block_at(dec: Decisions, w: int) -> dict:
+    """The scored narrative block holding word `w` ({} when the cut was not scored)."""
+    return next((b for b in dec.blocks if b["w_start"] <= w <= b["w_end"]), {})
+
+
 def gaps_of(dec: Decisions, n: int) -> list[dict]:
     """The stretches of words the cut removed (before, between and after the keeps), in order: `G01`.. = what the Review list shows as 'הוסר'."""
     spans, prev = [], -1
@@ -217,7 +222,7 @@ def write_overrides(studio: Path, review: dict, dec: Decisions, decide_key: str 
     oi = review.get("order_ids", [])
     if not isinstance(oi, list) or len(oi) > MAX_IDS or not all(isinstance(x, str) for x in oi):
         raise EngineError("E_INVALID_ARGUMENT", details={"field": "order_ids"})
-    bad = [x for x in oi if x not in {k.id for k in dec.keeps}]
+    bad = [x for x in oi if x not in {k.id for k in dec.keeps} | {t["id"] for t in dec.teaser_options}]
     if bad:
         raise EngineError("E_INVALID_ARGUMENT", details={"field": "order_ids", "unknown": bad[:5]})
     clean["order_ids"] = list(dict.fromkeys(oi))                  # [] = chronological
@@ -258,7 +263,8 @@ def apply(dec: Decisions, overrides: dict, *, drops: bool = True) -> Decisions:
     upd: dict = {"keeps": keeps, "inserts": inserts, "shorts": [s for s in dec.shorts if s["id"] not in ds]}
     if order:                                             # the human's block order; blocks they did not place follow in chronological order
         have = [k.id for k in keeps]
-        listed = [i for i in order if i in set(have)]
+        valid = set(have) | {t["id"] for t in dec.teaser_options}
+        listed = [i for i in order if i in valid]
         upd["ordered_block_ids"] = listed + [i for i in have if i not in set(listed)]
     return dec.model_copy(update=upd)
 
@@ -296,9 +302,12 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
     keeps = [{"id": k.id, "start_sec": round(t0(k.w_start), 3), "end_sec": round(t1(k.w_end), 3),
               "confidence": k.confidence, "tags": list(k.tags), "w_start": k.w_start, "w_end": k.w_end,
               "start_opts": opts(k.w_start, t0), "end_opts": opts(k.w_end, t1),
+              "score": block_at(dec, k.w_start).get("score", 0), "category": block_at(dec, k.w_start).get("category", ""),
+              "block_reason": block_at(dec, k.w_start).get("reason_he", ""),
               "alternatives": [{"edge": side, **x} for side in ("start", "end") for x in alts.get((k.id, side), [])]} for k in dec.keeps]
     base = {s["id"]: s for s in (original or dec).shorts}
     shorts = [{"id": s["id"], "title_he": s.get("title_he", ""), "virality": s.get("virality", 0), "w_start": s["w_start"], "w_end": s["w_end"],
+               "archetype": s.get("archetype", ""), "hook_quote_he": s.get("hook_quote_he", ""),
                "start_opts": opts(base.get(s["id"], s)["w_start"], t0, SHORT_CTX_WORDS), "end_opts": opts(base.get(s["id"], s)["w_end"], t1, SHORT_CTX_WORDS),
                "start_sec": round(t0(s["w_start"]), 3), "end_sec": round(t1(s["w_end"]), 3),
                "fit": s.get("fit", s.get("rationale", {}).get("fit", "in_range")), "rationale_line": rationale.one_line(s),
@@ -316,7 +325,10 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
         "order_ids": list((overrides or {}).get("order_ids", [])),
         "restore_gaps": [g["id"] for g in (overrides or {}).get("restore_gaps", [])],
         "short_edges": dict((overrides or {}).get("short_edges", {})),
-        "gaps": [{**g, "start_sec": round(t0(g["w_start"]), 3), "end_sec": round(t1(g["w_end"]), 3)} for g in gaps_of(original or dec, n)],
+        "gaps": [{**g, "start_sec": round(t0(g["w_start"]), 3), "end_sec": round(t1(g["w_end"]), 3), "score": block_at(dec, g["w_start"]).get("score", 0),
+                  "category": block_at(dec, g["w_start"]).get("category", "")} for g in gaps_of(original or dec, n)],
+        "teaser_options": [{"id": t["id"], "start_sec": t["start_s"], "end_sec": t["end_s"], "angle_he": t["angle_he"], "quote_he": t["quote_he"],
+                            "reason_he": t["reason_he"]} for t in dec.teaser_options],
         "unresolved_lines": len(dec.unresolved_lines), "drift_sec": dec.drift.drift_sec,
         "source_duration_sec": round(t1(n - 1), 3) if n else 0.0,
         "cues": [{"start": round(s.start, 3), "end": round(s.end, 3), "text": s.text[:MAX_CUE_CHARS]} for s in tr.sentences],

@@ -2,6 +2,14 @@
 
 Legend: `[x]` done and Critic-approved. Workflow: Builder -> Critic -> tests -> tick -> HANDOFF -> commit (see AGENTS.md).
 
+## M30 — scored narrative blocks, teaser options, retention order
+- [x] 1. Scored narrative blocks (score 1-10, category, action) in `MAP_SYSTEM` + deterministic `MIN_CUT_SECONDS = 8.0` guard in `auto_edit.py`.
+- [x] 2. `teaser_options` (2-3 cold-open candidates of 12-22 s, default #1, or none) from the coherence/reorder step.
+- [x] 3. Retention-driven order: teaser at 00:00 then the intro, late high-score blocks pulled earlier, sponsors protected.
+- [x] 4. Review screen: score + category badge per segment, teaser selector above the AI-order list.
+- [x] 5. Hook-first Shorts: only from blocks scored 7-10 (never tangent/housekeeping/sponsor), edge-tightening rules in `MAP_SYSTEM`/`REDUCE_SYSTEM` (reduce may return `start_id`/`end_id`), `archetype` + `hook_quote_he`, `diversify()` (5-minute spread, archetype share), default `max_duration_sec` 60 -> 95.
+- [x] 6. Short card in Review: archetype pill + bold hook line.
+
 ## M3 cleanup
 - [x] 1. Root-cause the flaky `test_kill_mid_asr_then_resume_reuses_finished_chunks` (tier/thread drift: 1 vs 4 threads gives 140 vs 158 words) — tier pinned with `PODCASTSTUDIO_FAKE_FREE_RAM_GB`, join-duplicate check restricted to chunk joins. Add the E2E Sponsor CLI test (decisions -> offset_map SPONSOR marker -> timecodes chapter). Full suite green.
 

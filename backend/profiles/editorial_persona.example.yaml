@@ -21,7 +21,7 @@ shorts:
   min_count: 3          # 0 = skip Shorts
   max_count: 8
   min_duration_sec: 30
-  max_duration_sec: 60
+  max_duration_sec: 95
   aspect: "16:9"        # v1 renders 16:9 only
   crop_9x16:            # optional static per-speaker boxes (normalized 0-1), written into the per-short NLE files
     A: { x: 0.05, y: 0.0, w: 0.316, h: 1.0 }

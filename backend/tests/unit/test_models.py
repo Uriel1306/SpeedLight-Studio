@@ -42,7 +42,7 @@ def test_example_profiles_validate(tmp_path):
 
 @pytest.mark.parametrize("old,new,code", [
     ("min_count: 3", "min_count: 9", "SHORTS_COUNT_RANGE"),
-    ("max_duration_sec: 60", "max_duration_sec: 35", "SHORTS_DURATION_GAP"),
+    ("max_duration_sec: 95", "max_duration_sec: 35", "SHORTS_DURATION_GAP"),
     ("pads: { before_ms: 150, after_ms: 200 }", "pads: { before_ms: 150, after_ms: 20 }", "PADS_TOO_SHORT"),
 ])
 def test_persona_cross_field_rules(old, new, code):

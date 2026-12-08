@@ -478,6 +478,9 @@ class ReviewKeep(Model):
     start_opts: list[WordOpt]
     end_opts: list[WordOpt]
     alternatives: list[ReviewAlt]
+    score: int = 0                        # narrative-block score 1-10 (0 = not scored)
+    category: str = ""
+    block_reason: str = ""
 
 
 class ReviewShort(Model):
@@ -490,6 +493,8 @@ class ReviewShort(Model):
     rationale_line: str
     thumbnail_path: str | None = None     # project-relative still (`.studio/thumbs/short_NN.jpg`), None = not made (older project)
     title_ideas: list[str] = []           # TikTok / Reels title ideas from the decide pass
+    archetype: str = ""                   # story | hot_take | dilemma | banter
+    hook_quote_he: str = ""               # the exact opening line
     w_start: int = 0
     w_end: int = 0
     start_opts: list[dict] = []           # {w, t}: words around the start / end the UI may trim to (about +-6 s, so -1 s / +1 s steps always exist)
@@ -537,6 +542,7 @@ class ReviewDataEv(Ev):
     youtube_description: str = ""
     reordered_blocks: list[dict] = []   # the AI's proposal: {block_id (= keep id), role: cold_open|body, reason_he}
     suggested_order: list[str] = []     # the AI's proposed keep order ([] = none); chronological is the default
+    teaser_options: list[dict] = []     # cold-open candidates {id, start_s, end_s, angle_he, quote_he, reason_he}; T1 is the default
     gaps: list[dict] = []               # the removed stretches {id: G01.., w_start, w_end, start_sec, end_sec}: listed as 'הוסר' and restorable
     restore_gaps: list[str] = []        # gap ids the human put back (submitted back as review.restore_gaps)
     short_edges: dict = {}              # {short_id: {start?, end?}} trimmed Short boundaries (words)

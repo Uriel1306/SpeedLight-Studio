@@ -267,3 +267,9 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - `auto_edit.coherence_pass` (one call after reduce, 2 sentences either side): restores cuts that break flow (`W_BOUNDARY_SKIPPED` on failure) and proposes `reordered_blocks`/`suggested_order`; export order = `Decisions.ordered_block_ids` from review `order_ids` (chronological default; offset map, captions, video runs and `check_invariants(ordered=True)` handle it).
 - Review: `gaps` (removed stretches, `restore_gaps`), Short `short_edges` (-1/+1 s trims from `start_opts`/`end_opts`), order toggle + arrows, fixed caption overlay; Settings clamps min<=max (`NumberRange clamp`). Shorts now also get a `.ass` (1080x1920, WrapStyle 2, MarginV 260, 56 pt, 2 short lines) via `captions_writer.write_ass`; no `.ass` writer existed before.
 - Checks: pytest tests/unit 521 pass, vitest 281 pass, tsc + build clean, `gen_schemas.py --check` clean. `.ass` is written next to each Short but not yet burned in by ffmpeg.
+
+## M30 — scored blocks, teasers, hook-first Shorts
+- `MAP_SYSTEM` returns scored narrative blocks (`Decisions.blocks`); 8-10 stay whole, `remove_block` (1-4) cuts the block; `enforce_min_cut` (`MIN_CUT_SECONDS` 8 s, dead air > 4 s exempt) puts back shorter removals.
+- `coherence_pass` also returns `teaser_options` (T1..T3, 10-25 s, sentence-snapped, inside one strong kept block). `ordered_block_ids` may start with a teaser id: `build_offset_map` plays a COPY first (intro after it); `src_frame_to_master` prefers the real place; `cold_open_clip` follows the active teaser.
+- Shorts: candidates only from blocks 7-10, `ShortOut.archetype/hook_quote_he`, `PoolPick.start_id/end_id`, `diversify`; default max length 95 s. Review shows score badges, the teaser radio group, the archetype pill and the hook line.
+- Captions of the teaser copy are not generated (word lookup maps to the real place).

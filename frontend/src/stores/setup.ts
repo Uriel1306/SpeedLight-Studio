@@ -14,7 +14,7 @@ export interface SetupChoices {
 }
 
 export const DEFAULT_CHOICES: SetupChoices = {
-  mode: "auto", allowCloud: true, shorts: { min_count: 3, max_count: 8, min_duration_sec: 30, max_duration_sec: 60, episode_title_ideas_count: 5, short_title_ideas_count: 2 }, shortsOn: true,
+  mode: "auto", allowCloud: true, shorts: { min_count: 3, max_count: 8, min_duration_sec: 30, max_duration_sec: 95, episode_title_ideas_count: 5, short_title_ideas_count: 2 }, shortsOn: true,
   provider: "gemini", model: null, pauseForReview: true, autoFree: false,
 };
 

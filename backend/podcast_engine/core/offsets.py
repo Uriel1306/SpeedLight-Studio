@@ -27,10 +27,11 @@ def src_frame_to_master(m: OffsetMap, source_id: str, f: int) -> int | None:
     """Master frame of source frame `f`, or None when that frame was cut."""
     segs = sorted((s for s in source_segments(m) if s.video == source_id), key=lambda s: s.src_in)      # master order may differ from source order
     i = bisect.bisect_right([s.src_in for s in segs], f) - 1
-    for s in reversed(segs[max(0, i - 2):i + 1]):                    # a padded neighbour may overlap: the nearest earlier ones can still hold `f`
-        if f < s.src_out:
-            return s.master_in + (f - s.src_in)
-    return None
+    hits = [s for s in segs[max(0, i - 2):i + 1] if f < s.src_out]     # a padded neighbour may overlap: the nearest earlier ones can still hold `f`
+    if not hits:
+        return None
+    s = max(hits, key=lambda x: x.master_in)                          # a range that plays twice (cold-open teaser): the real place wins, not the copy
+    return s.master_in + (f - s.src_in)
 
 
 def src_time_to_master(m: OffsetMap, source_id: str, t: Fraction) -> Fraction | None:

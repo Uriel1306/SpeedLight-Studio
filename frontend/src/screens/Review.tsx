@@ -8,7 +8,7 @@ import { EpisodeTitles, IdeaList } from "../components/review/TitleIdeas";
 import { EditSheet } from "../components/review/EditSheet";
 import { NleTimeline } from "../components/review/NleTimeline";
 import { VideoPlayer } from "../components/player/VideoPlayer";
-import { codeText, formatClock, MARKER_HE, OUTPUT_HE, TAG_HE } from "../i18n/he";
+import { ARCHETYPE_HE, CATEGORY_HE, codeText, formatClock, MARKER_HE, OUTPUT_HE, TAG_HE } from "../i18n/he";
 import * as engine from "../engine";
 import { cutMarkers, parseSrt, type Cue } from "../lib/player";
 import { actions, nav, useApp } from "../stores/app";
@@ -19,7 +19,8 @@ import { canMove, durationOf, editsPayload, timeOf, wordOf, type Edge, type Edit
 const DOT = { green: "bg-ok", yellow: "bg-warn", red: "bg-bad" } as const;
 const FULL = "__full__";
 
-type Gap = { id: string; w_start: number; w_end: number; start_sec: number; end_sec: number };
+type Gap = { id: string; w_start: number; w_end: number; start_sec: number; end_sec: number; score?: number; category?: string };
+type Teaser = { id: string; start_sec: number; end_sec: number; angle_he: string; quote_he: string };
 type Opt = { w: number; t: number };
 type ShortEdits = Record<string, { start?: number; end?: number }>;
 type Row = { kind: "keep"; k: ReviewKeepT; n: number; t: number } | { kind: "gap"; g: Gap; n: number; t: number };
@@ -117,7 +118,11 @@ export function Review() {
   const gaps = useMemo(() => (review?.gaps ?? []) as unknown as Gap[], [review]);
   const suggested = review?.suggested_order ?? [];
   const chronIds = useMemo(() => all.map((k) => k.id), [all]);
-  const normOrder = useMemo(() => [...order.filter((id) => chronIds.includes(id)), ...chronIds.filter((id) => !order.includes(id))], [order, chronIds]);
+  const teasers = useMemo(() => (review?.teaser_options ?? []) as unknown as Teaser[], [review]);
+  const tIds = useMemo(() => teasers.map((t) => t.id), [teasers]);
+  const normOrder = useMemo(() => [...order.filter((id) => chronIds.includes(id) || tIds.includes(id)), ...chronIds.filter((id) => !order.includes(id))], [order, chronIds, tIds]);
+  const teaserId = tIds.includes(normOrder[0] ?? "") ? normOrder[0]! : null;
+  const pickTeaser = (id: string | null) => setOrder([...(id ? [id] : []), ...normOrder.filter((x) => !tIds.includes(x))]);
   const roleOf = (id: string) => ((review?.reordered_blocks ?? []) as unknown as { block_id: string; role: string }[]).find((b) => b.block_id === id)?.role;
   const rows = useMemo<Row[]>(() => {
     const byId = new Map(all.map((k) => [k.id, k]));
@@ -128,12 +133,12 @@ export function Review() {
   }, [all, gaps, orderMode, normOrder, onlyFlagged]);
   const cueTextAt = (t: number) => (review?.cues ?? []).find((c) => c.start <= t + 0.01 && c.end > t)?.text ?? "";
   const moveBlock = (id: string, d: -1 | 1) => setOrder(() => {
-    const cur = [...normOrder];
+    const cur = normOrder.filter((x) => !tIds.includes(x));                    // the teaser always stays first
     const i = cur.indexOf(id);
     const j = i + d;
-    if (i < 0 || j < 0 || j >= cur.length) return cur;
+    if (i < 0 || j < 0 || j >= cur.length) return normOrder;
     [cur[i], cur[j]] = [cur[j]!, cur[i]!];
-    return cur;
+    return teaserId ? [teaserId, ...cur] : cur;
   });
   const chooseOrder = (m: "chrono" | "ai") => { setOrderMode(m); if (m === "ai" && !order.length) setOrder(suggested.length ? suggested : chronIds); };
   const orderPayload = orderMode === "ai" ? normOrder : [];
@@ -279,8 +284,10 @@ export function Review() {
               <div className="flex flex-wrap items-center gap-2">
                 <Bidi mono>{short.id}</Bidi>
                 <Badge tone="info">ציון <Bidi>{short.virality}</Bidi></Badge>
+                {short.archetype && <Badge tone="info">{ARCHETYPE_HE[short.archetype] ?? short.archetype}</Badge>}
                 <span data-testid={`short-range-${short.id}`} className="text-[12px] text-slate-500"><Bidi mono>{formatClock(shortTime(short, "start"))} – {formatClock(shortTime(short, "end"))}</Bidi></span>
               </div>
+              {short.hook_quote_he && <p data-testid={`hook-${short.id}`} dir="auto" className="text-[14px] font-bold leading-snug text-slate-100">״{short.hook_quote_he}״</p>}
               <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-400">
                 {(["start", "end"] as const).map((side) => (
                   <span key={side} className="flex items-center gap-1.5">
@@ -332,6 +339,18 @@ export function Review() {
                 <div role="radiogroup" aria-label="סדר הקטעים" className="flex flex-wrap items-center gap-4 text-[13px]">
                   <label className="flex items-center gap-1.5"><input type="radio" name="block-order" checked={orderMode === "chrono"} onChange={() => chooseOrder("chrono")} />סדר כרונולוגי</label>
                   <label className="flex items-center gap-1.5"><input type="radio" name="block-order" checked={orderMode === "ai"} onChange={() => chooseOrder("ai")} />הצעת סדר של ה-AI (כולל פתיח)</label>
+                  {orderMode === "ai" && teasers.length > 0 && (
+                    <div role="radiogroup" aria-label="טיזר פתיחה" data-testid="teaser-options" className="flex w-full flex-wrap gap-2 pt-1">
+                      {teasers.map((t) => (
+                        <label key={t.id} className={`flex max-w-[22rem] cursor-pointer flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-[12px] ring-1 ring-inset ${teaserId === t.id ? "bg-brand-500/15 ring-brand-400/40" : "bg-ink-800 ring-white/[0.06]"}`}>
+                          <span className="flex items-center gap-1.5"><input type="radio" name="teaser" checked={teaserId === t.id} onChange={() => pickTeaser(t.id)} />
+                            <b>{t.angle_he || t.id}</b><span className="text-slate-400"><Bidi mono>{Math.round(t.end_sec - t.start_sec)}</Bidi> ש׳</span></span>
+                          {t.quote_he && <span className="truncate text-slate-400" dir="auto">״{t.quote_he}״</span>}
+                        </label>
+                      ))}
+                      <label className="flex items-center gap-1.5 rounded-lg bg-ink-800 px-2.5 py-1.5 text-[12px] ring-1 ring-inset ring-white/[0.06]"><input type="radio" name="teaser" checked={teaserId === null} onChange={() => pickTeaser(null)} />ללא טיזר</label>
+                    </div>
+                  )}
                   {orderMode === "ai" && !suggested.length && <span className="text-[12px] text-slate-500">ה-AI לא הציע שינוי סדר: אפשר לסדר ידנית עם החיצים.</span>}
                 </div>
                 <ul className="max-h-[28rem] space-y-1 overflow-auto">
@@ -347,7 +366,7 @@ export function Review() {
                             <Bidi mono>{formatClock(g.start_sec)} – {formatClock(g.end_sec)}</Bidi>
                             <span className="text-[12px] text-slate-400"><Bidi mono>{(g.end_sec - g.start_sec).toFixed(1)}</Bidi> ש׳</span>
                             <span className="flex-1 truncate text-slate-500" dir="auto">{cueTextAt(g.start_sec)}</span>
-                            {!on && <Badge>הוסר</Badge>}
+                            {g.score ? <Badge>{g.score}/10 · {CATEGORY_HE[g.category ?? ""] ?? g.category}{on ? "" : " — הוסר"}</Badge> : !on && <Badge>הוסר</Badge>}
                             <button className="text-brand-400 hover:underline" aria-label={`נגן ${g.id}`} onClick={() => { setSelKeep(null); playSource(g.start_sec, g.end_sec, false); }}>נגן</button>
                             <label className="flex items-center gap-1"><input type="checkbox" aria-label={`לכלול ${g.id}`} checked={on} onChange={() => toggle(restoreGaps, g.id, setRestoreGaps)} /></label>
                           </div>
@@ -373,6 +392,7 @@ export function Review() {
                           <span className="w-6 text-end text-[12px] text-slate-500"><Bidi mono>{row.n}</Bidi></span>
                           <Bidi mono>{k.id}</Bidi>
                           {roleOf(k.id) === "cold_open" && <Badge tone="info">פתיח</Badge>}
+                          {k.score ? <Badge tone={k.score >= 8 ? "ok" : "info"}><span data-testid={`score-${k.id}`}>{k.score}/10 · {CATEGORY_HE[k.category ?? ""] ?? k.category}</span></Badge> : null}
                           <Bidi mono>{formatClock(sT)} – {formatClock(eT)}</Bidi>
                           <span data-testid={`dur-${k.id}`} className="text-[12px] text-slate-400">{dur === null ? "" : <><Bidi mono>{dur.toFixed(1)}</Bidi> ש׳</>}</span>
                           <span className="flex-1 truncate text-slate-400">{k.tags.map((t) => TAG_HE[t] ?? t).join(" · ")}</span>

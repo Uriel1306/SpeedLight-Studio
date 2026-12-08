@@ -127,7 +127,7 @@ describe("Setup + KISS-5", () => {
     fireEvent.change(screen.getByLabelText("כמות שורטס לפרק: מינימום"), { target: { value: "13" } });      // above the max: refused
     expect(useApp.getState().choices.shorts.min_count).toBe(3);
     fireEvent.change(screen.getByLabelText("אורך שורט: מקסימום"), { target: { value: "35" } });            // gap of 5 s: refused
-    expect(useApp.getState().choices.shorts.max_duration_sec).toBe(60);
+    expect(useApp.getState().choices.shorts.max_duration_sec).toBe(95);
     fireEvent.change(screen.getByLabelText("אורך שורט: מקסימום"), { target: { value: "90" } });
     expect(useApp.getState().choices.shorts.max_duration_sec).toBe(90);
     fireEvent.blur(maxCount);
@@ -921,7 +921,7 @@ describe("More Shorts for a finished episode (M17)", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "התחל הפקת שורטס נוספים" }));
     await flush();
     const cmd = bridge.commands("generate_more_shorts")[0] as Record<string, unknown>;
-    expect(cmd).toMatchObject({ project_dir: "C:/ws/פרק 81", count: 4, min_sec: 30, max_sec: 60, guidance: "רגעים מצחיקים", render: false });
+    expect(cmd).toMatchObject({ project_dir: "C:/ws/פרק 81", count: 4, min_sec: 30, max_sec: 95, guidance: "רגעים מצחיקים", render: false });
     await emit({ type: "more_shorts_progress", re: cmd["id"], percent: 40, text_he: "סורק את הפרק לשורטס נוספים…" });
     expect(screen.getByTestId("more-shorts-progress").textContent).toContain("סורק");
     const shorts = [{ id: "Short_03", title_he: "חדש א", virality: 88, rationale: { why_he: "בגלל זה" } }, { id: "Short_04", title_he: "חדש ב", virality: 70, rationale: {} }];

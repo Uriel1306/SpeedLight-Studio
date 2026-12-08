@@ -334,6 +334,15 @@
       "title": "Audio Patches",
       "type": "array"
     },
+    "blocks": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Blocks",
+      "type": "array"
+    },
     "chapters": {
       "default": [],
       "items": {
@@ -470,6 +479,15 @@
         "type": "string"
       },
       "title": "Suggested Order",
+      "type": "array"
+    },
+    "teaser_options": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Teaser Options",
       "type": "array"
     },
     "unresolved_lines": {

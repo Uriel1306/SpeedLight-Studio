@@ -232,12 +232,15 @@ export type Score = number;
 export type T = number;
 export type W = number;
 export type Alternatives = ReviewAlt[];
+export type BlockReason = string;
+export type Category = string;
 export type Confidence = "green" | "yellow" | "red";
 export type T1 = number;
 export type W1 = number;
 export type EndOpts = WordOpt[];
 export type EndSec = number;
 export type Id14 = string;
+export type Score1 = number;
 export type StartOpts = WordOpt[];
 export type StartSec = number;
 export type Tags = string[];
@@ -245,7 +248,7 @@ export type WEnd = number;
 export type WStart = number;
 export type Keeps = ReviewKeep[];
 export type AtSec1 = number;
-export type Category = string;
+export type Category1 = string;
 export type Note = string;
 export type Markers = ReviewMarker[];
 export type OrderIds = string[];
@@ -255,11 +258,13 @@ export type ReorderedBlocks = {
   [k: string]: unknown;
 }[];
 export type RestoreGaps = string[];
+export type Archetype = string;
 export type EndOpts1 = {
   [k: string]: unknown;
 }[];
 export type EndSec1 = number;
 export type Fit = string;
+export type HookQuoteHe = string;
 export type Id15 = string;
 export type RationaleLine = string;
 export type StartOpts1 = {
@@ -278,6 +283,9 @@ export type EndSec2 = number;
 export type StartSec2 = number;
 export type SponsorBlocks = ReviewSpan[];
 export type SuggestedOrder = string[];
+export type TeaserOptions = {
+  [k: string]: unknown;
+}[];
 export type Ts13 = string | null;
 export type Type13 = "review_data";
 export type UnresolvedLines = number;
@@ -886,6 +894,7 @@ export interface ReviewDataEv {
   source_duration_sec: SourceDurationSec;
   sponsor_blocks: SponsorBlocks;
   suggested_order: SuggestedOrder;
+  teaser_options: TeaserOptions;
   ts: Ts13;
   type: Type13;
   unresolved_lines: UnresolvedLines;
@@ -904,10 +913,13 @@ export interface ReviewCue {
 }
 export interface ReviewKeep {
   alternatives: Alternatives;
+  block_reason: BlockReason;
+  category: Category;
   confidence: Confidence;
   end_opts: EndOpts;
   end_sec: EndSec;
   id: Id14;
+  score: Score1;
   start_opts: StartOpts;
   start_sec: StartSec;
   tags: Tags;
@@ -927,16 +939,18 @@ export interface WordOpt {
 }
 export interface ReviewMarker {
   at_sec: AtSec1;
-  category: Category;
+  category: Category1;
   note: Note;
 }
 export interface ShortEdges {
   [k: string]: unknown;
 }
 export interface ReviewShort {
+  archetype: Archetype;
   end_opts: EndOpts1;
   end_sec: EndSec1;
   fit: Fit;
+  hook_quote_he: HookQuoteHe;
   id: Id15;
   rationale_line: RationaleLine;
   start_opts: StartOpts1;

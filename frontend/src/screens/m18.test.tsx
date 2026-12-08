@@ -871,4 +871,30 @@ describe("live model badges + prices", () => {
     expect(sent.review.short_edges).toEqual({ Short_01: { start: 22 } });
     expect((sent.review.order_ids as string[]).length).toBe(2);
   });
+  it("Review shows block scores, the teaser choice and the hook line with the archetype pill of a Short", async () => {
+    await boot([summary({ stage: "done", outputs: [master] })]);
+    await act(async () => { await nav.open(DIR); });
+    await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+                 episode_title_ideas: [], youtube_description: "", warnings: [], restore_gaps: [], short_edges: {}, order_ids: [], suggested_order: ["T1", "K01", "K02"],
+                 reordered_blocks: [{ block_id: "T1", role: "cold_open", reason_he: "" }],
+                 teaser_options: [{ id: "T1", start_sec: 5, end_sec: 22, angle_he: "וידוי", quote_he: "לא אמרתי לאף אחד" }, { id: "T2", start_sec: 90, end_sec: 108, angle_he: "שאלה פתוחה", quote_he: "" }],
+                 gaps: [{ id: "G01", w_start: 100, w_end: 149, start_sec: 50, end_sec: 75, score: 3, category: "tangent" }],
+                 keeps: [{ id: "K01", start_sec: 0, end_sec: 50, confidence: "green", tags: [], w_start: 0, w_end: 99, start_opts: [], end_opts: [], alternatives: [], score: 9, category: "banter" },
+                         { id: "K02", start_sec: 75, end_sec: 120, confidence: "green", tags: [], w_start: 150, w_end: 239, start_opts: [], end_opts: [], alternatives: [], score: 6, category: "story" }],
+                 shorts: [{ id: "Short_01", title_he: "קליפ", virality: 90, start_sec: 10, end_sec: 50, fit: "in_range", rationale_line: "x", thumbnail_path: null, title_ideas: [],
+                            archetype: "hot_take", hook_quote_he: "זה פשוט לא נכון", w_start: 20, w_end: 100, start_opts: [], end_opts: [] }] });
+    await flush();
+    expect(screen.getByTestId("score-K01").textContent).toBe("9/10 · שיא שיחה");
+    expect(within(screen.getByTestId("keeps")).getByText("3/10 · סטייה — הוסר")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("הצעת סדר של ה-AI (כולל פתיח)"));
+    const opts = screen.getByTestId("teaser-options");
+    expect((within(opts).getByLabelText(/וידוי/) as HTMLInputElement).checked).toBe(true);        // option #1 is the default
+    fireEvent.click(within(opts).getByLabelText(/שאלה פתוחה/));
+    fireEvent.click(within(opts).getByLabelText("ללא טיזר"));
+    expect((within(opts).getByLabelText("ללא טיזר") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByTestId("playlist-Short_01"));
+    await flush();
+    expect(screen.getByTestId("hook-Short_01").textContent).toContain("זה פשוט לא נכון");
+    expect(screen.getByText("הצהרה חריפה")).toBeInTheDocument();
+  });
 });
