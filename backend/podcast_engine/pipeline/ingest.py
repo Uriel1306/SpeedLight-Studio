@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from ..core.atomic import write_json_atomic
+from ..core.atomic import replace_with_retry, write_json_atomic
 from ..core.encoders import h264_args
 from ..core.errors import EngineError
 from ..core.procs import ffprobe_json, find_tool, run, run_ffmpeg, vsync_flag
@@ -148,7 +148,7 @@ def conform_cfr(src: Path, video: VideoStream, dst: Path, duration: float, ctx: 
                 "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0", "-movflags", "+faststart", str(tmp)],
                duration_sec=duration, cancel=ctx.cancel, stage="ingest",
                on_progress=lambda f: ctx.progress("ingest", 5 + 25 * f))
-    os.replace(tmp, dst)
+    replace_with_retry(tmp, dst)
     out = probe(dst, check_cfr=True, cancel=ctx.cancel).video
     if out is None or out.is_cfr is False:
         raise EngineError("E_UNSUPPORTED_MEDIA", details={"reason": "CFR conform failed"})

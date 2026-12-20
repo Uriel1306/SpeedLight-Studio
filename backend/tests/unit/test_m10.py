@@ -63,7 +63,12 @@ def test_everything_exhausted_raises_and_other_errors_are_not_swallowed():
         c.generate("s", "u", P)
         raise AssertionError("expected an error")
     except EngineError as e:
-        assert e.code == "E_API_RATE_LIMIT"
+        assert e.code == "E_API_DAILY_QUOTA" and e.details.get("all_free_exhausted") is True
+
+    # Daily quota on first free model rotates cleanly to second, and raises E_API_DAILY_QUOTA when all free models hit daily quota
+    c_rot, rot_log, _ = auto({"gemini-3.8-flash": "E_API_DAILY_QUOTA"})
+    assert c_rot.generate("s", "u", P) == P() and rot_log == ["gemini-3.8-flash", "gemini-3.8-flash-lite"]
+
     c2, log, _ = auto({"gemini-3.8-flash": "E_API_AUTH"})
     try:
         c2.generate("s", "u", P)

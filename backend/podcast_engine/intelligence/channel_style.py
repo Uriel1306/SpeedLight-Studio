@@ -7,11 +7,20 @@ from typing import Callable
 
 from pydantic import BaseModel, Field
 
-from ..core.errors import EngineError
+from ..core.errors import Cancelled, EngineError
 from ..core.log import log
+from ..core.procs import CancelToken
 from . import channel as ch
 
-CONTEXT_CHARS = {"youtube_style_guide": 1000, "tiktok_shorts_insights": 1200, "editor_thinking_playbook": 1000}
+CONTEXT_CHARS = {"tiktok_shorts_insights": 1200, "editor_thinking_playbook": 1200}     # per-window cut prompt (repeated ~13x on a 2h episode): the YouTube style guide is NOT here
+IDEAS_CHARS = {"youtube_style_guide": 3500, "tiktok_shorts_insights": 1200, "editor_thinking_playbook": 1200, "editor_prompt": 1500}
+
+_SUB_CONFIRM_RE = re.compile(r"([?&]sub_confirmation=)(?![0-9])")
+
+
+def fix_sub_confirmation(text: str) -> str:
+    """Repair incomplete YouTube subscribe links (`?sub_confirmation=` -> `?sub_confirmation=1`)."""
+    return _SUB_CONFIRM_RE.sub(r"\g<1>1", text) if text else text
 
 SEED_PLAYBOOK = """# מדריך חשיבה לעורך (איך לחשוב ולא רק מה לבחור)
 1. מבחן ההוק: האם 3 השניות הראשונות יוצרות סקרנות או מתח גם למי שלא מכיר את הפרק? אם צריך הקשר כדי להבין — לא מתחילים שם.
@@ -45,7 +54,8 @@ def _metrics(i: dict) -> str:
 
 
 def _top(items: list[dict], n: int) -> list[dict]:
-    return sorted(items, key=lambda i: -(i.get("view_count") or 0))[:n]
+    """Best first by effective rating (editor > AI; unrated counts as a neutral 3), then by views."""
+    return sorted(items, key=lambda i: (-(ch.effective_rating(i) or 3), -(i.get("view_count") or 0)))[:n]
 
 
 def _read(name: str) -> str:
@@ -74,7 +84,7 @@ def cut_stamp() -> str:
 def ideas_stamp() -> str:
     """What the title ideas were built from: the YouTube style guide plus the rated catalogs (top-rated real titles are injected)."""
     cats = [f"{f.stat().st_size}:{int(f.stat().st_mtime)}" if (f := ch.ci_dir() / n).is_file() else "-" for n in ("youtube_catalog.json", "tiktok_catalog.json")]
-    return _hash(_read("youtube_style_guide") or "", *cats)
+    return _hash(*(_read(g) or "" for g in ("youtube_style_guide", "tiktok_shorts_insights", "editor_thinking_playbook")), *cats)
 
 
 def stamp() -> str:
@@ -87,28 +97,38 @@ def stamp() -> str:
 
 
 def _cut(text: str, n: int) -> str:
+    """Trim to <= n chars on a LINE boundary (never mid-line); a trailing heading left without its body is dropped too."""
     if len(text) <= n:
         return text
-    cut = text[:n]
-    return cut[:cut.rfind("\n")] if "\n" in cut[n // 2:] else cut
+    kept: list[str] = []
+    size = 0
+    for ln in text.split("\n"):
+        if size + len(ln) + 1 > n:
+            break
+        kept.append(ln)
+        size += len(ln) + 1
+    while kept and (not kept[-1].strip() or kept[-1].lstrip().startswith("#")):
+        kept.pop()
+    return "\n".join(kept)
 
 
-def channel_context(transcript: str = "") -> str:
-    """Compact block appended to the decide prompts. Empty when nothing has been learned yet (the seed playbook alone is not worth tokens)."""
+def channel_context(transcript: str = "", selected: list[str] | None = None, exclude_ids=()) -> str:
+    """Compact block appended to the decide prompts (sent once per window). Empty when nothing has been learned yet (the seed playbook alone is not
+    worth tokens). The YouTube style guide is deliberately absent: it only serves title ideas / the description."""
     try:
-        parts = [(g, _read(g)) for g in ch.GUIDES]
+        parts = [(g, _read(g)) for g in CONTEXT_CHARS]
     except OSError:
         return ""
-    pack = contrastive_pack(transcript)
+    pack = contrastive_pack(transcript, selected, exclude_ids)
     if not any(t for g, t in parts if g != "editor_thinking_playbook"):
         return pack
-    head = {"youtube_style_guide": "סגנון כותרות ותקצירים ביוטיוב", "tiktok_shorts_insights": "תובנות שורטס מטיקטוק", "editor_thinking_playbook": "איך לחשוב כעורך"}
+    head = {"tiktok_shorts_insights": "תובנות שורטס מטיקטוק", "editor_thinking_playbook": "איך לחשוב כעורך"}
     guides = "תובנות הערוץ (נלמדו מהפלייליסטים שלו):\n" + "\n\n".join(f"## {head[g]}\n{_cut(t, CONTEXT_CHARS[g])}" for g, t in parts if t)
     return guides + ("\n\n" + pack if pack else "")
 
 
 # ------------------------------------------------------------------------------------------------ contrastive few-shot pack
-WINNERS, LOSERS, PACK_CHARS = 5, 3, 2600
+WINNERS, LOSERS, PACK_CHARS = 4, 2, 1800
 
 
 def _count(n) -> str:
@@ -122,8 +142,8 @@ def _tokens(text: str) -> set[str]:
     return {t.lower() for t in _TOKEN.findall(text or "")}
 
 
-def _pool() -> list[dict]:
-    """Rated catalog items + the editor's Shorts library, one shape: {title, rating, editor, rel, line, why}."""
+def _pool(selected: list[str] | None = None, exclude_ids=()) -> list[dict]:
+    """Rated catalog items + the project's SELECTED Shorts-library items (None = all), minus those already sent as few_shot (`exclude_ids`)."""
     out = []
     for i in ch.catalog_all():
         r = ch.effective_rating(i)
@@ -136,7 +156,10 @@ def _pool() -> list[dict]:
     try:
         from ..workspace import shorts_library as lib
 
+        skip = set(exclude_ids)
         for it in lib.read_items():
+            if (selected is not None and it["id"] not in set(selected)) or it["id"] in skip:
+                continue
             out.append({"title": str(it.get("display_name") or "")[:90], "rating": it["rating"], "editor": True, "rel": 0, "metrics": "ספריית השורטס",
                         "why": str(it.get("reason") or "")[:220]})
     except Exception:                                           # noqa: BLE001 — no library yet / unreadable: the catalog alone is fine
@@ -144,10 +167,10 @@ def _pool() -> list[dict]:
     return out
 
 
-def contrastive_pack(transcript: str = "") -> str:
+def contrastive_pack(transcript: str = "", selected: list[str] | None = None, exclude_ids=()) -> str:
     """Top winners (4-5 stars) and a few underperformers (1-2 stars): what works AND what to avoid. With the current `transcript`, the examples that
     share the most keywords with it come first (before the character cap); then the editor's own ratings."""
-    pool = _pool()
+    pool = _pool(selected, exclude_ids)
     want = _tokens(transcript)
     for p in pool:
         p["ov"] = len(want & _tokens(p["title"] + " " + p["why"])) if want else 0
@@ -164,7 +187,7 @@ def contrastive_pack(transcript: str = "") -> str:
         parts += ["מנצחים:", *map(line, win)]
     if lose:
         parts += ["פחות הצליחו:", *map(line, lose)]
-    return "\n".join(parts)[:PACK_CHARS]
+    return _cut("\n".join(parts), PACK_CHARS)
 
 
 # ------------------------------------------------------------------------------------------------ AI auto-rating
@@ -252,7 +275,8 @@ def unrated() -> list[dict]:
     return [i for i in ch.catalog_all() if ch.effective_rating(i) is None and not i.get("is_new")]      # a video under 7 days old is rated once it matures
 
 
-def rate_catalog(client, progress: Callable[[str], None] | None = None, batch: int = RATE_BATCH) -> dict:
+def rate_catalog(client, progress: Callable[[str], None] | None = None, batch: int = RATE_BATCH,
+                 cancel: CancelToken | None = None) -> dict:
     """AI-rate every video that has neither an editor nor an AI rating, `batch` per call. Each batch is saved before the next call, so a budget
     stop (`E_BUDGET_CAP_REACHED` from the client) keeps everything rated so far. Only `ai_*` fields are ever written: editor fields are untouched."""
     say = progress or (lambda _t: None)
@@ -260,6 +284,8 @@ def rate_catalog(client, progress: Callable[[str], None] | None = None, batch: i
     ctx = _neighbor_ctx() if todo else {}
     done = 0
     for k in range(0, len(todo), batch):
+        if cancel:
+            cancel.check("intelligence")
         chunk = todo[k:k + batch]
         from . import budget
 
@@ -285,7 +311,7 @@ PB_SYSTEM = ("אתה מאמן עורכים. קיבלת מדריך חשיבה ק�
              "לחשוב עצמאית ולעצב שורטס: מבחן הוק, מבחן עצמאות (subtext), עקומת מתח רגשית, תזמון חיתוך לפיתיון תגובות, מסגור ויזואלי וכתוביות. שמור על המבנה וחדד לפי התובנות.")
 
 
-def synthesize(client, progress: Callable[[str], None] | None = None) -> list[str]:
+def synthesize(client, progress: Callable[[str], None] | None = None, *, cancel: CancelToken | None = None) -> list[str]:
     """Rebuild the guides whose catalog has items. A failing call leaves the previous file untouched (and is reported to the caller)."""
     say = progress or (lambda _t: None)
     ensure_playbook()
@@ -294,11 +320,15 @@ def synthesize(client, progress: Callable[[str], None] | None = None) -> list[st
     yt, tt = ch.read_catalog("youtube"), ch.read_catalog("tiktok")
 
     def step(name: str, make: Callable[[], str]) -> bool:
-        """One guide never blocks another: a failure is remembered, the rest still run. A budget stop ends everything at once."""
+        """One guide never blocks another: a failure is remembered, the rest still run. A budget stop or cancel ends everything at once."""
+        if cancel:
+            cancel.check("intelligence")
         try:
             ch.write_guide(name, make())
+        except Cancelled:
+            raise
         except EngineError as e:
-            if e.code in ("E_BUDGET_CAP_REACHED", "E_LOCAL_ONLY", "E_API_KEY_MISSING", "E_API_AUTH"):
+            if e.code in ("E_BUDGET_CAP_REACHED", "E_LOCAL_ONLY", "E_API_KEY_MISSING", "E_API_AUTH", "E_API_DAILY_QUOTA"):
                 raise
             log("intelligence", f"guide failed: {name}: {e.code}", level="ERROR", exc=e)
             errors.append(e)
@@ -307,15 +337,21 @@ def synthesize(client, progress: Callable[[str], None] | None = None) -> list[st
         return True
 
     if yt:
+        if cancel:
+            cancel.check("intelligence")
         say("מנתח את סגנון היוטיוב...")
-        titles = "\n".join(f"- {i.get('title', '')} ({i.get('view_count') or 0} צפיות)" for i in _top(yt, 80))
-        descs = "\n\n".join(f"### {i.get('title', '')}\n{str(i.get('description', ''))[:2200]}" for i in sorted(yt, key=lambda i: str(i.get("upload_date") or ""), reverse=True)[:5])
-        step("youtube_style_guide", lambda: client.generate(YT_SYSTEM, f"כותרות:\n{titles}\n\nתיאורים לדוגמה:\n{descs}", MdDoc).markdown)
+        titles = "\n".join(f"- {i.get('title', '')} ({i.get('view_count') or 0} צפיות" + (f", ★{r}" if (r := ch.effective_rating(i)) else "") + ")" for i in _top(yt, 80))
+        descs = "\n\n".join(f"### {i.get('title', '')}\n{fix_sub_confirmation(str(i.get('description', ''))[:2200])}" for i in sorted(yt, key=lambda i: str(i.get("upload_date") or ""), reverse=True)[:5])
+        step("youtube_style_guide", lambda: fix_sub_confirmation(client.generate(YT_SYSTEM, f"כותרות:\n{titles}\n\nתיאורים לדוגמה:\n{descs}", MdDoc).markdown))
     if tt:
+        if cancel:
+            cancel.check("intelligence")
         say("מנתח את שורטס הטיקטוק...")
         rows = "\n".join(f"- {str(i.get('title', ''))[:120]} | {_metrics(i)} | {str(i.get('transcript') or i.get('description') or '')[:350]}" for i in _top(tt, 40))
         ok = step("tiktok_shorts_insights", lambda: client.generate(TT_SYSTEM, f"סרטונים (כותרת | מדדים | תמלול):\n{rows}", MdDoc).markdown)
         if ok or _read("tiktok_shorts_insights"):
+            if cancel:
+                cancel.check("intelligence")
             say("מעדכן את מדריך החשיבה...")
             step("editor_thinking_playbook", lambda: client.generate(PB_SYSTEM, f"מדריך קיים:\n{_read('editor_thinking_playbook')}\n\nתובנות:\n{_read('tiktok_shorts_insights')}", MdDoc).markdown)
     if errors:
@@ -352,7 +388,8 @@ def chapter_digest(tr, dec, limit: int = DIGEST_CHARS) -> str:
 
 
 def top_titles() -> str:
-    """The channel's 5 best-rated real YouTube titles and 3 best TikTok hooks (with their stars): the model matches what actually worked."""
+    """The channel's 5 best-rated real YouTube titles and 3 best TikTok hooks (with their stars): the model matches what actually worked.
+    Plus up to 3 low-rated (1-2 stars) titles to steer away from."""
     rows = [(ch.effective_rating(i), i) for i in ch.catalog_all()]
     rows = [(r, i) for r, i in rows if r is not None and i.get("title")]
 
@@ -360,25 +397,31 @@ def top_titles() -> str:
         sel = sorted((x for x in rows if x[1]["platform"] == plat), key=lambda x: (-x[0], -(x[1].get("rel_views") or 0)))[:n]
         return [f"- ★{r} ״{str(i['title'])[:100]}״" for r, i in sel if r >= 3]
     yt, tt = best("youtube", 5), best("tiktok", 3)
+    bad = [f"- ★{r} ״{str(i['title'])[:80]}״" for r, i in sorted((x for x in rows if x[0] <= 2), key=lambda x: (x[0], x[1].get("rel_views") or 0))[:3]]
     if not yt and not tt:
         return ""
-    return ("כותרות אמיתיות שהצליחו בערוץ:\n" + "\n".join(yt) + ("\nהוקים מטיקטוק:\n" + "\n".join(tt) if tt else "")) + "\n\n"
+    return ("כותרות אמיתיות שהצליחו בערוץ:\n" + "\n".join(yt) + ("\nהוקים מטיקטוק:\n" + "\n".join(tt) if tt else "")
+            + ("\nכותרות שהצליחו פחות (להימנע מהסגנון):\n" + "\n".join(bad) if bad else "")) + "\n\n"
 
 
 def generate_ideas(client, persona, tr, dec) -> IdeasOut | None:
     n_ep, n_sh = persona.shorts.episode_title_ideas_count, persona.shorts.short_title_ideas_count
     if client is None or (n_ep == 0 and n_sh == 0 and not _read("youtube_style_guide")):
         return None
-    guide = _cut(_read("youtube_style_guide"), 3500) or "(אין עדיין מדריך סגנון: כתוב תקציר ענייני וקצר בעברית)"
+    guide = fix_sub_confirmation(_cut(_read("youtube_style_guide"), IDEAS_CHARS["youtube_style_guide"])) or "(אין עדיין מדריך סגנון: כתוב תקציר ענייני וקצר בעברית)"
+    extra = "".join(f"{h}:\n{_cut(t, IDEAS_CHARS[k])}\n\n" for k, h, t in (
+        ("tiktok_shorts_insights", "תובנות שורטס מטיקטוק", _read("tiktok_shorts_insights")),
+        ("editor_thinking_playbook", "איך לחשוב כעורך", _read("editor_thinking_playbook")),
+        ("editor_prompt", "הנחיית העורכת", (getattr(persona, "editor_prompt", "") or "").strip())) if t)
     digest = chapter_digest(tr, dec)
     chapters = "\n".join(f"- {c.get('title_he', '')}" for c in dec.chapters)
     shorts = "\n".join(f"{s.get('id', '')}: {s.get('title_he', '')} | {s.get('hook', '')}" for s in dec.shorts)
-    user = f"מדריך סגנון:\n{guide}\n\n{top_titles()}פרקים:\n{chapters}\n\nשורטס:\n{shorts}\n\nדגימת תמלול (לפי פרקים):\n{digest}"
+    user = f"מדריך סגנון:\n{guide}\n\n{extra}{top_titles()}פרקים:\n{chapters}\n\nשורטס:\n{shorts}\n\nדגימת תמלול (לפי פרקים):\n{digest}"
     out = client.generate(IDEAS_SYSTEM.format(n_ep=n_ep, n_sh=n_sh), user, IdeasOut)
     clean = lambda xs, n: list(dict.fromkeys(" ".join(x.split()) for x in xs if x and x.strip()))[:n]  # noqa: E731
     return IdeasOut(episode_title_ideas=clean(out.episode_title_ideas, n_ep),
                     short_title_ideas=[ShortIdeas(short_id=s.short_id, title_ideas=clean(s.title_ideas, n_sh)) for s in out.short_title_ideas],
-                    youtube_description=out.youtube_description.strip())
+                    youtube_description=fix_sub_confirmation(out.youtube_description.strip()))
 
 
 def apply_ideas(dec, ideas: IdeasOut | None) -> None:
@@ -396,5 +439,5 @@ def render_titles_txt(dec) -> str:
     L = ["רעיונות לכותרות לפודקאסט", *[f"{i}. {t}" for i, t in enumerate(dec.episode_title_ideas, 1)], ""]
     for s in dec.shorts:
         L += [f"{s.get('id', '')} — {s.get('title_he', '')}", *[f"  • {t}" for t in s.get("title_ideas", [])], ""]
-    L += ["תקציר ליוטיוב", dec.youtube_description or "", ""]
+    L += ["תקציר ליוטיוב", fix_sub_confirmation(dec.youtube_description or ""), ""]
     return "\n".join(L)

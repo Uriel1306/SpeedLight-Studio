@@ -5,6 +5,7 @@ import { Badge, Bidi, Button, Card, NumberField, NumberRange, Progress } from ".
 import { ExamplePicker } from "../components/settings/ExamplePicker";
 import { ModelPicker } from "../components/settings/ModelPicker";
 import { formatBytes } from "../i18n/he";
+import { isUrlSource, validateYoutubeVideoUrl } from "../lib/youtube";
 import { actions, nav, useApp } from "../stores/app";
 import { readiness } from "../stores/readiness";
 
@@ -13,12 +14,30 @@ export function Setup() {
   const { currentDir, projects, choices, inheritedFrom, keys, engine, inputCopy } = useApp();
   const [drawer, setDrawer] = useState(false);
   const [typed, setTyped] = useState("");
+  const [urlError, setUrlError] = useState<string | null>(null);
   const p = projects.find((x) => x.dir === currentDir) ?? null;
   const light = readiness({ summary: p, choices, keys, engineReady: engine.health === "ready", reportRequired: false, missingAssets: p?.missing_assets ?? [] });
   const videos = p?.inputs.filter((i) => i.kind === "video") ?? [];
   const copying = inputCopy !== null;
-  const pct = inputCopy && inputCopy.total > 0 ? (inputCopy.copied / inputCopy.total) * 100 : 0;
-  const addTyped = () => { if (typed.trim()) { void actions.importVideo(typed.trim().replace(/^"(.*)"$/, "$1")); setTyped(""); } };
+  const pct = inputCopy && inputCopy.total > 0 ? Math.min(100, Math.max(0, (inputCopy.copied / inputCopy.total) * 100)) : 0;
+  const addTyped = () => {
+    const raw = typed.trim().replace(/^"(.*)"$/, "$1");
+    if (!raw) return;
+    if (isUrlSource(raw)) {
+      const check = validateYoutubeVideoUrl(raw);
+      if (!check.ok) {
+        setUrlError(check.error);
+        return;
+      }
+      setUrlError(null);
+      void actions.importVideo(check.url);
+      setTyped("");
+      return;
+    }
+    setUrlError(null);
+    void actions.importVideo(raw);
+    setTyped("");
+  };
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6">
       <header className="flex items-center justify-between">
@@ -38,22 +57,29 @@ export function Setup() {
       <Card className="space-y-3">
         <h2 className="font-semibold">וידאו הפרק</h2>
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => void actions.pickVideo()} disabled={copying}>בחירת קובץ וידאו מהמחשב</Button>
-          <span className="text-[12px] text-slate-500">או הדביקו נתיב מלא:</span>
-          <input aria-label="נתיב לקובץ וידאו" dir="ltr" value={typed} disabled={copying} onChange={(e) => setTyped(e.target.value)}
-                 onKeyDown={(e) => { if (e.key === "Enter") addTyped(); }} placeholder="נתיב מלא לקובץ"
+          <Button onClick={() => { setUrlError(null); void actions.pickVideo(); }} disabled={copying}>בחירת קובץ וידאו מהמחשב</Button>
+          <span className="text-[12px] text-slate-500">או הדביקו נתיב / קישור <Bidi>YouTube</Bidi>:</span>
+          <input aria-label="נתיב לקובץ וידאו" dir="ltr" value={typed} disabled={copying} onChange={(e) => { setTyped(e.target.value); setUrlError(null); }}
+                 onKeyDown={(e) => { if (e.key === "Enter") addTyped(); }} placeholder="נתיב מלא לקובץ או קישור YouTube"
                  className="min-w-60 flex-1 rounded-md border border-ink-700 bg-ink-950 px-2 py-1 font-mono text-[12px]" />
           <Button variant="ghost" onClick={addTyped} disabled={copying || !typed.trim()}>הוספה</Button>
         </div>
-        <p className="text-[12px] text-slate-500">אפשר לבחור קובץ מכל תיקייה או כונן. העורכת תעתיק אותו אוטומטית לתיקיית input של הפרויקט, והקובץ המקורי לא משתנה.</p>
+        {urlError && <p role="alert" data-testid="setup-url-error" className="text-[12px] text-red-300">{urlError}</p>}
+        <p className="text-[12px] text-slate-500">אפשר לבחור קובץ מכל תיקייה או להדביק קישור לסרטון <Bidi>YouTube</Bidi> בודד. הקובץ יישמר בתיקיית input של הפרויקט.</p>
         {inputCopy && (
           <div role="status" aria-live="polite" data-testid="copy-progress" className="space-y-1.5 rounded-lg border border-ink-700 bg-ink-950 p-3 text-sm">
             <div className="flex items-center justify-between gap-2">
-              <span>מעתיק את <Bidi mono>{inputCopy.name || "הקובץ"}</Bidi> לתיקיית הפרויקט…</span>
+              <span>{inputCopy.phase === "download" ? <>מוריד את <Bidi mono>{inputCopy.name || "הסרטון"}</Bidi> מ-<Bidi>YouTube</Bidi>…</> : <>מעתיק את <Bidi mono>{inputCopy.name || "הקובץ"}</Bidi> לתיקיית הפרויקט…</>}</span>
               <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>
             </div>
-            <Progress percent={pct} />
-            <p className="text-[12px] text-slate-400"><Bidi mono>{formatBytes(inputCopy.copied)} / {formatBytes(inputCopy.total)}</Bidi> ({Math.round(pct)}%)</p>
+            {inputCopy.total > 0 ? (
+              <>
+                <Progress percent={pct} />
+                <p className="text-[12px] text-slate-400"><Bidi mono>{formatBytes(inputCopy.copied)} / {formatBytes(inputCopy.total)}</Bidi> ({Math.round(pct)}%)</p>
+              </>
+            ) : (
+              <p className="text-[12px] text-slate-400">{inputCopy.phase === "download" ? "מתחבר ל-YouTube ומוריד את הווידאו…" : ""}</p>
+            )}
           </div>
         )}
         {videos.length === 0 && !copying && <p className="text-sm text-red-300">עדיין לא נבחר וידאו. בחרו קובץ כדי להמשיך.</p>}
@@ -97,7 +123,7 @@ export function Setup() {
       </Card>
 
       <div className="sticky bottom-0 flex items-center justify-between gap-4 rounded-lg border border-ink-700 bg-ink-900 p-4">
-        <p data-testid="readiness" aria-live="polite" className={light.ok && !copying ? "text-green-300" : "text-red-300"}>{copying ? "🔴 הקובץ עדיין מועתק. המתינו לסיום" : light.message}</p>
+        <p data-testid="readiness" aria-live="polite" className={light.ok && !copying ? "text-green-300" : "text-red-300"}>{copying ? (inputCopy?.phase === "download" ? "🔴 מוריד את הווידאו מ-YouTube. המתינו לסיום" : "🔴 הקובץ עדיין מועתק. המתינו לסיום") : light.message}</p>
         <Button disabled={!light.ok || copying} onClick={() => void actions.start()}>התחלת עיבוד</Button>
       </div>
       <ReadOnlyFileViewer />

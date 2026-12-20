@@ -33,9 +33,39 @@ async function mountWithProject(over: Record<string, unknown> = {}) {
 }
 
 describe("Hub workspace warnings", () => {
-  it("warns when the workspace is inside a cloud-sync folder", async () => {
+  it("warns softly when the workspace is inside a cloud-sync folder without blocking, and persists dismissal per workspace", async () => {
     await mountWithProject();
     await emit({ type: "workspace_info", path: "C:/Users/x/OneDrive/ws", workspace_id: "w", marker_present: true, created_marker: false, cloud_sync: "OneDrive" });
+    expect(screen.getByRole("alert").textContent).toContain("OneDrive");
+    expect(screen.getByRole("button", { name: "+ פתיחת פרויקט חדש" })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "הסתר התראה" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem("ps.dismissedCloudSync") || "[]")).toEqual(["C:/Users/x/OneDrive/ws"]);
+
+    // Navigating away and back keeps the notice dismissed for the same workspace
+    await act(async () => { nav.go("settings"); });
+    await act(async () => { nav.go("hub"); });
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // A different cloud-sync workspace path still shows the notice
+    await emit({ type: "workspace_info", path: "C:/Users/x/OneDrive/other", workspace_id: "w2", marker_present: true, created_marker: false, cloud_sync: "OneDrive" });
+    expect(screen.getByRole("alert").textContent).toContain("OneDrive");
+  });
+
+  it("cleans quotes and BiDi marks in manual Hub connect and clears stale E_WORKSPACE_NOT_FOUND on success", async () => {
+    await mountWithProject();
+    await emit({ type: "error", job: null, re: "ws-manual", code: "E_WORKSPACE_NOT_FOUND", he_message: "תיקיית סביבת העבודה לא נמצאה", retryable: true, details: {} });
+    expect(screen.getByTestId("toast").textContent).toContain("תיקיית סביבת העבודה לא נמצאה");
+
+    const pathInput = screen.getByLabelText("נתיב תיקיית עבודה");
+    fireEvent.change(pathInput, { target: { value: '\u202a"C:\\Users\\עוזר\\OneDrive\\פרויקטים"\u200f' } });
+    fireEvent.click(screen.getByRole("button", { name: "חיבור" }));
+    await flush();
+    expect(bridge.commands("workspace_connect").at(-1)).toMatchObject({ path: "C:\\Users\\עוזר\\OneDrive\\פרויקטים", create_marker: true });
+    expect(screen.queryByTestId("toast")).toBeNull();
+
+    await emit({ type: "workspace_info", path: "C:/Users/עוזר/OneDrive/פרויקטים", workspace_id: "w3", marker_present: true, created_marker: false, cloud_sync: "OneDrive" });
+    expect(useApp.getState().lastError).toBeNull();
     expect(screen.getByRole("alert").textContent).toContain("OneDrive");
   });
 });
@@ -989,6 +1019,317 @@ describe("More Shorts for a finished episode (M17)", () => {
       expect(JSON.parse(localStorage.getItem("ps.session")!).screen).toBe("settings");
       act(() => nav.go("hub"));
       expect(JSON.parse(localStorage.getItem("ps.session")!)).toMatchObject({ projectDir: null, screen: "hub" });
+    });
+
+    it("startup auto-reconnect failure resets missing saved workspace cleanly without flashing E_WORKSPACE_NOT_FOUND", async () => {
+      localStorage.setItem("ps.session", JSON.stringify({ workspace: "C:/missing/ws", projectDir: "C:/missing/ws/ep1", screen: "setup" }));
+      render(<App splash={false} />);
+      await flush();
+      await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+      await wait(450);
+      const req = bridge.commands("workspace_connect")[0] as Record<string, unknown>;
+      expect(req).toMatchObject({ path: "C:/missing/ws" });
+      await emit({ type: "error", job: null, re: req["id"], code: "E_WORKSPACE_NOT_FOUND", he_message: "תיקיית סביבת העבודה לא נמצאה", retryable: true, details: {} });
+      await flush();
+      expect(useApp.getState().lastError).toBeNull();
+      expect(screen.queryByTestId("toast")).toBeNull();
+      expect(useApp.getState().workspace.path).toBeNull();
+      expect(useApp.getState().projectsLoaded).toBe(true);
+      expect(screen.getByTestId("welcome")).toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem("ps.session")!).workspace).toBeNull();
+    });
+
+    it("ignores a late startup auto-reconnect error if the user already connected to another workspace", async () => {
+      localStorage.setItem("ps.session", JSON.stringify({ workspace: "C:/missing/ws", projectDir: null, screen: "hub" }));
+      render(<App splash={false} />);
+      await flush();
+      await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+      await wait(450);
+      const restoreReq = bridge.commands("workspace_connect")[0] as Record<string, unknown>;
+
+      await act(async () => { await actions.connect("C:/Users/עוזר/OneDrive/פרקים"); });
+      await emit({ type: "workspace_info", path: "C:/Users/עוזר/OneDrive/פרקים", workspace_id: "w-od", marker_present: true, created_marker: false, cloud_sync: "OneDrive" });
+      await emit({ type: "error", job: null, re: restoreReq["id"], code: "E_WORKSPACE_NOT_FOUND", he_message: "תיקיית סביבת העבודה לא נמצאה", retryable: true, details: {} });
+      await flush();
+      expect(useApp.getState().lastError).toBeNull();
+      expect(useApp.getState().workspace.path).toBe("C:/Users/עוזר/OneDrive/פרקים");
+      expect(JSON.parse(localStorage.getItem("ps.session")!).workspace).toBe("C:/Users/עוזר/OneDrive/פרקים");
+    });
+
+    it("cancels the 400ms startup restore timer when the user connects manually and preserves project/screen for dirty saved paths", async () => {
+      localStorage.setItem("ps.session", JSON.stringify({ workspace: '\u202a"C:/ws"\u200f', projectDir: "C:/ws/פרק 81", screen: "settings" }));
+      render(<App splash={false} />);
+      await flush();
+      await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
+
+      // Manual connect within the 400ms window cancels the stale timer even before workspace_info arrives
+      await act(async () => { await actions.connect("C:/ws"); });
+      await wait(450);
+      expect(bridge.commands("workspace_connect")).toHaveLength(1);
+      await emit({ type: "workspace_info", path: "C:/ws", workspace_id: "w", marker_present: true, created_marker: false });
+      await emit({ type: "projects", root: "C:/ws", items: [summary()] });
+      await flush();
+      expect(useApp.getState().currentDir).toBe("C:/ws/פרק 81");
+      expect(useApp.getState().screen).toBe("settings");
+    });
+  });
+
+  describe("Settings Full Auto Setup card", () => {
+    async function openSettings() {
+      await mountWithProject();
+      act(() => nav.go("settings"));
+      await flush();
+    }
+
+    it("triggers full_auto_setup, disables the button while running, shows live download progress and cancel button, and completes with missing-key notice", async () => {
+      await openSettings();
+      const card = screen.getByTestId("auto-setup-card");
+      const btn = within(card).getByRole("button", { name: "הגדרה וסנכרון אוטומטי מלא" });
+      expect(btn).toBeEnabled();
+
+      fireEvent.click(btn);
+      await flush();
+      const sent = bridge.commands("full_auto_setup");
+      expect(sent).toHaveLength(1);
+      const reqId = (sent[0] as Record<string, unknown>)["id"] as string;
+      expect(btn).toBeDisabled();
+      expect(within(card).getByRole("button", { name: "ביטול" })).toBeInTheDocument();
+
+      await emit({
+        type: "auto_setup_progress", re: reqId, step: "model", step_index: 2, total_steps: 4,
+        text_he: "מוריד מודל תמלול (50%)…", done_bytes: 524_288_000, total_bytes: 1_048_576_000,
+        steps: [
+          { id: "cleanup", label_he: "ניקוי קבצים זמניים ואיפוס מצב סנכרון", status: "done", detail_he: "הסביבה נקייה" },
+          { id: "model", label_he: "הורדת מודל תמלול", status: "running", detail_he: "" },
+          { id: "sync", label_he: "סנכרון פלייליסטים מ-YouTube ו-TikTok", status: "pending", detail_he: "" },
+          { id: "insights", label_he: "הפקת תובנות AI", status: "pending", detail_he: "" },
+        ],
+      });
+      expect(within(card).getByTestId("auto-setup-progress").textContent).toContain("מוריד מודל תמלול (50%)");
+      expect(within(card).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+
+      await emit({
+        type: "auto_setup_done", re: reqId, ok: true,
+        he_message: "ההגדרה והסנכרון הושלמו (שלבים 1–3). הפקת תובנות AI דולגה עד להזנת מפתח Gemini.",
+        steps: [
+          { id: "cleanup", label_he: "ניקוי קבצים זמניים ואיפוס מצב סנכרון", status: "done", detail_he: "הסביבה נקייה" },
+          { id: "model", label_he: "הורדת מודל תמלול", status: "done", detail_he: "המודל מוכן" },
+          { id: "sync", label_he: "סנכרון פלייליסטים מ-YouTube ו-TikTok", status: "done", detail_he: "נוספו 3 סרטונים" },
+          { id: "insights", label_he: "הפקת תובנות AI", status: "skipped", detail_he: "דולג — לא הוזן מפתח Gemini API בהגדרות" },
+        ],
+        cleaned_parts: 1, reset_failures: 2, model_downloaded: true, synced_new: 3, synced_youtube: 1, synced_tiktok: 2,
+        synced_failed: 0, guides_written: [], rated_count: 0, ai_skipped_no_key: true, warnings: ["W_AI_SKIPPED_NO_KEY"], errors: [],
+      });
+      expect(btn).toBeEnabled();
+      expect(within(card).getByTestId("auto-setup-no-key").textContent).toContain("Gemini API");
+      expect(within(card).getByTestId("auto-setup-step-sync").textContent).toContain("נוספו 3 סרטונים");
+    });
+
+    it("cancels and handles failure cleanly via ErrorBanner", async () => {
+      await openSettings();
+      const card = screen.getByTestId("auto-setup-card");
+      fireEvent.click(within(card).getByRole("button", { name: "הגדרה וסנכרון אוטומטי מלא" }));
+      await flush();
+      const reqId = (bridge.commands("full_auto_setup")[0] as Record<string, unknown>)["id"] as string;
+      fireEvent.click(within(card).getByRole("button", { name: "ביטול" }));
+      await flush();
+      expect(bridge.commands("cancel")).toHaveLength(1);
+
+      await emit({ type: "error", job: null, re: reqId, code: "E_MODEL_DOWNLOAD", he_message: "הורדת המודל נכשלה", retryable: true, technical_detail: "timeout", details: {} });
+      expect(within(card).getByTestId("auto-setup-error").textContent).toContain("הורדת המודל נכשלה");
+      expect(within(card).getByRole("button", { name: "הגדרה וסנכרון אוטומטי מלא" })).toBeEnabled();
+    });
+
+    it("marks step 1 as error cleanly if sending full_auto_setup fails immediately", async () => {
+      await openSettings();
+      bridge.send = async () => { throw new TransportError(); };
+      const card = screen.getByTestId("auto-setup-card");
+      fireEvent.click(within(card).getByRole("button", { name: "הגדרה וסנכרון אוטומטי מלא" }));
+      await flush();
+      expect(within(card).getByTestId("auto-setup-step-cleanup").textContent).toContain("שגיאה");
+      expect(within(card).getByTestId("auto-setup-error")).toBeInTheDocument();
+      expect(useApp.getState().autoSetup.running).toBe(false);
+    });
+  });
+
+  describe("Actionable Hebrew quota & auth alerts", () => {
+    it("global toast shows direct Settings API button on E_API_DAILY_QUOTA and dismisses cleanly", async () => {
+      await mountWithProject();
+      await emit({ type: "error", job: null, re: "cmd-1", code: "E_API_DAILY_QUOTA", he_message: "מכסת ה-AI היומית נוצלה", retryable: true, details: {} });
+      const toast = screen.getByTestId("toast");
+      expect(toast.textContent).toContain("מכסת ה-AI היומית נוצלה");
+      fireEvent.click(within(toast).getByRole("button", { name: "הגדרות מפתח API" }));
+      await flush();
+      expect(useApp.getState().screen).toBe("settings");
+      expect(screen.queryByTestId("toast")).toBeNull();
+    });
+
+    it("Processing screen shows direct Settings API button and resume label on E_API_DAILY_QUOTA", async () => {
+      await mountWithProject();
+      await act(async () => { await nav.open("C:/ws/פרק 81"); });
+      act(() => useApp.setState({ keys: { gemini: true, anthropic: false } }));
+      fireEvent.click(screen.getByRole("button", { name: "התחלת עיבוד" }));
+      await flush();
+      await emit({ type: "job_accepted", job: "j1", stages: ["ingest", "transcribe", "decide", "review", "optimize", "export"], memory_tier: "standard", warnings: [] });
+      await emit({ type: "error", job: "j1", stage: "decide", code: "E_API_DAILY_QUOTA", he_message: "מכסת ה-AI היומית נוצלה", retryable: true, details: {} });
+      const card = screen.getByTestId("error-card");
+      expect(within(card).getByRole("button", { name: "המשך מהנקודה שבה נעצר" })).toBeInTheDocument();
+      fireEvent.click(within(card).getByRole("button", { name: "הגדרות מפתח API" }));
+      await flush();
+      expect(useApp.getState().screen).toBe("settings");
+    });
+
+    it("LearningHub surfaces E_API_DAILY_QUOTA via learning-error banner with Settings API shortcut", async () => {
+      await mountWithProject();
+      act(() => nav.go("learning"));
+      await flush();
+      await emit({ type: "learning_catalog", items: [{ id: "v1", platform: "youtube", url: "https://youtu.be/v1", title: "פרק", ai_rating: null, editor_rating: null }], total: 1, youtube: 1, tiktok: 0, rated: 0 });
+      fireEvent.click(screen.getByRole("button", { name: /דרג ונתח עם/ }));
+      await flush();
+      const cmdId = (bridge.commands("rate_catalog_videos")[0] as Record<string, unknown>)["id"] as string;
+      await emit({ type: "error", job: null, re: cmdId, code: "E_API_DAILY_QUOTA", he_message: "מכסת ה-AI היומית נוצלה", retryable: true, details: {} });
+      const errBanner = screen.getByTestId("learning-error");
+      expect(errBanner.textContent).toContain("מכסת ה-AI היומית נוצלה");
+      expect(screen.queryByTestId("toast")).toBeNull();                                      // inline error suppresses duplicate top toast
+      fireEvent.click(within(errBanner).getByRole("button", { name: "הגדרות מפתח API" }));
+      await flush();
+      expect(useApp.getState().screen).toBe("settings");
+    });
+
+    it("dismissing Processing error via Settings shortcut clears toast, saveKey clears stale quota errors, and budget banner never flips to learning-error", async () => {
+      await mountWithProject();
+      await act(async () => { await nav.open("C:/ws/פרק 81"); });
+      act(() => useApp.setState({ keys: { gemini: true, anthropic: false } }));
+      fireEvent.click(screen.getByRole("button", { name: "התחלת עיבוד" }));
+      await flush();
+      await emit({ type: "job_accepted", job: "j2", stages: ["ingest", "transcribe", "decide", "review", "optimize", "export"], memory_tier: "standard", warnings: [] });
+      await emit({ type: "error", job: "j2", stage: "decide", code: "E_API_DAILY_QUOTA", he_message: "מכסת ה-AI היומית נוצלה", retryable: true, details: {} });
+      fireEvent.click(within(screen.getByTestId("error-card")).getByRole("button", { name: "הגדרות מפתח API" }));
+      await flush();
+      expect(useApp.getState().screen).toBe("settings");
+      expect(screen.queryByTestId("toast")).toBeNull();
+
+      act(() => useApp.setState((s) => ({
+        lastError: { code: "E_API_DAILY_QUOTA", he_message: "מכסה", re: null },
+        intel: { ...s.intel, error: { code: "E_API_DAILY_QUOTA", he_message: "מכסה", technical: null } },
+        autoSetup: { ...s.autoSetup, error: { code: "E_API_DAILY_QUOTA", he_message: "מכסה", technical: null } },
+      })));
+      expect(await actions.saveKey("gemini", "AIza-new")).toBe(true);
+      expect(useApp.getState().lastError).toBeNull();
+      expect(useApp.getState().intel.error).toBeNull();
+      expect(useApp.getState().autoSetup.error).toBeNull();
+
+      act(() => nav.go("learning"));
+      await flush();
+      await emit({ type: "learning_catalog", items: [{ id: "v1", platform: "youtube", url: "https://youtu.be/v1", title: "פרק", ai_rating: null, editor_rating: null }], total: 1, youtube: 1, tiktok: 0, rated: 0 });
+      fireEvent.click(screen.getByRole("button", { name: /דרג ונתח עם/ }));
+      await flush();
+      const rateId = (bridge.commands("rate_catalog_videos")[0] as Record<string, unknown>)["id"] as string;
+      await emit({ type: "error", job: null, re: rateId, code: "E_BUDGET_CAP_REACHED", he_message: "הגעת לתקרת התקציב", retryable: false, details: {} });
+      expect(screen.getByTestId("learning-budget")).toBeInTheDocument();
+      act(() => actions.dismissError());
+      expect(screen.getByTestId("learning-budget")).toBeInTheDocument();
+      expect(screen.queryByTestId("learning-error")).toBeNull();
+    });
+
+    it("AutoSetupCard shows live Step 3 percentage + progressbar, Copy Error includes details fallback, and IntelligenceSection refreshes open TikTok tab after sync", async () => {
+      const writeText = vi.fn(async () => undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+      await mountWithProject();
+      act(() => nav.go("settings"));
+      await flush();
+
+      // 1) Step 3 live percentage + progressbar inside AutoSetupCard
+      const card = screen.getByTestId("auto-setup-card");
+      fireEvent.click(within(card).getByRole("button", { name: "הגדרה וסנכרון אוטומטי מלא" }));
+      await flush();
+      const reqId = (bridge.commands("full_auto_setup")[0] as Record<string, unknown>)["id"] as string;
+      await emit({
+        type: "auto_setup_progress", re: reqId, step: "sync", step_index: 3, total_steps: 4,
+        text_he: "סורק 2/5 פלייליסטים (40%)...", done_items: 2, total_items: 5, percent: 40,
+        steps: [
+          { id: "cleanup", label_he: "ניקוי קבצים זמניים ואיפוס מצב סנכרון", status: "done", detail_he: "הסביבה נקייה" },
+          { id: "model", label_he: "הורדת מודל תמלול", status: "done", detail_he: "מוכן" },
+          { id: "sync", label_he: "סנכרון פלייליסטים מ-YouTube ו-TikTok", status: "running", detail_he: "סורק 2/5 פלייליסטים (40%)..." },
+          { id: "insights", label_he: "הפקת תובנות AI", status: "pending", detail_he: "" },
+        ],
+      });
+      expect(within(card).getByTestId("auto-setup-percent").textContent).toContain("2/5 (40%)");
+      const syncRow = within(card).getByTestId("auto-setup-step-sync");
+      expect(syncRow.textContent).toContain("40%");
+      expect(within(syncRow).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
+
+      // 2) E_PROTOCOL with technical_detail=null still exposes details in ErrorBanner and copies it
+      await emit({
+        type: "error", job: null, re: reqId, code: "E_PROTOCOL",
+        he_message: "הודעה לא תקינה בין הממשק למנוע", retryable: false,
+        details: { reason: ": union_tag_invalid" }, technical_detail: null,
+      });
+      const errCard = within(card).getByTestId("auto-setup-error");
+      expect(within(errCard).getByTestId("technical-detail").textContent).toContain("union_tag_invalid");
+      fireEvent.click(within(errCard).getByRole("button", { name: "העתק שגיאה" }));
+      await flush();
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining("union_tag_invalid"));
+
+      // 3) IntelligenceSection refreshes an already-open TikTok insights tab when status updates after first sync
+      await emit({
+        type: "intelligence_status", busy: false, youtube_items: 1, tiktok_items: 0, synced_at: "2026-12-20T10:00:00Z", sources: [],
+        files: [
+          { name: "youtube_style_guide", exists: true, mtime: 1 },
+          { name: "tiktok_shorts_insights", exists: false, mtime: null },
+          { name: "editor_thinking_playbook", exists: true, mtime: 1 },
+        ],
+      });
+      await flush();
+      fireEvent.click(screen.getByRole("tab", { name: /תובנות שורטס מטיקטוק/ }));
+      await flush();
+      const readsBefore = bridge.commands("read_intelligence_file").filter((c) => c["name"] === "tiktok_shorts_insights").length;
+      await emit({
+        type: "intelligence_status", busy: false, youtube_items: 1, tiktok_items: 21, synced_at: "2026-12-20T10:05:00Z", sources: [],
+        files: [
+          { name: "youtube_style_guide", exists: true, mtime: 1 },
+          { name: "tiktok_shorts_insights", exists: true, mtime: 2 },
+          { name: "editor_thinking_playbook", exists: true, mtime: 2 },
+        ],
+      });
+      await flush();
+      const readsAfter = bridge.commands("read_intelligence_file").filter((c) => c["name"] === "tiktok_shorts_insights").length;
+      expect(readsAfter).toBe(readsBefore + 1);
+    });
+
+    it("LearningHub resolves local cached TikTok thumbnails via fileUrl, sets no-referrer, preserves YouTube URLs, and recovers from broken images on refresh", async () => {
+      bridge.fileUrl = async (p: string) => `http://asset.localhost/${encodeURIComponent(p)}`;
+      await mountWithProject();
+      act(() => nav.go("learning"));
+      await flush();
+      await emit({
+        type: "learning_catalog", total: 2, youtube: 1, tiktok: 1, rated: 0,
+        items: [
+          { id: "tt1", platform: "tiktok", url: "https://www.tiktok.com/@a/video/tt1", title: "טיק מקומי", thumbnail_url: "C:/app/profiles/channel_intelligence/thumbs/tiktok_tt1.webp", upload_date: "20261220", duration_sec: 30, view_count: 100, like_count: 10, comment_count: 1, engagement_rate: 0.1, ai_rating: null, ai_explanation: null, editor_rating: null, editor_note: null },
+          { id: "yt1", platform: "youtube", url: "https://www.youtube.com/watch?v=yt1", title: "יוטיוב", thumbnail_url: "https://i.ytimg.com/vi/yt1/hqdefault.jpg", upload_date: "20261219", duration_sec: 600, view_count: 500, like_count: 20, comment_count: 2, engagement_rate: 0.04, ai_rating: null, ai_explanation: null, editor_rating: null, editor_note: null },
+        ],
+      });
+      await flush();
+      const rows = screen.getAllByTestId("learning-row");
+      const ttImg = rows[0]!.querySelector("img")!;
+      const ytImg = rows[1]!.querySelector("img")!;
+      expect(ttImg.getAttribute("src")).toContain("http://asset.localhost/");
+      expect(ttImg.getAttribute("referrerpolicy")).toBe("no-referrer");
+      expect(ytImg.getAttribute("src")).toBe("https://i.ytimg.com/vi/yt1/hqdefault.jpg");
+      expect(ytImg.getAttribute("referrerpolicy")).toBe("no-referrer");
+
+      // Simulate broken thumbnail -> fallback shown -> catalog refresh with new local path recovers image
+      fireEvent.error(ttImg);
+      expect(within(rows[0]!).getByTestId("thumb-fallback")).toBeInTheDocument();
+      await emit({
+        type: "learning_catalog", total: 2, youtube: 1, tiktok: 1, rated: 0,
+        items: [
+          { id: "tt1", platform: "tiktok", url: "https://www.tiktok.com/@a/video/tt1", title: "טיק מקומי", thumbnail_url: "C:/app/profiles/channel_intelligence/thumbs/tiktok_tt1.jpg", upload_date: "20261220", duration_sec: 30, view_count: 100, like_count: 10, comment_count: 1, engagement_rate: 0.1, ai_rating: null, ai_explanation: null, editor_rating: null, editor_note: null },
+          { id: "yt1", platform: "youtube", url: "https://www.youtube.com/watch?v=yt1", title: "יוטיוב", thumbnail_url: "https://i.ytimg.com/vi/yt1/hqdefault.jpg", upload_date: "20261219", duration_sec: 600, view_count: 500, like_count: 20, comment_count: 2, engagement_rate: 0.04, ai_rating: null, ai_explanation: null, editor_rating: null, editor_note: null },
+        ],
+      });
+      await flush();
+      expect(rows[0]!.querySelector("img")?.getAttribute("src")).toContain("tiktok_tt1.jpg");
     });
   });
 });

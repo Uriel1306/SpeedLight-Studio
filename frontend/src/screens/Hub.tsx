@@ -5,7 +5,18 @@ import { ProjectCard } from "../components/hub/ProjectCard";
 import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
 import { Bidi, Button, Loading, Skeleton } from "../components/common/ui";
 import { APP_NAME, formatBytes } from "../i18n/he";
-import { actions, nav, useApp } from "../stores/app";
+import { actions, cleanWorkspacePath, nav, storage, useApp } from "../stores/app";
+
+const DISMISSED_CLOUD_KEY = "ps.dismissedCloudSync";
+
+function readDismissed(): string[] {
+  try {
+    const raw = JSON.parse(storage().getItem(DISMISSED_CLOUD_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 function CardSkeleton() {
   return (
@@ -20,6 +31,19 @@ export function Hub() {
   const { workspace, projects, projectsLoaded, lastCleaned, engine } = useApp();
   const [manual, setManual] = useState("");
   const [playing, setPlaying] = useState<PlayTarget | null>(null);
+  const [dismissed, setDismissed] = useState<string[]>(readDismissed);
+  const showCloudNotice = Boolean(workspace.cloudSync && workspace.path && !dismissed.includes(workspace.path));
+  const dismissCloudNotice = () => {
+    const p = workspace.path;
+    if (!p) return;
+    const next = [...new Set([...dismissed, p])];
+    setDismissed(next);
+    try {
+      storage().setItem(DISMISSED_CLOUD_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore storage failure */
+    }
+  };
   const loading = Boolean(workspace.path) && !projectsLoaded && engine.health !== "down";
   const sorted = [...projects].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
   return (
@@ -34,7 +58,7 @@ export function Hub() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" onClick={() => void actions.pickWorkspace()}>{workspace.path ? "החלפת תיקייה" : "בחירת תיקיית עבודה"}</Button>
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (manual.trim()) void actions.connect(manual.trim()); }}>
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const p = cleanWorkspacePath(manual); if (p) void actions.connect(p); }}>
             <input aria-label="נתיב תיקיית עבודה" dir="ltr" value={manual} onChange={(e) => setManual(e.target.value)} placeholder={"C:\\Podcasts"}
                    className="w-52 px-2.5 py-1.5 text-[12px]" />
             <Button variant="ghost" type="submit">חיבור</Button>
@@ -42,7 +66,12 @@ export function Hub() {
         </div>
       </header>
       {lastCleaned && <p role="status" className="text-sm text-green-300">שוחררו <Bidi mono>{formatBytes(lastCleaned.freed)}</Bidi> של קבצי ביניים. התמלול והתוצרים נשמרו.</p>}
-      {workspace.cloudSync && <p role="alert" className="rounded-lg bg-yellow-500/10 p-3 text-sm text-yellow-200 ring-1 ring-inset ring-yellow-400/20">תיקיית העבודה נמצאת בתוך תיקייה מסונכרנת ({workspace.cloudSync}). סנכרון בזמן עיבוד עלול לפגום בקבצים גדולים. מומלץ לבחור תיקייה מקומית או להשהות את הסנכרון.</p>}
+      {showCloudNotice && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-yellow-500/10 p-3 text-sm text-yellow-200 ring-1 ring-inset ring-yellow-400/20">
+          <p>תיקיית העבודה נמצאת תחת <Bidi>{workspace.cloudSync}</Bidi>. ניתן לעבוד כרגיל — אם סנכרון הענן פעיל, מומלץ להשהות אותו בזמן עיבוד קבצי וידאו גדולים.</p>
+          <Button variant="ghost" aria-label="הסתר התראה" onClick={dismissCloudNotice}>הבנתי</Button>
+        </div>
+      )}
       {playing && <OutputPlayer target={playing} onClose={() => setPlaying(null)} />}
       {loading ? (
         <Loading label="טוען פרויקטים">

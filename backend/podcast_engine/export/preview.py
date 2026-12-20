@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 from ..core import encoders
+from ..core.atomic import replace_with_retry
 from ..core.encoders import h264_args
 from ..core.errors import EngineError
 from ..core.procs import run_ffmpeg
@@ -48,7 +49,7 @@ def _render(src: Path, src_in: float, src_out: float, out: Path, cancel=None) ->
         run_ffmpeg(["-ss", f"{src_in:.3f}", "-t", f"{src_out - src_in:.3f}", "-i", str(src), "-vf", encoders.lanczos_scale(-2, 480),
                     *h264_args("preview"), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
                     "-movflags", "+faststart", "-f", "mp4", str(tmp)], cancel=cancel)
-        os.replace(tmp, out)
+        replace_with_retry(tmp, out)
     finally:
         tmp.unlink(missing_ok=True)
 

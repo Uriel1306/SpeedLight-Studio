@@ -40,6 +40,8 @@ export type Event =
   | IntelligenceProgress
   | IntelligenceDone
   | IntelligenceFileEv
+  | AutoSetupProgress
+  | AutoSetupDone
   | AssetsMapEv
   | AssetsMapSaved
   | JobAccepted
@@ -423,6 +425,7 @@ export type CopiedBytes = number;
 export type Id28 = string | null;
 export type Job25 = string | null;
 export type Name2 = string;
+export type Phase = "copy" | "download";
 export type ProjectDir3 = string;
 export type Re25 = string | null;
 export type TotalBytes2 = number;
@@ -548,6 +551,7 @@ export type Total2 = number;
 export type Ts36 = string | null;
 export type Type36 = "intelligence_progress";
 export type V36 = number;
+export type Errors2 = string[];
 export type Failed1 = number;
 export type HeMessage = string;
 export type Id40 = string | null;
@@ -571,123 +575,164 @@ export type Text2 = string;
 export type Ts38 = string | null;
 export type Type38 = "intelligence_file";
 export type V38 = number;
-export type Errors2 = {
-  [k: string]: unknown;
-}[];
+export type DoneBytes1 = number | null;
+export type DoneItems = number | null;
 export type Id42 = string | null;
-export type IsDefault1 = boolean;
 export type Job39 = string | null;
-export type Parsed1 = {
-  [k: string]: unknown;
-} | null;
+export type Percent1 = number | null;
 export type Re39 = string | null;
-export type Scope1 = string;
+export type Step = "cleanup" | "model" | "sync" | "insights";
+export type StepIndex = number;
+export type DetailHe = string;
+export type Id43 = "cleanup" | "model" | "sync" | "insights";
+export type LabelHe = string;
+export type Status = "pending" | "running" | "done" | "skipped" | "error";
+export type Steps = AutoSetupStepView[];
+export type TextHe3 = string;
+export type TotalBytes3 = number | null;
+export type TotalItems = number | null;
+export type TotalSteps = number;
 export type Ts39 = string | null;
-export type Type39 = "assets_map";
+export type Type39 = "auto_setup_progress";
 export type V39 = number;
-export type YamlText1 = string;
-export type Id43 = string | null;
-export type Job40 = string | null;
-export type Path9 = string;
-export type Re40 = string | null;
-export type Sha2561 = string;
-export type Ts40 = string | null;
-export type Type40 = "assets_map_saved";
-export type V40 = number;
+export type AiSkippedNoKey = boolean;
+export type CleanedParts = number;
+export type Errors3 = string[];
+export type GuidesWritten = string[];
+export type HeMessage1 = string;
 export type Id44 = string | null;
-export type Job41 = string | null;
-export type MemoryTier1 = string;
-export type Re41 = string | null;
-export type Stages = string[];
-export type Ts41 = string | null;
-export type Type41 = "job_accepted";
-export type V41 = number;
-export type Warnings3 = {
+export type Job40 = string | null;
+export type ModelDownloaded = boolean;
+export type Ok2 = boolean;
+export type RatedCount = number;
+export type Re40 = string | null;
+export type ResetFailures = number;
+export type Steps1 = AutoSetupStepView[];
+export type SyncedFailed = number;
+export type SyncedNew = number;
+export type SyncedTiktok = number;
+export type SyncedYoutube = number;
+export type Ts40 = string | null;
+export type Type40 = "auto_setup_done";
+export type V40 = number;
+export type Warnings3 = string[];
+export type Errors4 = {
   [k: string]: unknown;
 }[];
 export type Id45 = string | null;
-export type Job42 = string | null;
-export type Re42 = string | null;
-export type Stage1 = string;
-export type Status = "started" | "done" | "skipped_cached" | "failed";
-export type Ts42 = string | null;
-export type Type42 = "stage";
-export type V42 = number;
-export type DetailCode = string | null;
-export type EtaSec = number | null;
+export type IsDefault1 = boolean;
+export type Job41 = string | null;
+export type Parsed1 = {
+  [k: string]: unknown;
+} | null;
+export type Re41 = string | null;
+export type Scope1 = string;
+export type Ts41 = string | null;
+export type Type41 = "assets_map";
+export type V41 = number;
+export type YamlText1 = string;
 export type Id46 = string | null;
-export type Job43 = string | null;
-export type Model = string | null;
-export type Percent1 = number;
-export type Re43 = string | null;
-export type RssMb = number | null;
-export type Stage2 = string;
-export type Ts43 = string | null;
-export type Type43 = "progress";
-export type V43 = number;
+export type Job42 = string | null;
+export type Path9 = string;
+export type Re42 = string | null;
+export type Sha2561 = string;
+export type Ts42 = string | null;
+export type Type42 = "assets_map_saved";
+export type V42 = number;
 export type Id47 = string | null;
+export type Job43 = string | null;
+export type MemoryTier1 = string;
+export type Re43 = string | null;
+export type Stages = string[];
+export type Ts43 = string | null;
+export type Type43 = "job_accepted";
+export type V43 = number;
+export type Warnings4 = {
+  [k: string]: unknown;
+}[];
+export type Id48 = string | null;
 export type Job44 = string | null;
 export type Re44 = string | null;
-export type Stage3 = string;
-export type TextHe3 = string;
+export type Stage1 = string;
+export type Status1 = "started" | "done" | "skipped_cached" | "failed";
 export type Ts44 = string | null;
-export type Type44 = "live_thought";
+export type Type44 = "stage";
 export type V44 = number;
-export type Code = string;
-export type Id48 = string | null;
-export type Job45 = string | null;
-export type Level = "info" | "warn";
-export type Re45 = string | null;
-export type Ts45 = string | null;
-export type Type45 = "log";
-export type V45 = number;
-export type Code1 = string;
+export type DetailCode = string | null;
+export type EtaSec = number | null;
 export type Id49 = string | null;
+export type Job45 = string | null;
+export type Model = string | null;
+export type Percent2 = number;
+export type Re45 = string | null;
+export type RssMb = number | null;
+export type Stage2 = string;
+export type Ts45 = string | null;
+export type Type45 = "progress";
+export type V45 = number;
+export type Id50 = string | null;
 export type Job46 = string | null;
 export type Re46 = string | null;
-export type Severity = "low" | "high";
+export type Stage3 = string;
+export type TextHe4 = string;
 export type Ts46 = string | null;
-export type Type46 = "warning";
+export type Type46 = "live_thought";
 export type V46 = number;
-export type Id50 = string | null;
+export type Code = string;
+export type Id51 = string | null;
 export type Job47 = string | null;
-export type Kind2 = string;
-export type Path10 = string;
+export type Level = "info" | "warn";
 export type Re47 = string | null;
 export type Ts47 = string | null;
-export type Type47 = "artifact";
+export type Type47 = "log";
 export type V47 = number;
-export type DurationSec = number;
-export type Id51 = string | null;
+export type Code1 = string;
+export type Id52 = string | null;
 export type Job48 = string | null;
+export type Re48 = string | null;
+export type Severity = "low" | "high";
+export type Ts48 = string | null;
+export type Type48 = "warning";
+export type V48 = number;
+export type Id53 = string | null;
+export type Job49 = string | null;
+export type Kind2 = string;
+export type Path10 = string;
+export type Re49 = string | null;
+export type Ts49 = string | null;
+export type Type49 = "artifact";
+export type V49 = number;
+export type DurationSec = number;
+export type Id54 = string | null;
+export type Job50 = string | null;
 export type LlmCostUsd = number | null;
 export type Outputs1 = {
   [k: string]: unknown;
 }[];
-export type Re48 = string | null;
-export type Ts48 = string | null;
-export type Type48 = "job_done";
-export type V48 = number;
-export type Id52 = string | null;
-export type Job49 = string | null;
-export type Re49 = string | null;
+export type Re50 = string | null;
+export type Ts50 = string | null;
+export type Type50 = "job_done";
+export type V50 = number;
+export type Id55 = string | null;
+export type Job51 = string | null;
+export type Re51 = string | null;
 export type Stage4 = string | null;
-export type Ts49 = string | null;
-export type Type49 = "job_cancelled";
-export type V49 = number;
+export type Ts51 = string | null;
+export type Type51 = "job_cancelled";
+export type V51 = number;
 export type Code2 = string;
 export type ErrorCode1 = string | null;
-export type HeMessage1 = string;
-export type Id53 = string | null;
-export type Job50 = string | null;
+export type HeMessage2 = string;
+export type Id56 = string | null;
+export type Job52 = string | null;
 export type MessageHe1 = string | null;
-export type Re50 = string | null;
+export type Re52 = string | null;
 export type Retryable = boolean;
 export type Stage5 = string | null;
 export type TechnicalDetail = string | null;
-export type Ts50 = string | null;
-export type Type50 = "error";
-export type V50 = number;
+export type Ts52 = string | null;
+export type Type52 = "error";
+export type V52 = number;
 export type CpuThreads = number | null;
 export type Encoder = string | null;
 export type AsrDevice1 = "cuda" | "cpu";
@@ -703,14 +748,14 @@ export type QsvLookAhead = boolean;
 export type QualityTier = "high";
 export type Vendor = "nvidia" | "intel" | "amd" | "cpu";
 export type VideoEncoder = string;
-export type Id54 = string | null;
-export type Job51 = string | null;
+export type Id57 = string | null;
+export type Job53 = string | null;
 export type RamFreeGb1 = number | null;
-export type Re51 = string | null;
+export type Re53 = string | null;
 export type RssMb1 = number;
-export type Ts51 = string | null;
-export type Type51 = "heartbeat";
-export type V51 = number;
+export type Ts53 = string | null;
+export type Type53 = "heartbeat";
+export type V53 = number;
 
 export interface Hello {
   capabilities: Capabilities;
@@ -1144,6 +1189,7 @@ export interface InputCopyProgress {
   id: Id28;
   job: Job25;
   name: Name2;
+  phase: Phase;
   project_dir: ProjectDir3;
   re: Re25;
   total_bytes: TotalBytes2;
@@ -1285,6 +1331,7 @@ export interface IntelligenceProgress {
   v: V36;
 }
 export interface IntelligenceDone {
+  errors: Errors2;
   failed: Failed1;
   he_message: HeMessage;
   id: Id40;
@@ -1309,68 +1356,115 @@ export interface IntelligenceFileEv {
   type: Type38;
   v: V38;
 }
-export interface AssetsMapEv {
-  availability: Availability;
-  errors: Errors2;
+export interface AutoSetupProgress {
+  done_bytes: DoneBytes1;
+  done_items: DoneItems;
   id: Id42;
-  is_default: IsDefault1;
   job: Job39;
-  parsed: Parsed1;
+  percent: Percent1;
   re: Re39;
-  scope: Scope1;
+  step: Step;
+  step_index: StepIndex;
+  steps: Steps;
+  text_he: TextHe3;
+  total_bytes: TotalBytes3;
+  total_items: TotalItems;
+  total_steps: TotalSteps;
   ts: Ts39;
   type: Type39;
   v: V39;
+}
+export interface AutoSetupStepView {
+  detail_he: DetailHe;
+  id: Id43;
+  label_he: LabelHe;
+  status: Status;
+}
+export interface AutoSetupDone {
+  ai_skipped_no_key: AiSkippedNoKey;
+  cleaned_parts: CleanedParts;
+  errors: Errors3;
+  guides_written: GuidesWritten;
+  he_message: HeMessage1;
+  id: Id44;
+  job: Job40;
+  model_downloaded: ModelDownloaded;
+  ok: Ok2;
+  rated_count: RatedCount;
+  re: Re40;
+  reset_failures: ResetFailures;
+  steps: Steps1;
+  synced_failed: SyncedFailed;
+  synced_new: SyncedNew;
+  synced_tiktok: SyncedTiktok;
+  synced_youtube: SyncedYoutube;
+  ts: Ts40;
+  type: Type40;
+  v: V40;
+  warnings: Warnings3;
+}
+export interface AssetsMapEv {
+  availability: Availability;
+  errors: Errors4;
+  id: Id45;
+  is_default: IsDefault1;
+  job: Job41;
+  parsed: Parsed1;
+  re: Re41;
+  scope: Scope1;
+  ts: Ts41;
+  type: Type41;
+  v: V41;
   yaml_text: YamlText1;
 }
 export interface Availability {
   [k: string]: boolean;
 }
 export interface AssetsMapSaved {
-  id: Id43;
-  job: Job40;
-  path: Path9;
-  re: Re40;
-  sha256: Sha2561;
-  ts: Ts40;
-  type: Type40;
-  v: V40;
-}
-export interface JobAccepted {
-  id: Id44;
-  job: Job41;
-  memory_tier: MemoryTier1;
-  re: Re41;
-  stages: Stages;
-  ts: Ts41;
-  type: Type41;
-  v: V41;
-  warnings: Warnings3;
-}
-export interface StageEv {
-  id: Id45;
+  id: Id46;
   job: Job42;
+  path: Path9;
   re: Re42;
-  stage: Stage1;
-  status: Status;
+  sha256: Sha2561;
   ts: Ts42;
   type: Type42;
   v: V42;
+}
+export interface JobAccepted {
+  id: Id47;
+  job: Job43;
+  memory_tier: MemoryTier1;
+  re: Re43;
+  stages: Stages;
+  ts: Ts43;
+  type: Type43;
+  v: V43;
+  warnings: Warnings4;
+}
+export interface StageEv {
+  id: Id48;
+  job: Job44;
+  re: Re44;
+  stage: Stage1;
+  status: Status1;
+  ts: Ts44;
+  type: Type44;
+  v: V44;
 }
 export interface Progress {
   detail_args: DetailArgs;
   detail_code: DetailCode;
   eta_sec: EtaSec;
-  id: Id46;
-  job: Job43;
+  id: Id49;
+  job: Job45;
   model: Model;
-  percent: Percent1;
-  re: Re43;
+  percent: Percent2;
+  re: Re45;
   rss_mb: RssMb;
   stage: Stage2;
-  ts: Ts43;
-  type: Type43;
-  v: V43;
+  ts: Ts45;
+  type: Type45;
+  v: V45;
 }
 export interface DetailArgs {
   [k: string]: unknown;
@@ -1379,25 +1473,25 @@ export interface DetailArgs {
  * A throttled, human-readable Hebrew sentence about what the engine is doing right now (grey status line).
  */
 export interface LiveThought {
-  id: Id47;
-  job: Job44;
-  re: Re44;
+  id: Id50;
+  job: Job46;
+  re: Re46;
   stage: Stage3;
-  text_he: TextHe3;
-  ts: Ts44;
-  type: Type44;
-  v: V44;
+  text_he: TextHe4;
+  ts: Ts46;
+  type: Type46;
+  v: V46;
 }
 export interface Log {
   args: Args;
   code: Code;
-  id: Id48;
-  job: Job45;
+  id: Id51;
+  job: Job47;
   level: Level;
-  re: Re45;
-  ts: Ts45;
-  type: Type45;
-  v: V45;
+  re: Re47;
+  ts: Ts47;
+  type: Type47;
+  v: V47;
 }
 export interface Args {
   [k: string]: unknown;
@@ -1405,62 +1499,62 @@ export interface Args {
 export interface Warning_ {
   args: Args1;
   code: Code1;
-  id: Id49;
-  job: Job46;
-  re: Re46;
+  id: Id52;
+  job: Job48;
+  re: Re48;
   severity: Severity;
-  ts: Ts46;
-  type: Type46;
-  v: V46;
+  ts: Ts48;
+  type: Type48;
+  v: V48;
 }
 export interface Args1 {
   [k: string]: unknown;
 }
 export interface Artifact {
-  id: Id50;
-  job: Job47;
+  id: Id53;
+  job: Job49;
   kind: Kind2;
   path: Path10;
-  re: Re47;
-  ts: Ts47;
-  type: Type47;
-  v: V47;
-}
-export interface JobDone {
-  duration_sec: DurationSec;
-  id: Id51;
-  job: Job48;
-  llm_cost_usd: LlmCostUsd;
-  outputs: Outputs1;
-  re: Re48;
-  ts: Ts48;
-  type: Type48;
-  v: V48;
-}
-export interface JobCancelled {
-  id: Id52;
-  job: Job49;
   re: Re49;
-  stage: Stage4;
   ts: Ts49;
   type: Type49;
   v: V49;
+}
+export interface JobDone {
+  duration_sec: DurationSec;
+  id: Id54;
+  job: Job50;
+  llm_cost_usd: LlmCostUsd;
+  outputs: Outputs1;
+  re: Re50;
+  ts: Ts50;
+  type: Type50;
+  v: V50;
+}
+export interface JobCancelled {
+  id: Id55;
+  job: Job51;
+  re: Re51;
+  stage: Stage4;
+  ts: Ts51;
+  type: Type51;
+  v: V51;
 }
 export interface ErrorEv {
   code: Code2;
   details: Details;
   error_code: ErrorCode1;
-  he_message: HeMessage1;
-  id: Id53;
-  job: Job50;
+  he_message: HeMessage2;
+  id: Id56;
+  job: Job52;
   message_he: MessageHe1;
-  re: Re50;
+  re: Re52;
   retryable: Retryable;
   stage: Stage5;
   technical_detail: TechnicalDetail;
-  ts: Ts50;
-  type: Type50;
-  v: V50;
+  ts: Ts52;
+  type: Type52;
+  v: V52;
 }
 export interface Details {
   [k: string]: unknown;
@@ -1469,14 +1563,14 @@ export interface Heartbeat {
   cpu_threads: CpuThreads;
   encoder: Encoder;
   gpu: HardwareProfile | null;
-  id: Id54;
-  job: Job51;
+  id: Id57;
+  job: Job53;
   ram_free_gb: RamFreeGb1;
-  re: Re51;
+  re: Re53;
   rss_mb: RssMb1;
-  ts: Ts51;
-  type: Type51;
-  v: V51;
+  ts: Ts53;
+  type: Type53;
+  v: V53;
 }
 export interface HardwareProfile {
   asr_device: AsrDevice1;

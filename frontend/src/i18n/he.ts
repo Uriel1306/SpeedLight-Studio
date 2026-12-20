@@ -34,7 +34,9 @@ export const MODE_HE = { rough_cut: "ביצוע דוח עריכה (Rough-Cut)", 
 export const OUTPUT_HE: Record<string, string> = {
   master: "פודקאסט נקי (MP4)", srt_full: "כתוביות (SRT)", transcript_txt: "תמלול (TXT)", report: "דוח זמנים", edit_sheet: "דוח עריכה מהראף", titles: "כותרות ותקציר ליוטיוב",
   xmeml: "Premiere (XML)", fcpxml: "Final Cut (FCPXML)", otio: "OpenTimelineIO", edl_markers: "סמנים ל-DaVinci (EDL)",
-  shorts_rationale: "נימוקי הקליפים", short: "קליפ קצר", other: "קובץ",
+  shorts_rationale: "נימוקי הקליפים", short: "קליפ קצר",
+  cold_open: "פתיח טיזר (MP4)", cold_open_srt: "כתוביות פתיח טיזר (SRT)", cold_open_ass: "כתוביות מעוצבות לפתיח",
+  other: "קובץ",
 };
 
 export const CATEGORY_HE: Record<string, string> = { hook: "הוק חזק", story: "סיפור", banter: "שיא שיחה", tangent: "סטייה", housekeeping: "ניהול שוטף", sponsor: "חסות" };

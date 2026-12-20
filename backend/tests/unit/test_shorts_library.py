@@ -97,6 +97,53 @@ def test_ytdlp_missing_and_blocked(monkeypatch, tmp_path):
     assert cmd[-2:] == ["--", "https://vt.tiktok.com/ZSsTXmYpe/"] and "--no-playlist" in cmd and "--no-config" in cmd   # one argv element after `--`, never a shell
 
 
+def test_ytdlp_cmd_frozen_and_dev_resolution(monkeypatch, tmp_path):
+    import importlib.util
+    import sys
+
+    monkeypatch.delenv("PODCASTSTUDIO_YTDLP", raising=False)
+    monkeypatch.setattr(lib.shutil, "which", lambda n: None)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda n: object() if n == "yt_dlp" else None)
+
+    # Non-frozen: invokes our worker subcommand (injects truststore TLS)
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    assert lib.ytdlp_cmd() == [sys.executable, "-m", "podcast_engine", "yt-dlp"]
+
+    # Frozen without external yt-dlp.exe: re-enters the frozen exe with `yt-dlp`
+    bin_dir = tmp_path / "binaries" / "podcast_engine"
+    bin_dir.mkdir(parents=True)
+    exe = bin_dir / "podcast_engine.exe"
+    exe.write_bytes(b"")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    assert lib.ytdlp_cmd() == [str(exe), "yt-dlp"]
+
+    # Frozen with adjacent yt-dlp.exe: external override wins
+    ext = bin_dir / "yt-dlp.exe"
+    ext.write_bytes(b"")
+    assert lib.ytdlp_cmd() == [str(ext)]
+
+    # Frozen with neither yt-dlp.exe nor bundled yt_dlp: raises E_YTDLP_MISSING
+    ext.unlink()
+    monkeypatch.setattr(importlib.util, "find_spec", lambda n: None)
+    with pytest.raises(EngineError) as ei:
+        lib.ytdlp_cmd()
+    assert ei.value.code == "E_YTDLP_MISSING"
+
+
+def test_ytdlp_subcommand_writes_string_system_exit_to_stderr(monkeypatch, capsys):
+    import sys
+    import types
+    from podcast_engine import __main__ as entry
+
+    fake = types.ModuleType("yt_dlp")
+    fake.main = lambda args: (_ for _ in ()).throw(SystemExit("ERROR: boom"))
+    monkeypatch.setitem(sys.modules, "yt_dlp", fake)
+    rc = entry.main(["yt-dlp", "--version"])
+    assert rc == 1
+    assert "ERROR: boom" in capsys.readouterr().err
+
+
 def test_download_ok_uses_a_list_argv_and_parses_json(monkeypatch, tmp_path):
     monkeypatch.setattr(lib, "ytdlp_cmd", lambda: ["yt-dlp"])
     monkeypatch.setattr(lib, "find_tool", lambda n: "C:/ff/ffmpeg.exe")
@@ -297,3 +344,23 @@ def test_older_items_without_a_rating_still_load(home, tmp_path):
     (d / "metadata.json").write_text(json.dumps({"id": "short_007", "display_name": "ישן", "is_good": False, "why_it_failed": "איטי", "hook": "x", "duration_sec": 20}, ensure_ascii=False), encoding="utf-8")
     it = lib.read_items()[0]
     assert it["rating"] == 2 and it["is_good"] is False and it["reason"] == "איטי"
+
+
+def test_library_ai_resolves_model_without_name_error(home, monkeypatch):
+    from podcast_engine.intelligence import llm_client
+    from podcast_engine.ipc.handlers import Engine
+
+    resolved: list[str] = []
+
+    class DummyClient:
+        model = ""
+
+    monkeypatch.setattr(llm_client, "make_client", lambda *a, **k: DummyClient())
+    monkeypatch.setattr(llm_client, "resolve_model", lambda model, client: (resolved.append("ok"), "gemini-2.5-flash")[1])
+    monkeypatch.setattr(lib, "distill", lambda client, text, good, note: {"model": client.model, "good": good})
+
+    eng = Engine(lambda _ev: None)
+    eng.keys["gemini"] = "AIza-test-key"
+    ai = eng._library_ai(True)
+    assert ai is not None and resolved == ["ok"]
+    assert ai("טקסט", True, "הערה") == {"model": "gemini-2.5-flash", "good": True}

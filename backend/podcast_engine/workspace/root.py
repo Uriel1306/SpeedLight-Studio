@@ -1,8 +1,13 @@
 """Workspace Root marker, connect and drive-letter relocation (ARCHITECTURE §3, blueprint §1.9)."""
 from __future__ import annotations
 
+import ctypes
 import json
 import os
+import re
+import sys
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,8 +17,60 @@ from ..core.errors import EngineError
 from ..core.ids import new_ulid
 
 MARKER = ".podcaststudio-workspace.json"
+_BIDI_RE = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 _SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin",
               "system volume information", "appdata", "node_modules", ".git"}
+
+
+def normalize_path(path: str | Path) -> Path:
+    """Clean quotes, BiDi marks, file:// URIs, env/user prefixes, and short verbatim prefixes."""
+    s = _BIDI_RE.sub("", str(path)).strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'"):
+        s = _BIDI_RE.sub("", s[1:-1]).strip()
+    if s.lower().startswith("file://"):
+        u = urllib.parse.urlparse(s)
+        decoded = urllib.request.url2pathname(u.path)
+        if len(u.netloc) == 2 and u.netloc[1] == ":" and u.netloc[0].isalpha():
+            decoded = f"{u.netloc}{decoded or os.sep}"
+        elif u.netloc and u.netloc.lower() != "localhost":
+            decoded = f"\\\\{u.netloc}" + (decoded if decoded.startswith(("\\", "/")) else "\\" + decoded)
+        s = decoded
+    s = os.path.expandvars(os.path.expanduser(s)).strip()
+    if sys.platform == "win32":
+        if s.lower().startswith("\\\\?\\unc\\"):
+            s = "\\\\" + s[8:]
+        elif s.startswith("\\\\?\\") and len(s[4:]) < 248:
+            s = s[4:]
+    if not s.strip():
+        raise EngineError("E_WORKSPACE_NOT_FOUND", details={"path": str(path)})
+    return Path(s)
+
+
+def ensure_dir(root: Path, expected_workspace_id: str | None = None) -> None:
+    if not str(root).strip():
+        raise EngineError("E_WORKSPACE_NOT_FOUND", details={"path": str(root), "workspace_id": expected_workspace_id})
+    if root.is_dir():
+        return
+    if sys.platform == "win32":
+        attrs = ctypes.windll.kernel32.GetFileAttributesW(str(root))  # type: ignore[attr-defined]
+        if attrs != -1 and (attrs & 0xFFFFFFFF) != 0xFFFFFFFF and (attrs & 0x10):
+            try:
+                with os.scandir(root) as it:
+                    next(it, None)
+                return
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+            except OSError as e:
+                raise EngineError("E_WORKSPACE_NOT_WRITABLE", details={"path": str(root), "technical": str(e)}) from e
+    raise EngineError("E_WORKSPACE_NOT_FOUND", details={"path": str(root), "workspace_id": expected_workspace_id})
+
+
+def is_accessible_dir(root: Path) -> bool:
+    try:
+        ensure_dir(root)
+        return True
+    except EngineError:
+        return False
 
 
 @dataclass
@@ -56,9 +113,8 @@ def _check_writable(root: Path) -> None:
 
 
 def connect(path: str | Path, expected_workspace_id: str | None = None, create_marker: bool = False) -> WorkspaceInfo:
-    root = Path(path)
-    if not root.is_dir():
-        raise EngineError("E_WORKSPACE_NOT_FOUND", details={"path": str(root), "workspace_id": expected_workspace_id})
+    root = normalize_path(path)
+    ensure_dir(root, expected_workspace_id)
     marker = read_marker(root)
     if marker is not None:
         if expected_workspace_id and marker["workspace_id"] != expected_workspace_id:

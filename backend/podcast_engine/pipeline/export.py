@@ -64,7 +64,7 @@ def run_export(ctx: jobs.JobContext) -> dict[str, str]:
         write_bytes_atomic(files["titles"], channel_style.render_titles_txt(dec).encode("utf-8"))
     else:
         files.pop("titles")
-    write_bytes_atomic(files["edit_sheet"], edit_sheet.render(ctx.meta.display_name, dec.keeps, tr).encode("utf-8"))
+    write_bytes_atomic(files["edit_sheet"], edit_sheet.render(ctx.meta.display_name, dec.keeps, tr, teaser=cold_open_clip(dec)).encode("utf-8"))
     write_bytes_atomic(files["timecodes"], cw.write_timecodes(omap, {k.id: k.confidence for k in dec.keeps}))
     files.update(write_nle(ctx, omap, out_dir))
     files.update(write_cold_open(ctx, dec, tr, persona, omap, out_dir, audio))

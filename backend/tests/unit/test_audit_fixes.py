@@ -215,13 +215,21 @@ def test_persona_hotwords_reach_the_asr_worker_and_the_cache_key(tmp_path):
     assert "--hotwords-file" in inspect.getsource(transcribe)
 
 
-def test_cloud_sync_folders_are_recognised():
-    from podcast_engine.workspace.root import cloud_sync_provider as c
+def test_cloud_sync_folders_are_recognised(tmp_path):
+    from podcast_engine.workspace import root as ws
 
+    c = ws.cloud_sync_provider
     assert c("C:/Users/אורי/OneDrive/פודקאסטים") == "OneDrive"
     assert c("C:/Users/אורי/OneDrive - Contoso/x") == "OneDrive"
     assert c("D:/Dropbox/ep") == "Dropbox"
     assert c("C:/Users/אורי/Documents/boxing") is None and c("D:/podcasts") is None
+
+    for sub in ("OneDrive/Desktop", "OneDrive/Documents", "OneDrive - Work/פודקאסטים"):
+        d = tmp_path / sub
+        d.mkdir(parents=True)
+        info = ws.connect(d, create_marker=True)
+        assert info.marker_present is True and info.created_marker is True
+        assert ws.cloud_sync_provider(info.path) == "OneDrive"
 
 
 def test_beam_size_is_configurable_validated_and_part_of_the_cache_key(tmp_path):

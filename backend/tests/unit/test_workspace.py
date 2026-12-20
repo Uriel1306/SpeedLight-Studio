@@ -90,3 +90,82 @@ def test_update_meta_allow_cloud(tmp_path):
     m2 = projects.update_meta(pdir, "שם חדש", False)
     assert m2.display_name == "שם חדש" and m2.allow_cloud is False and m2.project_id == meta.project_id
     assert projects.load_meta(pdir).allow_cloud is False
+
+
+def test_normalize_path_and_connect_windows_onedrive_hebrew(tmp_path, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from podcast_engine.ipc.handlers import Engine
+
+    od_dir = tmp_path / "OneDrive" / "פודקאסט בעברית"
+    od_dir.mkdir(parents=True)
+    # Quotes + invisible BiDi/BOM marks (Explorer "Copy as path" / RTL copy-paste)
+    dirty = f'\u202a"{od_dir}\u200f"\ufeff'
+    info = ws.connect(dirty, create_marker=True)
+    assert info.path == od_dir and info.created_marker
+    assert ws.cloud_sync_provider(info.path) == "OneDrive"
+
+    # file:/// percent-encoded Hebrew URI & 2-slash file://C:/... URI
+    info2 = ws.connect(od_dir.as_uri())
+    assert info2.path == od_dir and info2.workspace_id == info.workspace_id
+    monkeypatch.setattr(ws.sys, "platform", "win32")
+    assert str(ws.normalize_path("file://C:/Users/עוזר/פרויקטים")) == r"C:\Users\עוזר\פרויקטים"
+    assert str(ws.normalize_path(f"\\\\?\\{od_dir}")) == str(od_dir)
+    assert str(ws.normalize_path(r"\\?\UNC\server\share\פרקים")) == r"\\server\share\פרקים"
+
+    # Empty, whitespace, quotes-only, and bare file:// must never resolve to CWD (.)
+    for empty in ("", "   ", '""', "''", '\u200f" "\u202c', "file://"):
+        with pytest.raises(EngineError) as err_empty:
+            ws.connect(empty, create_marker=True)
+        assert err_empty.value.code == "E_WORKSPACE_NOT_FOUND"
+
+    # Broken junction / dangling directory symlink (attrs has FILE_ATTRIBUTE_DIRECTORY, scandir raises FileNotFoundError) -> E_WORKSPACE_NOT_FOUND
+    missing = tmp_path / "broken_junction"
+    fake_k32 = SimpleNamespace(GetFileAttributesW=lambda _p: 0x410, SetFileAttributesW=lambda *_a: 1)
+    monkeypatch.setattr(ws.ctypes, "windll", SimpleNamespace(kernel32=fake_k32), raising=False)
+    with pytest.raises(EngineError) as err_junc:
+        ws.connect(missing)
+    assert err_junc.value.code == "E_WORKSPACE_NOT_FOUND"
+
+    # Windows OneDrive Files On-Demand: Path.is_dir() returns False (WinError 1920), GetFileAttributesW sees FILE_ATTRIBUTE_DIRECTORY
+    pdir, _ = projects.create_project(od_dir, "פרק בענן")
+    (pdir / "input" / "ep.mp4").write_bytes(b"v")
+    orig_is_dir = Path.is_dir
+    cloud_dirs = {od_dir, pdir, pdir / "input"}
+    monkeypatch.setattr(Path, "is_dir", lambda self, **kw: False if self in cloud_dirs else orig_is_dir(self, **kw))
+    fake_k32_dir = SimpleNamespace(GetFileAttributesW=lambda _p: 0x10, SetFileAttributesW=lambda *_a: 1)
+    monkeypatch.setattr(ws.ctypes, "windll", SimpleNamespace(kernel32=fake_k32_dir), raising=False)
+    info3 = ws.connect(od_dir)
+    assert info3.path == od_dir
+    eng = Engine(lambda _ev: None)
+    assert eng._root(str(od_dir)) == od_dir
+    listed = projects.list_projects(od_dir)
+    assert [s.display_name for s in listed] == ["פרק בענן"]
+    created_dir, _ = projects.create_project(od_dir, "פרק חדש בענן")
+    assert created_dir.parent == od_dir
+
+    # Directory attribute set, but scandir fails with PermissionError -> E_WORKSPACE_NOT_WRITABLE rather than E_WORKSPACE_NOT_FOUND
+    monkeypatch.setattr(ws.os, "scandir", lambda _p: (_ for _ in ()).throw(PermissionError("access denied")))
+    with pytest.raises(EngineError) as err_perm:
+        ws.connect(od_dir)
+    assert err_perm.value.code == "E_WORKSPACE_NOT_WRITABLE"
+
+
+def test_list_projects_skips_inaccessible_children(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    p_ok, _ = projects.create_project(tmp_path, "פרק תקין")
+    (p_ok / "input" / "v.mp4").write_bytes(b"x")
+    blocked = tmp_path / "My Videos"
+    blocked.mkdir()
+
+    orig_is_dir = Path.is_dir
+
+    def guarded_is_dir(self: Path, **kw) -> bool:
+        if self == blocked:
+            raise PermissionError("Windows junction ACL")
+        return orig_is_dir(self, **kw)
+
+    monkeypatch.setattr(Path, "is_dir", guarded_is_dir)
+    listed = projects.list_projects(tmp_path)
+    assert [s.display_name for s in listed] == ["פרק תקין"]

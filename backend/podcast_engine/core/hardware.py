@@ -11,7 +11,9 @@ from enum import Enum
 from pathlib import Path
 from typing import Callable
 
+import ctypes
 import os
+import sys
 
 import psutil
 
@@ -47,11 +49,34 @@ def select_compute_type(device: str, supported: set[str] | None = None) -> str:
         f"none of {COMPUTE_PREFERENCES[device]} supported on {device}; supported={sorted(supported)}")
 
 
+def _cuda_runtime_available() -> bool:
+    if sys.platform != "win32":
+        return True
+    import _ctypes
+
+    for mode in (None, 0):
+        dll = None
+        try:
+            dll = ctypes.WinDLL("cublas64_12.dll", winmode=mode)
+            return True
+        except OSError:
+            continue
+        finally:
+            handle = getattr(dll, "_handle", None)
+            if handle:
+                try:
+                    _ctypes.FreeLibrary(handle)
+                except OSError:
+                    pass
+    return False
+
+
 def cuda_device_count() -> int:
     try:
         import ctranslate2
 
-        return ctranslate2.get_cuda_device_count()
+        n = ctranslate2.get_cuda_device_count()
+        return n if n > 0 and _cuda_runtime_available() else 0
     except Exception:  # noqa: BLE001 - CUDA runtime absent or broken → treat as no GPU
         return 0
 

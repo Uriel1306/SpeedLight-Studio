@@ -56,8 +56,10 @@ class Channel:
             msg = EVENT_ADAPTER.validate_python(msg).model_dump(mode="json")
         except ValidationError as e:
             traceback.print_exc(file=sys.stderr)
+            reason = _safe_reason(e)
             msg = {"v": PROTOCOL, "ts": now_ts(), "type": "error", "code": "E_INTERNAL", "retryable": False,
                    "he_message": "שגיאה פנימית", "details": {"invalid_event": str(event.get("type")), "n": e.error_count()},
+                   "technical_detail": f"E_INTERNAL: invalid_event={event.get('type')} ({reason})",
                    "re": event.get("re"), "job": event.get("job")}
         self._write(msg)
 
@@ -66,6 +68,7 @@ class Channel:
         if len(data) + 1 > MAX_LINE_BYTES:
             data = json.dumps({"v": PROTOCOL, "ts": now_ts(), "type": "error", "code": "E_PROTOCOL", "retryable": False,
                                "he_message": "הודעה גדולה מדי", "details": {"type": msg.get("type"), "bytes": len(data)},
+                               "technical_detail": f"E_PROTOCOL: type={msg.get('type')} bytes={len(data)}",
                                "re": msg.get("re"), "job": msg.get("job")},
                               ensure_ascii=True, separators=(",", ":")).encode("ascii")
         with self._lock:
@@ -107,8 +110,9 @@ class Channel:
                 msg_id = obj.get("id") if isinstance(obj, dict) else None
                 yield COMMAND_ADAPTER.validate_python(obj)
             except (ValueError, ValidationError, UnicodeDecodeError) as e:
+                reason = _safe_reason(e)
                 self.send({"type": "error", "code": "E_PROTOCOL", "he_message": "הודעה לא תקינה בין הממשק למנוע",
-                           "re": msg_id, "details": {"reason": _safe_reason(e)}})
+                           "re": msg_id, "details": {"reason": reason}, "technical_detail": f"E_PROTOCOL: {reason}"})
 
     # ---- heartbeat
     def start_heartbeat(self, interval: float = 5.0) -> threading.Event:

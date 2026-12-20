@@ -20,6 +20,7 @@ from typing import Callable, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from ..core.atomic import write_json_atomic
 from ..core.errors import EngineError
 from ..core.log import log, register_secret, scrub, technical
 
@@ -35,14 +36,19 @@ HARD_CALL_SEC = HTTP_TIMEOUT_SEC + 30       # watchdog above the socket timeout:
 LONG_RETRY_SEC = 30.0                       # a 429 asking to wait longer than this is a quota, not a blip: switch model now
 
 
-def daily_quota(raw: BaseException, status: int | None, retry_after: float | None) -> bool:
+_RETRY_DELAY_RE = re.compile(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", re.I)
+
+
+def daily_quota(raw: BaseException, status: int | None, retry_after: float | None, *, include_long_retry: bool = True) -> bool:
     """429 that will not clear by retrying the same model: zero quota, a per-day quota, or a long `retryDelay`."""
     if status != 429:
         return False
     s = str(raw)
-    if re.search(r"limit:\s*0\b|PerDay|per day|daily", s, re.I):
+    if re.search(r"limit:\s*0\b|PerDay|per day|daily|quota exceeded for metric.*per_day", s, re.I):
         return True
-    m = re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", s)
+    if not include_long_retry:
+        return False
+    m = _RETRY_DELAY_RE.search(s)
     wait = float(m.group(1)) if m else retry_after
     return wait is not None and wait > LONG_RETRY_SEC
 
@@ -69,6 +75,8 @@ def classify(exc: BaseException) -> TransportError:
             ra = float(headers.get("retry-after")) if headers.get("retry-after") else None
         except (TypeError, ValueError):
             ra = None
+    if ra is None and (m := _RETRY_DELAY_RE.search(str(exc))):
+        ra = float(m.group(1))
     net = status is None and any(k in name for k in ("timeout", "connection", "network", "connect", "ssl", "socket", "gaierror", "dns", "remoteprotocol", "readerror", "writeerror"))
     return TransportError(status, str(exc)[:200], ra, net)
 
@@ -85,15 +93,20 @@ class LlmClient(ABC):
     provider = "base"
 
     def __init__(self, *, allow_cloud: bool, api_key: str | None, model: str, cache_dir: Path | None = None,
-                 sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None):
+                 sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None,
+                 auto_resolve: bool = False, explicit_model: bool = True):
         self._allow = allow_cloud                                # bool, or a callable re-read before EVERY call (live NDA switch)
         self._key, self.model = api_key, model
+        self._auto_resolve = auto_resolve
+        self._explicit_model = explicit_model
         register_secret(api_key)                                 # every console line and UI error is scrubbed of it
         self.cache_dir, self._sleep, self._rng = cache_dir, sleep, rng or random.Random(0)
         self.calls = 0                                          # real provider calls (cache hits excluded)
         self.max_retries = MAX_RETRIES
         self.hard_timeout = HARD_CALL_SEC
         self.on_switch: Callable[[str], None] | None = None     # told the new model id on every fallback (shown in Processing)
+        self.on_wait: Callable[[str], None] | None = None       # calm Hebrew cooldown/retry update sent to UI while sleeping
+        self.has_outer_fallback: bool = False                   # True when FreeAutoClient has another free model to rotate to
         self.fallback_models: list[str] = []                    # tried in order when the current model stays 503/504 after QUICK_SWITCH_AFTER attempts
         self.max_output_tokens: int | None = None               # None = provider default (tests of a model use a tiny cap)
 
@@ -108,10 +121,35 @@ class LlmClient(ABC):
     def __repr__(self) -> str:                                  # never print the key
         return f"{type(self).__name__}(model={self.model!r}, allow_cloud={self.allow_cloud})"
 
+    def _resolve_live(self) -> None:
+        """Lazy live resolution for unconfigured Gemini defaults + fallback chain before first provider call."""
+        self._auto_resolve = False
+        try:
+            live = self.list_models()
+        except EngineError as e:
+            if e.code in ("E_LOCAL_ONLY", "E_API_KEY_MISSING", "E_API_AUTH") or not self.model:
+                raise
+            log("llm", f"live model resolution skipped: {e.code}", level="WARN")
+            return
+        if not live:
+            return
+        live_ids = {m.id.removeprefix("models/") for m in live}
+        cur = (self.model or "").removeprefix("models/")
+        if not cur or (not self._explicit_model and cur not in live_ids):
+            chosen = resolve_model("", self).removeprefix("models/")
+            if chosen != cur:
+                self.model = chosen
+                if self.on_switch:
+                    self.on_switch(chosen)
+        if not self.fallback_models:
+            self.fallback_models = fallback_chain(live, self.model)
+
     # ------------------------------------------------------------------ public
     def generate(self, system: str, user: str, schema: type[T], *, cache: bool = True) -> T:
         if not self.allow_cloud:
             raise EngineError("E_LOCAL_ONLY")                   # before the cache, the key, the SDK and any socket
+        if self._auto_resolve:
+            self._resolve_live()
         key = self._cache_key(system, user, schema)
         if cache and self.cache_dir:
             hit = self.cache_dir / f"{key}.json"
@@ -167,9 +205,8 @@ class LlmClient(ABC):
                     if self.on_switch:
                         self.on_switch(nxt)
                     continue
-                if e.status == 429 and re.search(r"limit:\s*0\b|PerDay|per day", str(raw), re.I):             # a quota that waiting here will not clear: fail now
-                    raise EngineError("E_API_RATE_LIMIT", he_message=_he_with_type("E_API_RATE_LIMIT", raw, e.status),
-                                      details={**det, "attempts": attempt + 1, "daily_quota": True}) from None
+                if daily_quota(raw, e.status, e.retry_after, include_long_retry=getattr(self, "has_outer_fallback", False)):             # daily/per-day quota exhausted (or >30s cooldown when rotating free models): stop immediately without burning retries
+                    raise EngineError("E_API_DAILY_QUOTA", details={**det, "attempts": attempt + 1, "daily_quota": True}) from None
                 if e.status in (401, 403) or (e.status == 400 and re.search(r"api[ _-]?key", str(raw), re.I)
                                               and re.search(r"invalid|not valid|expired", str(raw), re.I)):
                     raise EngineError("E_API_AUTH", details=det) from None
@@ -182,8 +219,15 @@ class LlmClient(ABC):
                     code = "E_API_RATE_LIMIT" if e.status == 429 else "E_API_OVERLOADED" if e.status else "E_API_NETWORK"
                     raise EngineError(code, he_message=_he_with_type(code, raw, e.status), details={**det, "attempts": attempt + 1}) from None
                 delay = min(MAX_DELAY, e.retry_after) if e.retry_after is not None else min(MAX_DELAY, BASE_DELAY * 2 ** attempt)
+                wait_sec = delay + self._rng.random() * 0.25 * delay
+                if self.on_wait:
+                    secs = max(1, round(wait_sec))
+                    msg = (f"מכסת הדקה של Gemini התמלאה זמנית — ממתין {secs} שנ׳ וממשיך אוטומטית (ניסיון {attempt + 1}/{self.max_retries})…"
+                           if e.status == 429 else
+                           f"שירות ה-AI עמוס זמנית — ממתין {secs} שנ׳ ומנסה שוב (ניסיון {attempt + 1}/{self.max_retries})…")
+                    self.on_wait(msg)
                 log("llm", f"retrying in {delay:.1f}s", level="WARN", model=self.model, attempt=attempt + 1, of=self.max_retries)
-                self._sleep(delay + self._rng.random() * 0.25 * delay)
+                self._sleep(wait_sec)
                 attempt += 1
 
     def _watchdog(self, fn: Callable[[], T]) -> T:
@@ -213,10 +257,9 @@ class LlmClient(ABC):
     def _dump(self, key: str, system: str, user: str, reply: str) -> None:
         if not self.cache_dir:
             return
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
-        (self.cache_dir / f"{key}.json").write_text(
-            json.dumps({"provider": self.provider, "model": self.model, "system": system, "user": user, "reply": _strip_fence(reply)},
-                       ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json_atomic(self.cache_dir / f"{key}.json",
+                          {"provider": self.provider, "model": self.model, "system": system, "user": user, "reply": _strip_fence(reply)},
+                          keep_bak=False, indent=1)
 
     # ------------------------------------------------------------------ live model discovery
     def list_models(self, force_refresh: bool = False) -> list["ModelInfo"]:
@@ -286,7 +329,7 @@ def enrich(models: list[ModelInfo]) -> list[ModelInfo]:
     out = []
     for m in models:
         r = rates[m.id]
-        free = r["has_free_tier"] if r["has_free_tier"] is not None else (budget.is_free_model(m.id) if m.id.lower().startswith("gemini") else None)
+        free = r["has_free_tier"] if r["has_free_tier"] is not None else (budget.is_free_model(m.id) if m.id.lower().removeprefix("models/").startswith("gemini") else None)
         out.append(m.model_copy(update={"generation": gen_of(m.id) or None, "free_tier": free, "input_usd": r["input_usd"], "output_usd": r["output_usd"],
                                         "input_ils": r["input_ils"], "output_ils": r["output_ils"]}))
     return out
@@ -481,7 +524,8 @@ def free_tier_order(models: list[ModelInfo]) -> list[str]:
 
 def fallback_chain(models: list[ModelInfo], current: str) -> list[str]:
     """Live fallback candidates after `current`: the free-tier models in preference order."""
-    return [i for i in free_tier_order(models) if i != current.removeprefix("models/")]
+    cur = current.removeprefix("models/")
+    return [i for i in free_tier_order(models) if i.removeprefix("models/") != cur]
 
 
 class FreeAutoClient:
@@ -499,6 +543,7 @@ class FreeAutoClient:
         self._sleep: Callable[[float], None] = time.sleep
         self.model = seed_model or ""
         self.calls = 0
+        self.on_wait: Callable[[str], None] | None = None
 
     def set_sleep(self, fn: Callable[[float], None]) -> None:
         self._sleep = fn
@@ -511,6 +556,8 @@ class FreeAutoClient:
         if not last:
             c.max_retries = 1                                   # fall back to the next model instead of waiting minutes on one
         c.set_sleep(self._sleep)
+        c.on_wait = self.on_wait
+        c.has_outer_fallback = not last
         return c
 
     def _discover(self) -> list[str]:
@@ -521,7 +568,9 @@ class FreeAutoClient:
                 if e.code in ("E_LOCAL_ONLY", "E_API_KEY_MISSING", "E_API_AUTH"):
                     raise
                 order = []
-            if not order and self._seed and _FREE_RE.search(self._seed) and not _PAID_RE.search(self._seed):
+            from . import budget
+
+            if not order and self._seed and budget.is_free_model(self._seed):
                 order = [self._seed]
             if not order:
                 raise EngineError("E_API_MODEL_UNAVAILABLE", details={"provider": "gemini", "auto_free": True})
@@ -545,7 +594,7 @@ class FreeAutoClient:
             try:
                 out = inner.generate(system, user, schema, cache=cache)
             except EngineError as e:
-                skip = (e.code in ("E_API_RATE_LIMIT", "E_API_MODEL_UNAVAILABLE", "E_API_OVERLOADED") or e.details.get("status") in (403, 404)       # 403 = paid-only on a free key
+                skip = (e.code in ("E_API_RATE_LIMIT", "E_API_DAILY_QUOTA", "E_API_MODEL_UNAVAILABLE", "E_API_OVERLOADED") or e.details.get("status") in (403, 404)       # 403 = paid-only on a free key
                         or (e.code == "E_BUDGET_CAP_REACHED" and e.details.get("cap_ils") == 0))                                                            # ₪0 gate: not a free model
                 if skip and self._i + 1 < len(order):
                     log("llm", f"free-auto: {model} failed ({e.code}); next live model", level="WARN", model=model)
@@ -553,6 +602,8 @@ class FreeAutoClient:
                     self._i += 1
                     self._last = self._clock()
                     continue
+                if skip and (e.code in ("E_API_RATE_LIMIT", "E_API_DAILY_QUOTA") or (e.code == "E_BUDGET_CAP_REACHED" and e.details.get("cap_ils") == 0)):
+                    raise EngineError("E_API_DAILY_QUOTA", details={**e.details, "daily_quota": True, "all_free_exhausted": True}) from None
                 raise
             if inner.calls:
                 self._last = self._clock()

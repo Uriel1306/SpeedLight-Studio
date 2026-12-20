@@ -152,7 +152,7 @@ def test_synthesis_writes_the_three_guides_and_the_decide_prompt_gets_a_compact_
     assert sty.synthesize(c) == ["youtube_style_guide", "tiktok_shorts_insights", "editor_thinking_playbook"]
     assert all((ch.ci_dir() / f"{g}.md").is_file() for g in ch.GUIDES)
     ctx = sty.channel_context()
-    assert "סגנון כותרות" in ctx and len(ctx) < 3400
+    assert "סגנון כותרות" not in ctx and "תובנות שורטס" in ctx and len(ctx) < 2600         # the style guide serves title ideas only, not every cut window
     assert ctx in auto_edit.persona_block(Persona(show={"name": "ש"}))
 
 
@@ -286,3 +286,172 @@ def test_ideas_retry_once_on_a_fresh_client_after_a_rate_limit_and_never_on_othe
     with pytest.raises(EngineError) as ei:
         titles.generate_with_retry(None, Broken(), p, tr, dec, sleep=slept.append)
     assert ei.value.code == "E_API_AUTH" and slept == []
+
+
+def test_sync_propagates_ytdlp_missing_without_poisoning_failed_state(monkeypatch):
+    def missing_base():
+        raise EngineError("E_YTDLP_MISSING")
+
+    monkeypatch.setattr(cs, "_base", missing_base)
+    # 1) Playlist listing raises E_YTDLP_MISSING immediately
+    ch.save_sources([YT])
+    with pytest.raises(EngineError) as ei:
+        cs.sync(sleep=lambda s: None)
+    assert ei.value.code == "E_YTDLP_MISSING"
+
+    # 2) TikTok listing succeeds via HTTP JSON, then _tiktok_item hits E_YTDLP_MISSING -> must raise immediately, not record failed=1
+    ch.save_sources([TT])
+    listing = json.dumps({"itemList": [{"id": "760000000000000001", "author": {"uniqueId": "a"}}], "hasMore": False})
+    with pytest.raises(EngineError) as ei2:
+        cs.sync(fetch=lambda u: listing, sleep=lambda s: None)
+    assert ei2.value.code == "E_YTDLP_MISSING"
+    assert not ch.read_state().get(TT, {}).get("failed")
+
+
+def test_sync_reports_honest_failure_when_all_videos_or_listings_fail():
+    ch.save_sources([YT])
+    out = cs.sync(runner=_yt_runner(["bad"], []), sleep=lambda s: None)
+    assert out["new"] == 0 and out["failed"] == 1
+    assert "הסנכרון נכשל" in out["he_message"]
+    assert out["errors"] and "E_DOWNLOAD_BLOCKED" in out["errors"][0] or "youtube:bad" in out["errors"][0]
+
+    def fail_list(cmd, **kw):
+        return res("", 1, "HTTP Error 403: Forbidden")
+
+    out2 = cs.sync(runner=fail_list, sleep=lambda s: None)
+    assert out2["new"] == 0 and out2["failed"] == 1 and out2["up_to_date"] is False
+    assert "לא הצלחתי לקרוא" in out2["he_message"] and out2["errors"]
+
+
+def test_first_run_tiktok_sync_without_asr_model_saves_metadata_and_self_heals_poisoned_empty_state(monkeypatch):
+    from podcast_engine.core import paths
+
+    ch.save_sources([TT])
+    # Poison sync_state.json as if 3 earlier runs failed before any TikTok item was ever synced
+    ch.write_state({TT: {"last_count": 2, "failed": {"1001": 3, "1002": 3}}})
+    monkeypatch.setattr(paths, "resolve_asr_model", lambda name=paths.MODEL_NAME: None)
+
+    audio_downloads = 0
+
+    def runner(cmd, **kw):
+        nonlocal audio_downloads
+        if "--write-subs" in cmd:
+            vid = cmd[-1].rsplit("/", 1)[-1]
+            return res(json.dumps({"title": f"טיק {vid}", "view_count": 1200, "like_count": 90, "duration": 35, "webpage_url": cmd[-1]}))
+        audio_downloads += 1
+        out_p = cmd[cmd.index("-o") + 1]
+        folder = __import__("pathlib").Path(out_p).parent
+        (folder / "audio.m4a").write_bytes(b"audio")
+        return res("")
+
+    listing = json.dumps({"itemList": [{"id": "1001", "author": {"uniqueId": "a"}}, {"id": "1002", "author": {"uniqueId": "a"}}], "hasMore": False})
+    progress_calls: list[tuple[str, int, int]] = []
+    out = cs.sync(runner=runner, sleep=lambda s: None, fetch=lambda u: listing, on_progress=lambda t, i, n: progress_calls.append((t, i, n)))
+    assert out["tiktok"] == 2 and out["failed"] == 0 and audio_downloads == 0
+    items = {i["id"]: i for i in ch.read_catalog("tiktok")}
+    assert set(items) == {"1001", "1002"} and items["1001"]["transcript"] == "" and items["1001"]["view_count"] == 1200
+    assert not ch.read_state()[TT].get("failed")
+    assert any(i == 2 and n == 2 for _, i, n in progress_calls)
+
+    # Once ASR model becomes available, backfill_metadata fills in the deferred Whisper transcripts
+    assert cs.backfill_metadata(runner=runner, fetch=lambda u: listing, sleep=lambda s: None) == 0  # still no ASR model -> no wasted audio downloads
+    assert audio_downloads == 0
+
+    backfilled = cs.backfill_metadata(runner=runner, fetch=lambda u: listing, transcribe=lambda a, w, c, b: ([{"text": "תמלול"}], 5.0), sleep=lambda s: None)
+    assert backfilled == 2 and audio_downloads == 2
+    items2 = {i["id"]: i for i in ch.read_catalog("tiktok")}
+    assert items2["1001"]["transcript"] == "תמלול" and items2["1001"]["text_source"] == "whisper"
+
+
+def test_tiktok_thumbnails_cache_locally_refresh_when_expired_and_keep_youtube_intact(monkeypatch):
+    from podcast_engine import devserver
+    from podcast_engine.core import paths
+
+    ch.save_sources([TT])
+    monkeypatch.setattr(paths, "resolve_asr_model", lambda name=paths.MODEL_NAME: None)
+
+    # Seed an existing TikTok item (meta_v == 2) with an expired x-expires signed CDN URL and an existing YouTube item
+    expired_url = "https://p19-common-sign.tiktokcdn.com/old.jpg?x-expires=1700000000&x-signature=abc"
+    yt_url = "https://i.ytimg.com/vi/yt1/hqdefault.jpg"
+    ch.append_catalog("tiktok", {"id": "777", "title": "טיק ישן", "transcript": "טקסט", "thumbnail_url": expired_url, "meta_v": cs.META_VERSION, "url": "https://www.tiktok.com/@a/video/777"})
+    ch.append_catalog("youtube", {"id": "yt1", "title": "פרק", "description": "תיאור", "thumbnail_url": yt_url, "meta_v": cs.META_VERSION, "url": "https://www.youtube.com/watch?v=yt1"})
+
+    fresh_url = "https://p19-common-sign.tiktokcdn.com/fresh.webp?x-expires=4102444800&x-signature=xyz"
+    listing = json.dumps({"itemList": [{"id": "777", "author": {"uniqueId": "a"}, "video": {"cover": fresh_url, "duration": 30}, "stats": {"playCount": 100, "diggCount": 10}}], "hasMore": False})
+    fake_webp = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 40
+    downloaded: list[str] = []
+
+    def dl(u: str) -> bytes:
+        downloaded.append(u)
+        return fake_webp
+
+    n = cs.backfill_metadata(fetch=lambda u: listing, download_image=dl, sleep=lambda s: None)
+    assert n == 1 and downloaded == [fresh_url]
+    local_p = ch.local_thumb_path("tiktok", "777")
+    assert local_p is not None and local_p.suffix == ".webp" and local_p.is_file()
+
+    # catalog_all returns the local cached path for TikTok and leaves YouTube's permanent URL untouched
+    by_key = {(i["platform"], i["id"]): i for i in ch.catalog_all()}
+    assert by_key[("tiktok", "777")]["thumbnail_url"] == str(local_p)
+    assert by_key[("youtube", "yt1")]["thumbnail_url"] == yt_url
+
+    # devserver.media_path serves cached .webp thumbnails from channel_intelligence/thumbs
+    assert devserver.media_path(str(local_p), []) == local_p.resolve()
+
+    # Second backfill_metadata skips already-cached TikTok item
+    downloaded.clear()
+    assert cs.backfill_metadata(fetch=lambda u: listing, download_image=dl, sleep=lambda s: None) == 0
+    assert downloaded == []
+
+    # Reject non-image payloads (JSON/HTML/AVIF/empty) and never stamp meta_v when metadata fetch failed
+    for bad in (b"", b'{"status_code":403,"msg":"access denied placeholder text"}', b"<html>403 Forbidden error page</html>", b"\x00\x00\x00\x1cftypavif" + b"\x00" * 40):
+        assert cs.cache_thumbnail("tiktok", "888", fresh_url, downloader=lambda _u, b=bad: b) is None
+        assert ch.local_thumb_path("tiktok", "888") is None
+    assert cs.cache_thumbnail("../evil", "888", fresh_url, downloader=lambda _u: fake_webp) is None
+    assert cs.is_expired_url("https://p19.tiktokcdn.com/x.jpg?x-expires=\u00b2") is False
+
+    ch.append_catalog("tiktok", {"id": "888", "title": "ישן", "transcript": "טקסט", "thumbnail_url": expired_url, "meta_v": 1, "url": "https://www.tiktok.com/@a/video/888"})
+    empty_listing = json.dumps({"itemList": [], "hasMore": False})
+    cs.backfill_metadata(runner=lambda cmd, **kw: res("", 1, "403"), fetch=lambda u: empty_listing, download_image=lambda _u: b'{"err":"blocked payload padding 123456"}', sleep=lambda s: None)
+    item888 = next(i for i in ch.read_catalog("tiktok") if i["id"] == "888")
+    assert item888["meta_v"] == 1 and item888.get("meta_tries") == 1 and item888.get("thumb_tries") == 1 and item888.get("thumbnail_url") is None
+
+
+def test_cut_trims_on_line_boundaries_and_drops_a_dangling_heading():
+    text = "# א\nשורה ראשונה ארוכה\n## כותרת\nשורה שנייה"
+    out = sty._cut(text, 30)
+    assert out == "# א\nשורה ראשונה ארוכה"                                       # whole lines only, the orphan "## כותרת" is gone
+    assert sty._cut("קצר", 30) == "קצר"
+
+
+def test_contrastive_pack_uses_only_selected_library_items_and_skips_those_already_sent_as_few_shot(monkeypatch):
+    from podcast_engine.workspace import shorts_library as lib
+
+    items = [{"id": i, "display_name": f"שורט {i}", "rating": 5, "reason": "טוב"} for i in ("a", "b", "c")]
+    monkeypatch.setattr(lib, "read_items", lambda: items)
+    assert "שורט a" in sty.contrastive_pack() and "שורט c" in sty.contrastive_pack()          # default: everything
+    pack = sty.contrastive_pack("", ["a", "b"], {"a"})
+    assert "שורט b" in pack and "שורט a" not in pack and "שורט c" not in pack
+
+
+def test_guides_are_weighted_by_rating_and_ideas_get_the_playbook_editor_prompt_and_an_avoid_list():
+    from podcast_engine.models.persona import Persona
+    from podcast_engine.models.timeline import Decisions
+
+    ch.append_catalog("youtube", {"id": "hit", "title": "הצלחה", "view_count": 10, "upload_date": "20260101", "editor_rating": 5})
+    ch.append_catalog("youtube", {"id": "viral", "title": "ויראלי חלש", "view_count": 9000, "upload_date": "20260102", "ai_rating": 1})
+    ch.append_catalog("youtube", {"id": "mid", "title": "בינוני", "view_count": 500, "upload_date": "20260103"})
+    assert [i["id"] for i in sty._top(ch.read_catalog("youtube"), 3)] == ["hit", "mid", "viral"]       # rating beats raw views
+    assert "ויראלי חלש" in sty.top_titles().split("להימנע")[1]
+    ch.write_guide("tiktok_shorts_insights", "# תובנות\n- הוק חזק")
+    sty.ensure_playbook()
+    seen = {}
+
+    class Spy(FakeClient):
+        def generate(self, system, user, schema, **kw):
+            seen["user"] = user
+            return super().generate(system, user, schema, **kw)
+    p = Persona(show={"name": "ש"}, editor_prompt="הנחיה אישית של העורכת")
+    sty.generate_ideas(Spy(), p, NS(sentences=[NS(text="משפט")] * 3), Decisions(keeps=[], shorts=[], chapters=[]))
+    u = seen["user"]
+    assert "הוק חזק" in u and "הנחיה אישית של העורכת" in u and "איך לחשוב כעורך" in u

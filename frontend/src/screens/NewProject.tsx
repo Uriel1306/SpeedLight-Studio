@@ -4,6 +4,7 @@ import { Badge, Bidi, Button, Card, Loading, NumberField, NumberRange, Progress,
 import { ExamplePicker } from "../components/settings/ExamplePicker";
 import { ModelPicker } from "../components/settings/ModelPicker";
 import { codeText, formatBytes } from "../i18n/he";
+import { isUrlSource, validateYoutubeVideoUrl } from "../lib/youtube";
 import { actions, nav, useApp } from "../stores/app";
 
 const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -15,18 +16,34 @@ const STEP_HE = { creating: "יוצר את תיקיית הפרויקט…", copy
 /** "+ פתיחת פרויקט חדש": one screen from a raw video to a running AI auto-edit + Shorts job. */
 export function NewProject() {
   const { workspace, choices, keys, engine, persona, launch, inputCopy } = useApp();
-  const [source, setSource] = useState("");
-  const [typed, setTyped] = useState("");
-  const [name, setName] = useState("");
-  const [nameTouched, setNameTouched] = useState(false);
-  const [selected, setSelected] = useState<string[] | null>(null);         // null = every library example (the default)
+  const [sourceMode, setSourceMode] = useState<"file" | "youtube">(() => (launch && isUrlSource(launch.source) ? "youtube" : "file"));
+  const [source, setSource] = useState(() => launch?.source ?? "");
+  const [typed, setTyped] = useState(() => (launch && !isUrlSource(launch.source) ? launch.source : ""));
+  const [ytInput, setYtInput] = useState(() => (launch && isUrlSource(launch.source) ? launch.source : ""));
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [name, setName] = useState(() => launch?.name ?? "");
+  const [nameTouched, setNameTouched] = useState(() => Boolean(launch?.name));
+  const [selected, setSelected] = useState<string[] | null>(() => launch?.selected ?? null);         // null = every library example (the default)
   const [promptOpen, setPromptOpen] = useState(false);
   const [drawer, setDrawer] = useState(false);
   useEffect(() => { if (!persona) void actions.send({ type: "get_persona", scope: "app" } as never).catch(() => undefined); }, [persona]);
 
-  const choose = (path: string) => {
-    const p = unquote(path);
+  const choose = (raw: string) => {
+    const p = unquote(raw);
     if (!p) return;
+    if (sourceMode === "youtube" || isUrlSource(p)) {
+      const check = validateYoutubeVideoUrl(p);
+      if (!check.ok) {
+        setUrlError(check.error);
+        setSource("");
+        return;
+      }
+      setUrlError(null);
+      setSource(check.url);
+      if (!nameTouched) setName(`פרק ${check.id}`);
+      return;
+    }
+    setUrlError(null);
     setSource(p);
     if (!nameTouched) setName(stem(p));
   };
@@ -37,10 +54,11 @@ export function NewProject() {
   };
   const prompt = String(((persona as { parsed?: Record<string, unknown> } | null)?.parsed ?? {})["editor_prompt"] ?? "");
   const busy = launch !== null && launch.step !== "failed";
-  const pct = inputCopy && inputCopy.total > 0 ? (inputCopy.copied / inputCopy.total) * 100 : 0;
+  const isDownloading = launch?.step === "copying" && (inputCopy?.phase === "download" || isUrlSource(launch.source));
+  const pct = inputCopy && inputCopy.total > 0 ? Math.min(100, Math.max(0, (inputCopy.copied / inputCopy.total) * 100)) : 0;
   const blocker = engine.health !== "ready" ? "המנוע עדיין לא מחובר"
     : !workspace.path ? "בחרו קודם תיקיית עבודה במסך הפרויקטים"
-    : !source ? "בחרו קובץ וידאו"
+    : !source ? "בחרו קובץ וידאו או קישור YouTube"
     : !name.trim() ? "תנו שם לפרויקט"
     : !keys[choices.provider] ? codeText("E_API_KEY_MISSING") : null;
 
@@ -57,23 +75,49 @@ export function NewProject() {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="space-y-5">
           <Card className="space-y-3" data-testid="new-video">
-            <h2 className="text-[15px] font-semibold">1. וידאו הפרק</h2>
-            <button type="button" onClick={() => void pick()} disabled={busy} aria-label={source ? "החלפת קובץ הווידאו" : "בחירת קובץ וידאו מהמחשב"}
-                    className="group flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.12] bg-ink-950/60 px-4 py-8 text-center hover:border-brand-400/60 hover:bg-ink-950 disabled:opacity-50">
-              <svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40"><rect x="4" y="9" width="32" height="22" rx="4" fill="none" stroke="#5B9BFF" strokeWidth="1.5" /><path d="M17 15 L25 20 L17 25 Z" fill="#5B9BFF" /></svg>
-              <span className="text-[14px] font-medium text-slate-100">{source ? "החלפת קובץ הווידאו" : "בחירת קובץ וידאו מהמחשב"}</span>
-              <span className="text-[12px] text-slate-500">מכל תיקייה או כונן. הקובץ יועתק אוטומטית לתיקיית input של הפרויקט, והמקור לא משתנה.</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold">1. וידאו הפרק</h2>
+              <div role="tablist" aria-label="מקור הווידאו" className="flex gap-1 rounded-md bg-ink-950 p-1 shadow-hair">
+                <button type="button" role="tab" aria-selected={sourceMode === "file"} disabled={busy}
+                        onClick={() => { setSourceMode("file"); setUrlError(null); }}
+                        className={`rounded px-2.5 py-1 text-[12px] ${sourceMode === "file" ? "bg-ink-750 text-slate-100" : "text-slate-400 hover:text-slate-200"}`}>קובץ מהמחשב</button>
+                <button type="button" role="tab" aria-selected={sourceMode === "youtube"} disabled={busy}
+                        onClick={() => { setSourceMode("youtube"); setUrlError(null); }}
+                        className={`rounded px-2.5 py-1 text-[12px] ${sourceMode === "youtube" ? "bg-ink-750 text-slate-100" : "text-slate-400 hover:text-slate-200"}`}>קישור <Bidi>YouTube</Bidi></button>
+              </div>
+            </div>
+            {sourceMode === "file" ? (
+              <>
+                <button type="button" onClick={() => void pick()} disabled={busy} aria-label={source ? "החלפת קובץ הווידאו" : "בחירת קובץ וידאו מהמחשב"}
+                        className="group flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.12] bg-ink-950/60 px-4 py-8 text-center hover:border-brand-400/60 hover:bg-ink-950 disabled:opacity-50">
+                  <svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40"><rect x="4" y="9" width="32" height="22" rx="4" fill="none" stroke="#5B9BFF" strokeWidth="1.5" /><path d="M17 15 L25 20 L17 25 Z" fill="#5B9BFF" /></svg>
+                  <span className="text-[14px] font-medium text-slate-100">{source ? "החלפת קובץ הווידאו" : "בחירת קובץ וידאו מהמחשב"}</span>
+                  <span className="text-[12px] text-slate-500">מכל תיקייה או כונן. הקובץ יועתק אוטומטית לתיקיית input של הפרויקט, והמקור לא משתנה.</span>
+                </button>
+                <div className="flex items-center gap-2">
+                  <input aria-label="נתיב לקובץ וידאו" dir="ltr" value={typed} disabled={busy} onChange={(e) => setTyped(e.target.value)} placeholder="או הדביקו נתיב מלא לקובץ"
+                         onKeyDown={(e) => { if (e.key === "Enter") { choose(typed); setTyped(""); } }} className="min-w-0 flex-1 px-2.5 py-1.5 font-mono text-[12px]" />
+                  <Button variant="ghost" disabled={busy || !typed.trim()} onClick={() => { choose(typed); setTyped(""); }}>הוספה</Button>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-2 rounded-xl border border-white/[0.08] bg-ink-950/60 p-4">
+                <div className="flex items-center gap-2">
+                  <input aria-label="קישור לסרטון YouTube" dir="ltr" value={ytInput} disabled={busy} onChange={(e) => { setYtInput(e.target.value); setUrlError(null); }}
+                         placeholder="הדביקו קישור לסרטון YouTube"
+                         onKeyDown={(e) => { if (e.key === "Enter") choose(ytInput); }} className="min-w-0 flex-1 px-2.5 py-1.5 font-mono text-[12px]" />
+                  <Button variant="ghost" disabled={busy || !ytInput.trim()} onClick={() => choose(ytInput)}>אישור</Button>
+                </div>
+                <p className="text-[12px] text-slate-500">אפשר להדביק גם קישור מתוך פלייליסט — יירד רק הסרטון הבודד כקובץ <Bidi>MP4</Bidi> לתיקיית הפרויקט.</p>
+              </div>
+            )}
+            {urlError && <p role="alert" data-testid="youtube-url-error" className="text-[12px] text-red-300">{urlError}</p>}
             {source && (
               <p data-testid="chosen-video" className="flex items-center gap-2 rounded-md bg-ink-800 px-3 py-2 text-[12px] shadow-hair">
-                <Badge tone="info">וידאו</Badge><Bidi mono><span className="truncate">{fileName(source)}</span></Bidi>
+                <Badge tone={isUrlSource(source) ? "warn" : "info"}>{isUrlSource(source) ? <Bidi>YouTube</Bidi> : "וידאו"}</Badge>
+                <Bidi mono><span className="truncate">{isUrlSource(source) ? source : fileName(source)}</span></Bidi>
               </p>
             )}
-            <div className="flex items-center gap-2">
-              <input aria-label="נתיב לקובץ וידאו" dir="ltr" value={typed} disabled={busy} onChange={(e) => setTyped(e.target.value)} placeholder="או הדביקו נתיב מלא לקובץ"
-                     onKeyDown={(e) => { if (e.key === "Enter") { choose(typed); setTyped(""); } }} className="min-w-0 flex-1 px-2.5 py-1.5 font-mono text-[12px]" />
-              <Button variant="ghost" disabled={busy || !typed.trim()} onClick={() => { choose(typed); setTyped(""); }}>הוספה</Button>
-            </div>
             <label className="block space-y-1">
               <span className="text-[12px] text-slate-300">שם הפרויקט</span>
               <input aria-label="שם הפרויקט" value={name} maxLength={80} disabled={busy} placeholder="למשל: פרק 81"
@@ -130,12 +174,16 @@ export function NewProject() {
         <div className="min-w-0 flex-1 space-y-1.5" aria-live="polite">
           {launch && launch.step !== "failed" ? (
             <div role="status" data-testid="launch-progress" className="space-y-1.5">
-              <p className="text-[13px] text-slate-200">{STEP_HE[launch.step]}</p>
+              <p className="text-[13px] text-slate-200">{isDownloading ? "מוריד את הווידאו מ-YouTube…" : STEP_HE[launch.step]}</p>
               {launch.step === "copying" && inputCopy && (
-                <>
-                  <Progress percent={pct} />
-                  <p className="text-[11px] text-slate-500"><Bidi mono>{formatBytes(inputCopy.copied)} / {formatBytes(inputCopy.total)}</Bidi></p>
-                </>
+                inputCopy.total > 0 ? (
+                  <>
+                    <Progress percent={pct} />
+                    <p className="text-[11px] text-slate-500"><Bidi mono>{formatBytes(inputCopy.copied)} / {formatBytes(inputCopy.total)}</Bidi></p>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-slate-400">{isDownloading ? "מתחבר ל-YouTube ומוריד את הווידאו…" : ""}</p>
+                )
               )}
             </div>
           ) : launch?.step === "failed" ? (

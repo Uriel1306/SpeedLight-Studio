@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { Badge, Bidi, Button, Card } from "../components/common/ui";
 import { AppearanceCard } from "../components/settings/AppearanceCard";
+import { AutoSetupCard } from "../components/settings/AutoSetupCard";
 import { EditorProfileForm } from "../components/settings/EditorProfileForm";
 import { BudgetCard } from "../components/settings/BudgetCard";
 import { IntelligenceSection } from "../components/settings/IntelligenceSection";
@@ -51,6 +52,7 @@ export function Settings() {
         <h1 className="text-2xl font-bold">הגדרות</h1>
         <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה</Button>
       </header>
+      <AutoSetupCard />
       <Card className="space-y-3"><h2 className="font-semibold">בינה מלאכותית</h2><ModelPicker /></Card>
       <BudgetCard />
       <AppearanceCard />

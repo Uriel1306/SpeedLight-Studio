@@ -465,8 +465,37 @@ def test_per_day_quota_without_fallback_fails_fast_and_is_marked_daily():
     c = Fake([TransportError(429, "RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel-FreeTier"), '{"n":1}'])
     with pytest.raises(EngineError) as ei:
         c.generate("s", "u", Out)
-    assert ei.value.code == "E_API_RATE_LIMIT" and ei.value.details.get("daily_quota") is True
+    assert ei.value.code == "E_API_DAILY_QUOTA" and ei.value.details.get("daily_quota") is True
     assert c.calls == 1 and c.sleeps == []
+
+
+def test_per_minute_throttle_emits_calm_hebrew_wait_and_honors_body_retry_delay():
+    waits: list[str] = []
+
+    class BodyRetryErr(Exception):
+        status_code = 429
+
+        def __str__(self) -> str:
+            return "RESOURCE_EXHAUSTED Please retry in 12s. retryDelay: '12s'"
+
+    c = Fake([BodyRetryErr(), '{"n": 7}'])
+    c.on_wait = waits.append
+    assert c.generate("s", "u", Out).n == 7
+    assert c.calls == 2 and len(c.sleeps) == 1 and 12.0 <= c.sleeps[0] <= 15.0
+    assert waits and "מכסת הדקה של Gemini התמלאה זמנית" in waits[0]
+
+
+def test_atomic_llm_cache_dump_survives_interruption_for_resume(tmp_path):
+    c1 = Fake(['{"n": 1}', TransportError(429, "PerDay")], cache_dir=tmp_path)
+    assert c1.generate("s", "win-1", Out).n == 1
+    with pytest.raises(EngineError) as ei:
+        c1.generate("s", "win-2", Out)
+    assert ei.value.code == "E_API_DAILY_QUOTA"
+
+    # Resume on fresh client: win-1 loads straight from atomic cache (0 calls), only win-2 calls API
+    c2 = Fake(['{"n": 2}'], cache_dir=tmp_path)
+    assert c2.generate("s", "win-1", Out).n == 1 and c2.calls == 0
+    assert c2.generate("s", "win-2", Out).n == 2 and c2.calls == 1
 
 
 def test_free_rotation_skips_a_model_the_zero_cap_gate_refuses():
@@ -482,3 +511,123 @@ def test_free_rotation_skips_a_model_the_zero_cap_gate_refuses():
     c = lc.FreeAutoClient(lambda m: Inner(m), seed_model="gemini-3.7-flash", pacing_sec=0)
     c._order = ["gemini-3.7-flash", "gemini-3.6-flash"]
     assert c.generate("s", "u", Out).n == 5 and c.model == "gemini-3.6-flash"
+
+
+def test_free_auto_seed_fallback_when_list_models_fails_without_name_error():
+    class Flaky(Fake):
+        def list_models(self, force_refresh=False):
+            raise EngineError("E_API_OVERLOADED")
+
+    c = lc.FreeAutoClient(lambda m: Flaky(['{"n": 4}'], model=m), seed_model="gemini-3.8-flash", pacing_sec=0)
+    assert c.generate("s", "u", Out).n == 4 and c.model == "gemini-3.8-flash"
+
+    paid = lc.FreeAutoClient(lambda m: Flaky([], model=m), seed_model="gemini-3.8-pro", pacing_sec=0)
+    with pytest.raises(EngineError) as ei:
+        paid.generate("s", "u", Out)
+    assert ei.value.code == "E_API_MODEL_UNAVAILABLE"
+
+
+def test_lazy_live_resolution_replaces_stale_default_and_respects_explicit_and_local_only():
+    class Live(Fake):
+        provider = "gemini"
+
+        def list_models(self, force_refresh=False):
+            return [
+                lc.ModelInfo(id="gemini-2.5-pro", display_name="Pro", free_tier=False, generation=2.5),
+                lc.ModelInfo(id="gemini-2.5-flash", display_name="Flash", free_tier=True, generation=2.5),
+                lc.ModelInfo(id="gemini-2.5-flash-lite", display_name="Lite", free_tier=True, generation=2.5),
+            ]
+
+    switched: list[str] = []
+    auto_def = Live(['{"n": 9}'], model="gemini-3.8-flash", auto_resolve=True, explicit_model=False)
+    auto_def.on_switch = switched.append
+    assert auto_def.generate("s", "u", Out).n == 9
+    assert auto_def.model == "gemini-2.5-flash"
+    assert switched == ["gemini-2.5-flash"]
+    assert "gemini-2.5-flash-lite" in auto_def.fallback_models
+
+    explicit = Live(['{"n": 2}'], model="gemini-custom", auto_resolve=True, explicit_model=True)
+    assert explicit.generate("s", "u", Out).n == 2
+    assert explicit.model == "gemini-custom"
+    assert "gemini-2.5-flash" in explicit.fallback_models
+
+    listed = 0
+
+    class Offline(Live):
+        def list_models(self, force_refresh=False):
+            nonlocal listed
+            listed += 1
+            return super().list_models(force_refresh)
+
+    off = Offline([], allow_cloud=False, model="gemini-3.8-flash", auto_resolve=True, explicit_model=False)
+    with pytest.raises(EngineError) as ei:
+        off.generate("s", "u", Out)
+    assert ei.value.code == "E_LOCAL_ONLY" and listed == 0
+
+    # Model already in live_ids (even with "models/" prefix on list) does NOT trigger on_switch and is excluded from fallback_models
+    class PrefixedLive(Fake):
+        provider = "gemini"
+
+        def list_models(self, force_refresh=False):
+            return [
+                lc.ModelInfo(id="models/gemini-2.5-flash", display_name="Flash", free_tier=True, generation=2.5),
+                lc.ModelInfo(id="models/gemini-2.5-flash-lite", display_name="Lite", free_tier=True, generation=2.5),
+            ]
+
+    sw_same: list[str] = []
+    same = PrefixedLive(['{"n": 3}'], model="gemini-2.5-flash", auto_resolve=True, explicit_model=False)
+    same.on_switch = sw_same.append
+    assert same.generate("s", "u", Out).n == 3 and sw_same == []
+    assert [m.removeprefix("models/") for m in same.fallback_models] == ["gemini-2.5-flash-lite"]
+
+    # Pre-populated fallback_models is preserved
+    preset = Live(['{"n": 5}'], model="gemini-2.5-flash", auto_resolve=True, explicit_model=False)
+    preset.fallback_models = ["keep-fb"]
+    assert preset.generate("s", "u", Out).n == 5 and preset.fallback_models == ["keep-fb"]
+
+    # Transient list_models error is non-fatal when model is set, but raises when empty; auth/missing-key always propagate
+    for code, fatal_with_model in (("E_API_AUTH", True), ("E_API_KEY_MISSING", True), ("E_API_OVERLOADED", False)):
+        class ErrList(Fake):
+            provider = "gemini"
+
+            def list_models(self, force_refresh=False):
+                raise EngineError(code)
+
+        c_set = ErrList(['{"n": 6}'], model="gemini-2.5-flash", auto_resolve=True, explicit_model=False)
+        if fatal_with_model:
+            with pytest.raises(EngineError) as ei2:
+                c_set.generate("s", "u", Out)
+            assert ei2.value.code == code
+        else:
+            assert c_set.generate("s", "u", Out).n == 6
+
+        c_empty = ErrList([], model="", auto_resolve=True, explicit_model=False)
+        with pytest.raises(EngineError) as ei3:
+            c_empty.generate("s", "u", Out)
+        assert ei3.value.code == code
+
+
+def test_free_auto_rotates_immediately_on_long_retry_delay_without_sleeping():
+    slept: list[float] = []
+    waits: list[str] = []
+    gen_calls: list[str] = []
+
+    class LiveFake(Fake):
+        def list_models(self, force_refresh=False):
+            return _models("gemini-3.8-flash", "gemini-3.5-flash-lite")
+
+        def generate(self, system, user, schema, *, cache=True):
+            gen_calls.append(self.model)
+            return super().generate(system, user, schema, cache=cache)
+
+    def factory(model: str):
+        if model == "gemini-3.8-flash":
+            return LiveFake([TransportError(429, "rate limit", retry_after=120)], model=model)
+        return LiveFake(['{"n": 7}'], model=model)
+
+    auto = lc.FreeAutoClient(factory, seed_model="gemini-3.8-flash", pacing_sec=0)
+    auto.set_sleep(slept.append)
+    auto.on_wait = waits.append
+    assert auto.generate("s", "u", Out, cache=False).n == 7
+    assert gen_calls == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    assert slept == [] and waits == []

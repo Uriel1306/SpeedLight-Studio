@@ -119,3 +119,65 @@ def test_fake_free_ram_env_drives_current_plan(monkeypatch):
 def test_profile_reports_the_tier_of_the_machine(monkeypatch):
     monkeypatch.setenv(hw.FAKE_RAM_ENV, "28")
     assert hw.profile().memory_tier == "high"
+
+
+def test_cuda_device_count_requires_cublas_on_windows(monkeypatch):
+    import sys
+    import types
+    import _ctypes
+
+    fake_ct2 = types.SimpleNamespace(get_cuda_device_count=lambda: 1)
+    monkeypatch.setitem(sys.modules, "ctranslate2", fake_ct2)
+    monkeypatch.setattr(hw.sys, "platform", "win32")
+
+    freed: list[int] = []
+    monkeypatch.setattr(_ctypes, "FreeLibrary", lambda h: freed.append(h), raising=False)
+
+    # 1. Both default search (winmode=None) and PATH search (winmode=0) fail -> 0 (CPU fallback)
+    def missing_dll(_name, winmode=None):
+        raise OSError("cublas64_12.dll not found")
+
+    monkeypatch.setattr(hw.ctypes, "WinDLL", missing_dll, raising=False)
+    assert hw.cuda_device_count() == 0
+
+    # 2. Default search fails, PATH fallback (winmode=0) succeeds -> 1 and handle freed cleanly
+    seen_modes: list[int | None] = []
+
+    def path_dll(name, winmode=None):
+        seen_modes.append(winmode)
+        if name == "cublas64_12.dll" and winmode == 0:
+            return types.SimpleNamespace(_handle=12345)
+        raise OSError("not in default dirs")
+
+    monkeypatch.setattr(hw.ctypes, "WinDLL", path_dll, raising=False)
+    assert hw.cuda_device_count() == 1
+    assert seen_modes == [None, 0]
+    assert freed == [12345]
+
+    # 3. Non-Windows returns CUDA count without calling WinDLL
+    monkeypatch.setattr(hw.sys, "platform", "linux")
+    monkeypatch.setattr(hw.ctypes, "WinDLL", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("WinDLL called on linux")), raising=False)
+    assert hw.cuda_device_count() == 1
+
+
+def test_vsync_flag_and_powershell_use_creationflags(monkeypatch):
+    from types import SimpleNamespace
+    from podcast_engine.core import procs
+    from podcast_engine import native_dialogs
+
+    seen: list[dict] = []
+    monkeypatch.setattr(procs, "find_tool", lambda _n: "ffmpeg.exe")
+    monkeypatch.setattr(procs.subprocess, "run", lambda cmd, **kw: (seen.append(kw), SimpleNamespace(stdout=b"-fps_mode"))[1])
+    procs.vsync_flag.cache_clear()
+    try:
+        assert procs.vsync_flag() == "-fps_mode"
+        assert seen and seen[-1]["creationflags"] == procs._CREATIONFLAGS
+    finally:
+        procs.vsync_flag.cache_clear()
+
+    ps_seen: list[dict] = []
+    monkeypatch.setattr(native_dialogs.sys, "platform", "win32")
+    monkeypatch.setattr(native_dialogs.subprocess, "CREATE_NO_WINDOW", 0x0800_0000, raising=False)
+    monkeypatch.setattr(native_dialogs.subprocess, "run", lambda cmd, **kw: (ps_seen.append(kw), SimpleNamespace(returncode=0, stdout=b""))[1])
+    assert native_dialogs._powershell("folder") == []
+    assert ps_seen and ps_seen[-1]["creationflags"] == 0x0800_0000

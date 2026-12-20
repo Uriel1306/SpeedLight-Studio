@@ -57,8 +57,12 @@ export function Processing() {
 
       {job.status === "failed" && job.error && (
         <ErrorBanner message={job.error.he_message} code={job.error.code} technical={job.error.technical ?? JSON.stringify(job.error.details)}
+                     retryLabel={job.error.code === "E_API_DAILY_QUOTA" || job.error.code === "E_API_AUTH" ? "המשך מהנקודה שבה נעצר" : undefined}
                      onRetry={job.error.retryable ? () => void actions.resume() : undefined}>
           {job.error.code === "E_MODEL_MISSING" && <Button onClick={() => void actions.downloadModel()}>הורדת מודל התמלול</Button>}
+          {["E_API_DAILY_QUOTA", "E_API_AUTH", "E_API_KEY_MISSING", "E_API_RATE_LIMIT", "E_BUDGET_CAP_REACHED"].includes(job.error.code) && (
+            <Button variant="ghost" onClick={() => { actions.dismissError(); nav.go("settings"); }}>הגדרות מפתח API</Button>
+          )}
           <Button variant="ghost" onClick={() => nav.go("setup")}>חזרה להגדרות</Button>
         </ErrorBanner>
       )}
@@ -123,7 +127,10 @@ export function Processing() {
         <Card className="space-y-3" data-testid="done-card">
           <p className="font-semibold text-green-300">הושלם{job.durationSec !== null && <> תוך <Bidi mono>{formatDuration(job.durationSec)}</Bidi></>}</p>
           <ul className="grid gap-1 text-sm md:grid-cols-2">
-            {job.outputs.filter((o) => o.kind !== "transcript").map((o) => <li key={o.path + o.kind}>{OUTPUT_HE[o.kind.split(":")[0] ?? ""] ?? o.kind}</li>)}
+            {job.outputs.filter((o) => o.kind !== "transcript").map((o) => {
+              const k = o.kind.split(":")[0] ?? "";
+              return <li key={o.path + o.kind}>{k !== "other" && OUTPUT_HE[k] ? OUTPUT_HE[k] : <Bidi mono>{o.path.split(/[\\/]/).pop() || o.kind}</Bidi>}</li>;
+            })}
           </ul>
           <Button onClick={() => { if (currentDir) void actions.metrics(currentDir); nav.go("review"); }}>פתיחה לבדיקה</Button>
         </Card>

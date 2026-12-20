@@ -24,6 +24,10 @@ describe("KISS-4 metric strip", () => {
   it("is safe for an empty episode", () => {
     expect(metricStrip({ ...m, raw_duration_sec: 0, clean_duration_sec: 0, run_sec: 5, stages: {} }).timeSaved).toBe("00:00:00 ← 00:00:00 (0%)");
   });
+  it("subtracts prepended teaser duration from body saved time instead of showing +1%", () => {
+    const t = metricStrip({ ...m, raw_duration_sec: 533, clean_duration_sec: 538.7, teaser_sec: 22.7, added_sec: 22.7, run_sec: 5, stages: {} }).timeSaved;
+    expect(t).toBe("00:08:53 ← 00:08:36 (-3%) · +פתיח 23 ש׳");
+  });
 });
 
 describe("KISS-3 x-ray helpers", () => {

@@ -115,6 +115,12 @@ def find_tool(name: str) -> str:
 def child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env = dict(os.environ)
     env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    if not getattr(sys, "frozen", False):
+        pkg_root = str(Path(__file__).resolve().parents[2])
+        cur = env.get("PYTHONPATH", "")
+        parts = [p for p in cur.split(os.pathsep) if p] if cur else []
+        if pkg_root not in parts:
+            env["PYTHONPATH"] = os.pathsep.join([pkg_root, *parts])
     env.update(extra or {})
     return env
 
@@ -255,7 +261,7 @@ def vsync_flag() -> str:
     """`-fps_mode` exists from ffmpeg 5.1; older builds (the 5.0 essentials build) only know `-vsync`."""
     try:
         out = subprocess.run([find_tool("ffmpeg"), "-hide_banner", "-h", "full"], capture_output=True, timeout=30,
-                             stdin=subprocess.DEVNULL).stdout
+                             stdin=subprocess.DEVNULL, creationflags=_CREATIONFLAGS).stdout
         return "-fps_mode" if b"fps_mode" in out else "-vsync"
     except (OSError, subprocess.SubprocessError):
         return "-vsync"

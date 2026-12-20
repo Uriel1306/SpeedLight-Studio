@@ -86,6 +86,25 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.flush()
             sys.stderr.flush()
             os._exit(code)        # same as `python -m ...asr_worker`: CTranslate2 can crash during interpreter teardown
+    if argv and argv[0] == "yt-dlp":              # frozen & dev: runs bundled yt_dlp with Windows OS truststore TLS
+        from .core import paths
+
+        paths.inject_truststore()
+        import yt_dlp
+
+        code = 0
+        try:
+            yt_dlp.main(argv[1:])
+        except SystemExit as e:
+            if isinstance(e.code, str):
+                print(e.code, file=sys.stderr)
+                code = 1
+            else:
+                code = e.code if isinstance(e.code, int) else (1 if e.code else 0)
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        return code
     ap = argparse.ArgumentParser(prog="podcast_engine")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("serve")

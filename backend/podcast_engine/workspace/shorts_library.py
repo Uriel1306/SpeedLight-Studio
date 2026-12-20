@@ -151,24 +151,23 @@ def platform_of(url: str) -> str:
 
 # --------------------------------------------------------------------------- download
 def ytdlp_cmd() -> list[str]:
+    import importlib.util
     import os
 
     env = os.environ.get("PODCASTSTUDIO_YTDLP")
     if env and Path(env).is_file():
         return [env]
-    if getattr(sys, "frozen", False):                      # installed app: next to the engine / ffmpeg folder
+    frozen = getattr(sys, "frozen", False)
+    if frozen:                                              # installed app: optional override next to the engine / ffmpeg folder
         exe_dir = Path(sys.executable).resolve().parent
         for d in (exe_dir, exe_dir.parent / "yt-dlp", exe_dir.parent / "ffmpeg"):
             if (d / "yt-dlp.exe").is_file():
                 return [str(d / "yt-dlp.exe")]
+    if importlib.util.find_spec("yt_dlp") is not None:      # frozen & dev: bundled yt_dlp via our subcommand (injects OS truststore)
+        return [sys.executable, "yt-dlp"] if frozen else [sys.executable, "-m", "podcast_engine", "yt-dlp"]
     exe = shutil.which("yt-dlp")
     if exe:
         return [exe]
-    if not getattr(sys, "frozen", False):
-        import importlib.util
-
-        if importlib.util.find_spec("yt_dlp") is not None:
-            return [sys.executable, "-m", "yt_dlp"]
     raise EngineError("E_YTDLP_MISSING")
 
 

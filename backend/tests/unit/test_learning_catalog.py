@@ -103,7 +103,7 @@ def test_contrastive_pack_puts_the_editors_ratings_first_and_feeds_the_decide_co
                                      **({"editor_rating": r, "editor_note": f"עורכת {n}"} if ed else {"ai_rating": r, "ai_explanation": f"AI {n}"})})
     pack = st.contrastive_pack()
     win, lose = pack.split("פחות הצליחו:")
-    assert win.count("\n- ") == 5 and lose.count("\n- ") == 3                  # 5 winners, 3 underperformers
+    assert win.count("\n- ") == 4 and lose.count("\n- ") == 2                  # compact: 4 winners, 2 underperformers
     assert win.index("[העורכת] ״שורט 1״") < win.index("שורט 0")                 # editor-rated winner leads
     assert lose.index("[העורכת] ״שורט 8״") < lose.index("שורט 7")
     assert "מעורבות 5.0%" in pack and "עורכת 1" in pack

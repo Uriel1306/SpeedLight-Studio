@@ -371,7 +371,9 @@ def test_release_checks_flag_missing_installer_binary_secrets_and_pyav_libs(tmp_
 
 def test_build_command_collects_native_libraries():
     cmd = " ".join(bs.build_command())
-    assert "--collect-all faster_whisper" in cmd and "--collect-all ctranslate2" in cmd and "--collect-binaries av" in cmd
+    assert "--collect-all faster_whisper" in cmd and "--collect-all ctranslate2" in cmd and "--collect-all onnxruntime" in cmd
+    assert "--collect-all tokenizers" in cmd and "--collect-binaries av" in cmd
+    assert "--collect-submodules yt_dlp" in cmd and "--collect-data yt_dlp" in cmd
 
 
 def test_installer_config_has_no_code_signing_for_beta():
@@ -383,3 +385,52 @@ def test_installer_config_has_no_code_signing_for_beta():
 def test_fetch_ffmpeg_defaults_to_the_lgpl_variant():
     src = Path(ff.__file__).read_text(encoding="utf-8")
     assert '"--variant", choices=("gpl", "lgpl"), default="lgpl"' in src
+
+
+def test_download_model_injects_truststore_and_asr_worker_uses_local_files_only(server, tmp_path, monkeypatch):
+    import os
+    import types
+    import numpy as np
+    import soundfile as sf
+
+    from podcast_engine.core import paths
+    from podcast_engine.pipeline import asr_worker
+
+    injected: list[bool] = []
+    monkeypatch.setattr(paths, "inject_truststore", lambda: (injected.append(True), True)[1])
+    man_p = tmp_path / "m.json"
+    man_p.write_text(json.dumps({"name": "n", "base_url": server,
+                                 "files": [{"path": p, "size": len(b), "sha256": sha(b)} for p, b in FILES.items()]}), encoding="utf-8")
+    md.download_model(md.load_manifest(man_p), tmp_path / "dest")
+    assert injected == [True]
+
+    # URLError surfaces technical detail for engine.log
+    monkeypatch.setattr(md.urllib.request, "urlopen", lambda *_a, **_k: (_ for _ in ()).throw(md.urllib.error.URLError("cert failed")))
+    with pytest.raises(EngineError) as err_tls:
+        md._open("https://example.invalid/model.bin", 0)
+    assert err_tls.value.code == "E_MODEL_DOWNLOAD" and "URLError" in err_tls.value.details.get("technical", "")
+
+    # HTTPException during urlopen (header parse failure) also maps to E_MODEL_DOWNLOAD with technical detail
+    monkeypatch.setattr(md.urllib.request, "urlopen", lambda *_a, **_k: (_ for _ in ()).throw(md.http.client.BadStatusLine("bad")))
+    with pytest.raises(EngineError) as err_http:
+        md._open("https://example.invalid/model.bin", 0)
+    assert err_http.value.code == "E_MODEL_DOWNLOAD" and "BadStatusLine" in err_http.value.details.get("technical", "")
+
+    # asr_worker must pass local_files_only=True and set HF_HUB_OFFLINE=1 so local models never hit HF Hub
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    wav = tmp_path / "a.wav"
+    sf.write(str(wav), np.zeros(1600, dtype=np.float32), 16000)
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"chunks": [{"idx": 0, "key": "k0", "dec_start": 0.0, "dec_end": 0.1}]}), encoding="utf-8")
+    seen_kw: list[dict] = []
+
+    class FakeModel:
+        def __init__(self, path, **kw):
+            seen_kw.append({"offline": os.environ.get("HF_HUB_OFFLINE"), **kw})
+
+        def transcribe(self, *_a, **_k):
+            return [], None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
+    rc = asr_worker.main(["--model", str(tmp_path), "--wav", str(wav), "--plan", str(plan), "--out", str(tmp_path / "out")])
+    assert rc == 0 and seen_kw and seen_kw[0]["local_files_only"] is True and seen_kw[0]["offline"] == "1"

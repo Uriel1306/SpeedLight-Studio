@@ -65,7 +65,7 @@ class Engine:
 
     # ---------------------------------------------------------------- plumbing
     def emit(self, type_: str, re: str | None = None, job: str | None = None, **fields: Any) -> None:
-        if type_ == "intelligence_progress":
+        if type_ in ("intelligence_progress", "auto_setup_progress", "model_download"):
             self._beat = time.monotonic()                   # heartbeat the stall watchdog reads
         self._send({"type": type_, "re": re, "job": job, **fields})
 
@@ -100,20 +100,19 @@ class Engine:
 
     def _root(self, root: str | None) -> Path:
         if root:
-            p = Path(root)
+            p = ws.normalize_path(root)
         elif self.roots:
             p = self.roots[-1]
         else:
             raise EngineError("E_WORKSPACE_NOT_FOUND", details={"path": None})
-        if not p.is_dir():
-            raise EngineError("E_WORKSPACE_NOT_FOUND", details={"path": str(p)})
+        ws.ensure_dir(p)
         if p not in self.roots:
             self.roots.append(p)
         return p
 
     def _project(self, project_dir: str) -> Path:
-        p = Path(project_dir)
-        if not (p / ".studio" / "project.json").exists() and not (p / "input").is_dir():
+        p = ws.normalize_path(project_dir)
+        if not (p / ".studio" / "project.json").exists() and not ws.is_accessible_dir(p / "input"):
             raise EngineError("E_WORKSPACE_NOT_FOUND", details={"path": project_dir})
         return p
 
@@ -183,9 +182,14 @@ class Engine:
 
     def on_import_input_video(self, c: m.ImportInputVideo) -> None:
         pdir = self._project(c.project_dir)
-        src = Path(c.source)
-        if not src.is_absolute() or not src.is_file():       # fail fast, on the dispatcher thread
-            raise EngineError("E_SOURCE_NOT_FOUND", details={"path": c.source})
+        url_mode = projects.is_url(c.source)
+        if url_mode:
+            projects.parse_youtube_video_url(c.source)       # fail fast, on the dispatcher thread
+        else:
+            src = Path(c.source)
+            if not src.is_absolute() or not src.is_file():
+                raise EngineError("E_SOURCE_NOT_FOUND", details={"path": c.source})
+        phase = "download" if url_mode else "copy"
         with self._job_lock:
             if (self._job is not None and self._job[2].is_alive()) or self._cleaning or (self._import is not None and self._import[1].is_alive()):
                 raise EngineError("E_BUSY")
@@ -195,9 +199,9 @@ class Engine:
                 last = [0.0]
 
                 def prog(done: int, total: int, name: str) -> None:
-                    if time.monotonic() - last[0] > 0.2 or done >= total:
+                    if time.monotonic() - last[0] > 0.2 or (total > 0 and done >= total) or done == 0:
                         last[0] = time.monotonic()
-                        self.emit("input_copy_progress", re=c.id, project_dir=str(pdir), name=name, copied_bytes=done, total_bytes=total)
+                        self.emit("input_copy_progress", re=c.id, project_dir=str(pdir), name=name, copied_bytes=done, total_bytes=total, phase=phase)
                 rel, inside = projects.import_input_video(pdir, c.source, progress=prog, cancel=token)      # the slot is judged by is_alive(), never nulled (cancel/shutdown read it from another thread)
                 self.emit("input_copied", re=c.id, project_dir=str(pdir), path=rel, already_inside=inside,
                           summary=projects.summarize(pdir).model_dump(mode="json"))
@@ -531,10 +535,14 @@ class Engine:
 
             def work() -> None:
                 try:
-                    res = channel_style.rate_catalog(client, lambda t: self.emit("intelligence_progress", re=c.id, text_he=t, index=0, total=0))
+                    if hasattr(client, "set_sleep"):
+                        client.set_sleep(token.sleep)
+                    if hasattr(client, "on_wait"):
+                        client.on_wait = lambda t: self.emit("intelligence_progress", re=c.id, text_he=t, index=0, total=0)
+                    res = channel_style.rate_catalog(client, lambda t: self.emit("intelligence_progress", re=c.id, text_he=t, index=0, total=0), cancel=token)
                     self._emit_catalog(c)
                     self.emit("intelligence_done", re=c.id, he_message=f"דורגו {res['rated']} סרטונים" + (f" ({res['remaining']} נותרו)" if res["remaining"] else ""),
-                              up_to_date=False, new=int(res["rated"]), failed=0, written=[], warnings=[])
+                              up_to_date=False, new=int(res["rated"]), failed=0, written=[], warnings=[], errors=[])
                 finally:                                        # a budget stop keeps every batch rated so far
                     self._emit_catalog(c)
                     self._emit_budget(c)
@@ -635,14 +643,14 @@ class Engine:
             ch.ci_dir()                                     # auto-create `profiles/channel_intelligence/` before the sync touches it
 
             def work() -> None:
-                res = {"up_to_date": False, "new": 0, "failed": 0, "he_message": ""}
+                res = {"up_to_date": False, "new": 0, "failed": 0, "errors": [], "he_message": ""}
                 written: list[str] = []
                 warns: list[str] = []
                 try:
                     if c.force_refresh_metadata:
                         n = channel_scrape.backfill_metadata(force=True, cancel=token, on_progress=progress)
                         self._emit_catalog(c)
-                        self.emit("intelligence_done", re=c.id, he_message=f"רועננו נתוני {n} סרטונים", up_to_date=False, new=0, failed=0, written=[], warnings=[])
+                        self.emit("intelligence_done", re=c.id, he_message=f"רועננו נתוני {n} סרטונים", up_to_date=False, new=0, failed=0, written=[], warnings=[], errors=[])
                         return
                     if not c.insights_only:
                         res = channel_scrape.sync(cancel=token, on_progress=progress)
@@ -652,17 +660,23 @@ class Engine:
                         if client is None:
                             warns.append("W_AI_SKIPPED_NO_KEY")
                         else:
+                            if hasattr(client, "set_sleep"):
+                                client.set_sleep(token.sleep)
+                            if hasattr(client, "on_wait"):
+                                client.on_wait = lambda t: progress(t)
                             try:
-                                written = channel_style.synthesize(client, lambda t: progress(t))
+                                written = channel_style.synthesize(client, lambda t: progress(t), cancel=token)
+                            except Cancelled:
+                                raise
                             except EngineError as e:                   # the scraped data is safe; only the guides are stale
                                 log("intelligence", f"synthesis failed: {e.code}", level="ERROR", exc=e)
-                                warns.append(e.code if e.code == "E_BUDGET_CAP_REACHED" else "W_INSIGHTS_FAILED")
+                                warns.append(e.code if e.code in ("E_BUDGET_CAP_REACHED", "E_API_DAILY_QUOTA", "E_API_AUTH") else "W_INSIGHTS_FAILED")
                                 self.emit("warning", code="W_INSIGHTS_FAILED", args={"reason": e.code, "technical": e.to_payload()["technical_detail"]}, severity="low")
                     channel_style.ensure_playbook()
                     self._emit_intelligence(c)
-                    msg = res["he_message"] or ("התובנות עודכנו" if written else "אין עדיין סרטונים שנסרקו")
+                    msg = res["he_message"] or ("התובנות עודכנו" if written else ("עדכון התובנות נכשל (הסרטונים נשארו שמורים)" if warns else "אין עדיין סרטונים שנסרקו"))
                     self.emit("intelligence_done", re=c.id, he_message=msg, up_to_date=bool(res.get("up_to_date")), new=int(res["new"]), failed=int(res["failed"]),
-                              written=written, warnings=warns)
+                              written=written, warnings=warns, errors=list(res.get("errors") or []))
                 finally:
                     self._emit_intelligence(c)
                     self._emit_budget(c)
@@ -670,6 +684,276 @@ class Engine:
             work.cmd_id = c.id                              # type: ignore[attr-defined]
             t = threading.Thread(target=lambda: self._run_guarded(work), name="intelligence-sync", daemon=True)
             self._import = (token, t)
+            t.start()
+            self._watch(c, token, t)
+        self.ack(c)
+
+    def on_full_auto_setup(self, c: m.FullAutoSetup) -> None:
+        """One-click pipeline: 1) cleanup stale .part & failed counters -> 2) ensure ASR model -> 3) sync playlists -> 4) AI insights."""
+        from ..core import model_download as md
+        from ..intelligence import channel as ch
+        from ..intelligence import channel_scrape, channel_style
+
+        with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or (self._import is not None and self._import[1].is_alive()) or self._cleaning:
+                raise EngineError("E_BUSY")
+            if self._download is not None and self._download[1].is_alive():
+                raise EngineError("E_BUSY", details={"reason": "model_download"})
+            token = CancelToken()
+            steps: list[dict[str, str]] = [
+                {"id": "cleanup", "label_he": "ניקוי קבצים זמניים ואיפוס מצב סנכרון", "status": "pending", "detail_he": ""},
+                {"id": "model", "label_he": "הורדת מודל תמלול", "status": "pending", "detail_he": ""},
+                {"id": "sync", "label_he": "סנכרון פלייליסטים מ-YouTube ו-TikTok", "status": "pending", "detail_he": ""},
+                {"id": "insights", "label_he": "הפקת תובנות AI", "status": "pending", "detail_he": ""},
+            ]
+
+            def step_ref(sid: str) -> dict[str, str]:
+                return next(s for s in steps if s["id"] == sid)
+
+            def snap() -> list[dict[str, str]]:
+                return [dict(s) for s in steps]
+
+            def emit_step(sid: str, idx: int, text_he: str, done_bytes: int | None = None, total_bytes: int | None = None,
+                          done_items: int | None = None, total_items: int | None = None, percent: int | None = None) -> None:
+                self.emit("auto_setup_progress", re=c.id, step=sid, step_index=idx, total_steps=len(steps),
+                          text_he=text_he, done_bytes=done_bytes, total_bytes=total_bytes,
+                          done_items=done_items, total_items=total_items, percent=percent, steps=snap())
+
+            ch.ci_dir()
+
+            def work() -> None:
+                cleaned_parts = 0
+                reset_failures = 0
+                model_downloaded = False
+                synced_new = 0
+                synced_youtube = 0
+                synced_tiktok = 0
+                synced_failed = 0
+                written: list[str] = []
+                rated_count = 0
+                ai_skipped_no_key = False
+                warns: list[str] = []
+                errors: list[str] = []
+                cur = threading.current_thread()
+                try:
+                    paths.inject_truststore()
+
+                    # 1. Cleanup stale .part downloads and reset failure counters in sync_state.json
+                    token.check("auto_setup")
+                    s1 = step_ref("cleanup")
+                    s1["status"] = "running"
+                    emit_step("cleanup", 1, "מנקה קבצים חלקיים ומאפס שגיאות סנכרון ישנות…")
+                    cleaned_parts, _ = md.clean_incomplete_parts(paths.app_dirs().models)
+                    ch.ci_dir()
+                    reset_failures = ch.reset_failed_counts()
+                    s1["status"] = "done"
+                    if cleaned_parts or reset_failures:
+                        s1["detail_he"] = f"נוקו {cleaned_parts} קבצים זמניים · אופסו {reset_failures} שגיאות סנכרון"
+                    else:
+                        s1["detail_he"] = "הסביבה נקייה — לא נמצאו שאריות"
+                    emit_step("cleanup", 1, s1["detail_he"])
+
+                    # 2. Ensure recommended ASR model is present and complete
+                    token.check("auto_setup")
+                    s2 = step_ref("model")
+                    s2["status"] = "running"
+                    emit_step("model", 2, "בודק את מוכנות מודל התמלול…")
+                    man_path = paths.bundled_profiles_dir() / "asr_model_manifest.json"
+                    if man_path.is_file():
+                        man = md.load_manifest(man_path)
+                        dest = paths.app_dirs().models / man.name.replace("/", "--")
+                        existing = paths.resolve_asr_model(man.name)
+                        already_valid = (
+                            existing is not None
+                            and not (existing / md.INCOMPLETE).exists()
+                            and md.is_complete(existing, man, verify_hash=False)
+                        )
+                        if already_valid:
+                            s2["status"] = "done"
+                            s2["detail_he"] = "מודל התמלול כבר מותקן ומוכן"
+                            emit_step("model", 2, s2["detail_he"])
+                        else:
+                            last = [0.0]
+
+                            def prog(done_b: int, total_b: int, fname: str) -> None:
+                                if time.monotonic() - last[0] > 0.25 or done_b >= total_b:
+                                    last[0] = time.monotonic()
+                                    pct = int(round((done_b / total_b) * 100)) if total_b > 0 else 0
+                                    self.emit("model_download", re=c.id, done_bytes=done_b, total_bytes=total_b, file=fname)
+                                    emit_step("model", 2, f"מוריד מודל תמלול ({pct}%)…", done_bytes=done_b, total_bytes=total_b)
+
+                            md.download_model(man, dest, progress=prog, cancel=token)
+                            self.emit("model_download", re=c.id, done_bytes=man.total_bytes, total_bytes=man.total_bytes, file="", finished=True)
+                            model_downloaded = True
+                            s2["status"] = "done"
+                            s2["detail_he"] = "מודל התמלול הורד ואומת בהצלחה"
+                            emit_step("model", 2, s2["detail_he"])
+                    else:
+                        if paths.resolve_asr_model() is not None:
+                            s2["status"] = "done"
+                            s2["detail_he"] = "מודל התמלול כבר מותקן ומוכן"
+                            emit_step("model", 2, s2["detail_he"])
+                        else:
+                            raise EngineError("E_MODEL_MISSING", details={"reason": "no_manifest"})
+
+                    # 3. Sync all saved YouTube & TikTok playlists
+                    token.check("auto_setup")
+                    s3 = step_ref("sync")
+                    s3["status"] = "running"
+                    emit_step("sync", 3, "מסנכרן פלייליסטים מ-YouTube ו-TikTok…", percent=0)
+                    sources = ch.read_sources()
+                    if not sources:
+                        s3["status"] = "skipped"
+                        s3["detail_he"] = "לא הוגדרו פלייליסטים לסנכרון"
+                        emit_step("sync", 3, s3["detail_he"])
+                    else:
+                        def on_sync_prog(t: str, i: int = 0, n: int = 0) -> None:
+                            pct = min(100, max(0, round(i * 100 / n))) if n > 0 else 0
+                            s3["detail_he"] = t
+                            emit_step("sync", 3, t, done_items=i if n > 0 else None, total_items=n if n > 0 else None, percent=pct)
+
+                        try:
+                            sync_res = channel_scrape.sync(cancel=token, on_progress=on_sync_prog)
+                            channel_scrape.backfill_metadata(cancel=token, on_progress=on_sync_prog)
+                            synced_new = int(sync_res.get("new", 0))
+                            synced_youtube = int(sync_res.get("youtube", 0))
+                            synced_tiktok = int(sync_res.get("tiktok", 0))
+                            synced_failed = int(sync_res.get("failed", 0))
+                            errors.extend(list(sync_res.get("errors") or []))
+                            s3["detail_he"] = str(sync_res.get("he_message") or "")
+                            s3["status"] = "error" if (synced_failed > 0 and synced_new == 0) else "done"
+                        except Cancelled:
+                            raise
+                        except EngineError as e:
+                            log("auto-setup", f"playlist sync failed: {e.code}", level="ERROR", exc=e)
+                            s3["status"] = "error"
+                            s3["detail_he"] = e.he_message
+                            synced_failed += 1
+                            errors.append(f"{e.code}: {e.he_message}")
+                            warns.append(e.code)
+                        self._emit_intelligence(c)
+                        self._emit_catalog(c)
+                        emit_step("sync", 3, s3["detail_he"], percent=100 if s3["status"] == "done" else None)
+
+                    # 4. Generate / refresh AI insights & catalog rating
+                    token.check("auto_setup")
+                    s4 = step_ref("insights")
+                    s4["status"] = "running"
+                    emit_step("insights", 4, "מפיק תובנות AI ומדרג סרטונים…")
+                    channel_style.ensure_playbook()
+                    has_catalog = bool(ch.read_catalog("youtube") or ch.read_catalog("tiktok"))
+                    client = self._intel_client()
+                    if client is None:
+                        ai_skipped_no_key = True
+                        warns.append("W_AI_SKIPPED_NO_KEY")
+                        s4["status"] = "skipped"
+                        s4["detail_he"] = "דולג — לא הוזן מפתח Gemini API בהגדרות"
+                    elif not has_catalog:
+                        s4["status"] = "skipped"
+                        s4["detail_he"] = "אין עדיין סרטונים שנסרקו להפקת תובנות AI"
+                    else:
+                        ai_err: EngineError | None = None
+                        if hasattr(client, "set_sleep"):
+                            client.set_sleep(token.sleep)
+                        if hasattr(client, "on_wait"):
+                            client.on_wait = lambda t: emit_step("insights", 4, t)
+                        try:
+                            written = channel_style.synthesize(client, lambda t: emit_step("insights", 4, t), cancel=token)
+                        except Cancelled:
+                            raise
+                        except EngineError as e:
+                            ai_err = e
+                            log("auto-setup", f"synthesis failed: {e.code}", level="ERROR", exc=e)
+                            wcode = e.code if e.code in ("E_BUDGET_CAP_REACHED", "E_API_DAILY_QUOTA", "E_API_AUTH") else "W_INSIGHTS_FAILED"
+                            if wcode not in warns:
+                                warns.append(wcode)
+                            if wcode == "W_INSIGHTS_FAILED":
+                                errors.append(e.he_message)
+                            self.emit("warning", code="W_INSIGHTS_FAILED", args={"reason": e.code, "technical": e.to_payload()["technical_detail"]}, severity="low")
+                        if ai_err is None or ai_err.code not in ("E_BUDGET_CAP_REACHED", "E_LOCAL_ONLY", "E_API_KEY_MISSING", "E_API_AUTH", "E_API_DAILY_QUOTA"):
+                            token.check("auto_setup")
+                            try:
+                                rate_res = channel_style.rate_catalog(client, lambda t: emit_step("insights", 4, t), cancel=token)
+                                rated_count = int(rate_res.get("rated", 0))
+                            except Cancelled:
+                                raise
+                            except EngineError as e:
+                                if ai_err is None:
+                                    ai_err = e
+                                log("auto-setup", f"catalog rating failed: {e.code}", level="ERROR", exc=e)
+                                wcode = e.code if e.code in ("E_BUDGET_CAP_REACHED", "E_API_DAILY_QUOTA", "E_API_AUTH") else "W_INSIGHTS_FAILED"
+                                if wcode not in warns:
+                                    warns.append(wcode)
+                                if wcode == "W_INSIGHTS_FAILED":
+                                    errors.append(e.he_message)
+                                self.emit("warning", code="W_INSIGHTS_FAILED", args={"reason": e.code, "technical": e.to_payload()["technical_detail"]}, severity="low")
+                        if ai_err is not None and (
+                            ai_err.code in ("E_BUDGET_CAP_REACHED", "E_API_DAILY_QUOTA", "E_API_AUTH", "E_LOCAL_ONLY", "E_API_KEY_MISSING")
+                            or (not written and rated_count == 0)
+                        ):
+                            s4["status"] = "error"
+                            s4["detail_he"] = ai_err.he_message
+                        else:
+                            s4["status"] = "done"
+                            if rated_count > 0:
+                                s4["detail_he"] = f"התובנות עודכנו ודורגו {rated_count} סרטונים"
+                            elif written:
+                                s4["detail_he"] = "מדריכי הסגנון עודכנו"
+                            else:
+                                s4["detail_he"] = "כל התובנות והדירוגים כבר מעודכנים"
+
+                    if ai_skipped_no_key:
+                        he_msg = "ההגדרה והסנכרון הושלמו (שלבים 1–3). הפקת תובנות AI דולגה עד להזנת מפתח Gemini."
+                    elif any(s["status"] == "error" for s in steps):
+                        he_msg = "ההגדרה והסנכרון הסתיימו עם שגיאות בחלק מהשלבים."
+                    else:
+                        he_msg = "ההגדרה והסנכרון האוטומטי הושלמו בהצלחה!"
+
+                    with self._job_lock:
+                        if self._import is not None and self._import[1] is cur:
+                            self._import = None
+                        if self._download is not None and self._download[1] is cur:
+                            self._download = None
+                    self._emit_intelligence(c)
+                    self._emit_budget(c)
+                    self._emit_catalog(c)
+                    self.emit(
+                        "auto_setup_done",
+                        re=c.id,
+                        ok=not any(s["status"] == "error" for s in steps),
+                        he_message=he_msg,
+                        steps=snap(),
+                        cleaned_parts=cleaned_parts,
+                        reset_failures=reset_failures,
+                        model_downloaded=model_downloaded,
+                        synced_new=synced_new,
+                        synced_youtube=synced_youtube,
+                        synced_tiktok=synced_tiktok,
+                        synced_failed=synced_failed,
+                        guides_written=written,
+                        rated_count=rated_count,
+                        ai_skipped_no_key=ai_skipped_no_key,
+                        warnings=warns,
+                        errors=errors[:10],
+                    )
+                finally:
+                    cleared = False
+                    with self._job_lock:
+                        if self._import is not None and self._import[1] is cur:
+                            self._import = None
+                            cleared = True
+                        if self._download is not None and self._download[1] is cur:
+                            self._download = None
+                            cleared = True
+                    if cleared:
+                        self._emit_intelligence(c)
+                        self._emit_budget(c)
+                        self._emit_catalog(c)
+
+            work.cmd_id = c.id                              # type: ignore[attr-defined]
+            t = threading.Thread(target=lambda: self._run_guarded(work), name="auto-setup", daemon=True)
+            self._import = (token, t)
+            self._download = (token, t)
             t.start()
             self._watch(c, token, t)
         self.ack(c)
@@ -699,7 +983,7 @@ class Engine:
         """-> fn(transcript, is_good, note) | None. One structured call per item; skipped (not failed) when no key is set."""
         if not want:
             return None
-        from ..intelligence.llm_client import make_client
+        from ..intelligence.llm_client import make_client, resolve_model
         from ..workspace import shorts_library as lib
 
         persona, _ = validate_persona_text(self._read_profile("app", PERSONA_FILE)[0])
@@ -845,6 +1129,8 @@ class Engine:
         from ..core import model_download as md
 
         with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or (self._import is not None and self._import[1].is_alive()) or self._cleaning:
+                raise EngineError("E_BUSY")
             if self._download is not None and self._download[1].is_alive():
                 raise EngineError("E_BUSY")
             token = CancelToken()
@@ -881,6 +1167,8 @@ class Engine:
                     with self._job_lock:
                         if self._import is not None and self._import[1] is t:
                             self._import = None
+                        if self._download is not None and self._download[1] is t:
+                            self._download = None
                     log("ipc", "background job stalled; slot released", level="ERROR", job=t.name)
                     self.emit("error", re=c.id, **EngineError("E_JOB_STALLED", details={"job": t.name, "stall_sec": self.stall_sec}).to_payload())
                     return
@@ -917,12 +1205,16 @@ class Engine:
         for s in data["shorts"]:
             s["thumbnail_path"] = thumbs.short_thumb_rel(pdir, s["id"])
         from ..export import edit_sheet
+        from ..pipeline.export import cold_open_clip
 
         try:
-            kept = review_data.apply(original, ov, drops=True).keeps
+            applied_kept = review_data.apply(original, ov, drops=True)
+            kept = applied_kept.keeps
+            teaser = cold_open_clip(applied_kept)
         except EngineError:                                   # everything dropped: no sheet until the human restores a segment
             kept = []
-        sheet = edit_sheet.render(projects.load_meta(pdir).display_name, kept, tr)
+            teaser = None
+        sheet = edit_sheet.render(projects.load_meta(pdir).display_name, kept, tr, teaser=teaser)
         from ..intelligence import channel_style
 
         try:

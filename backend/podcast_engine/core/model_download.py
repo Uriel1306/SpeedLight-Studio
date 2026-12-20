@@ -18,7 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from . import paths
 from .errors import EngineError
+from .log import log
 from .procs import CancelToken
 
 CHUNK = 1 << 20
@@ -96,9 +98,9 @@ def _open(url: str, start: int):
     except urllib.error.HTTPError as e:
         if e.code == 416:                                   # asked past the end: the .part is already full-size
             return None
-        raise EngineError("E_MODEL_DOWNLOAD", details={"status": e.code}) from e
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise EngineError("E_MODEL_DOWNLOAD", details={"error": type(e).__name__}) from e
+        raise EngineError("E_MODEL_DOWNLOAD", details={"status": e.code, "technical": f"HTTP {e.code}: {e}"[:300]}) from e
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as e:
+        raise EngineError("E_MODEL_DOWNLOAD", details={"error": type(e).__name__, "technical": f"{type(e).__name__}: {e}"[:300]}) from e
 
 
 def _fetch(spec: FileSpec, url: str, final: Path, on_bytes: Callable[[int], None], cancel: CancelToken | None) -> None:
@@ -124,7 +126,7 @@ def _fetch(spec: FileSpec, url: str, final: Path, on_bytes: Callable[[int], None
                             out.write(chunk)
                             on_bytes(len(chunk))
             except (OSError, http.client.HTTPException) as e:   # reset / timeout / IncompleteRead: the .part stays, a re-run resumes
-                raise EngineError("E_MODEL_DOWNLOAD", details={"error": type(e).__name__}) from e
+                raise EngineError("E_MODEL_DOWNLOAD", details={"error": type(e).__name__, "technical": f"{type(e).__name__}: {e}"[:300]}) from e
     if part.stat().st_size != spec.size or sha256_file(part, cancel) != spec.sha256:
         part.unlink(missing_ok=True)                        # never keep a file that failed verification
         raise EngineError("E_MODEL_DOWNLOAD", details={"file": spec.path, "reason": "checksum"})
@@ -134,6 +136,7 @@ def _fetch(spec: FileSpec, url: str, final: Path, on_bytes: Callable[[int], None
 def download_model(m: Manifest, dest: Path, *, progress: Callable[[int, int, str], None] | None = None,
                    cancel: CancelToken | None = None) -> Path:
     """Fetch every missing/invalid file into `dest`. Safe to re-run after a crash, a cancel or a lost connection."""
+    paths.inject_truststore()
     dest = Path(dest)
     total, done = m.total_bytes, 0
     dest.mkdir(parents=True, exist_ok=True)
@@ -157,3 +160,22 @@ def download_model(m: Manifest, dest: Path, *, progress: Callable[[int, int, str
         done += spec.size
     (dest / INCOMPLETE).unlink(missing_ok=True)
     return dest
+
+
+def clean_incomplete_parts(models_root: Path) -> tuple[int, int]:
+    """Delete any incomplete `.part` files under `models_root` while keeping valid files untouched. -> (count, freed_bytes)."""
+    root = Path(models_root)
+    if not root.is_dir():
+        return 0, 0
+    removed, freed = 0, 0
+    for p in list(root.rglob("*.part")):
+        if not p.is_file():
+            continue
+        try:
+            sz = p.stat().st_size
+            p.unlink(missing_ok=True)
+            removed += 1
+            freed += sz
+        except OSError as e:
+            log("model_download", "could not remove stale .part file", level="WARN", path=str(p), error=str(e))
+    return removed, freed

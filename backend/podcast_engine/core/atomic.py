@@ -16,7 +16,8 @@ from .errors import EngineError
 _RETRY_DELAYS = (0.02, 0.05, 0.1, 0.2, 0.4, 0.8)  # Windows: AV scanners / Explorer briefly hold files
 
 
-def _replace_with_retry(src: Path, dst: Path) -> None:
+def replace_with_retry(src: Path, dst: Path) -> None:
+    """Atomic replace with short backoff for transient Windows Defender / Explorer / OneDrive locks."""
     for i, delay in enumerate((0.0,) + _RETRY_DELAYS):
         if delay:
             time.sleep(delay)
@@ -28,6 +29,9 @@ def _replace_with_retry(src: Path, dst: Path) -> None:
                 raise
         except FileNotFoundError:
             raise
+
+
+_replace_with_retry = replace_with_retry
 
 
 def write_bytes_atomic(path: Path, data: bytes, *, keep_bak: bool = False) -> None:
@@ -43,8 +47,8 @@ def write_bytes_atomic(path: Path, data: bytes, *, keep_bak: bool = False) -> No
             bak = path.with_name(path.name + ".bak")
             bak_tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.baktmp")
             bak_tmp.write_bytes(path.read_bytes())
-            _replace_with_retry(bak_tmp, bak)
-        _replace_with_retry(tmp, path)
+            replace_with_retry(bak_tmp, bak)
+        replace_with_retry(tmp, path)
     except OSError as e:
         tmp.unlink(missing_ok=True)
         if not path.parent.exists():

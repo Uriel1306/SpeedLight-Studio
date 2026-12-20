@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { actions, intelligence, useApp } from "../../stores/app";
 import { ErrorBanner } from "../common/ErrorBanner";
@@ -18,18 +18,30 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("he-IL"
 
 /** Settings: the learned channel style. Playlists -> incremental sync -> three read-only guides + the scraped items. */
 export function IntelligenceSection() {
-  const { intel } = useApp();
+  const { intel, autoSetup, engine } = useApp();
+  const busy = intel.running || autoSetup.running;
   const [url, setUrl] = useState("");
   const [tab, setTab] = useState<(typeof TABS)[number]["id"] | null>(null);
-  useEffect(() => { void intelligence.status(); }, []);
+  useEffect(() => { if (engine.health !== "down") void intelligence.status().catch(() => undefined); }, [engine.health]);
   const st = intel.status;
   const sources = (st?.sources ?? []) as unknown as Src[];
   const urls = sources.map((s) => s.url);
   const items = (intel.file && intel.file.name === "catalog" ? intel.file.items : []) as unknown as Item[];
   const open = (id: (typeof TABS)[number]["id"]) => { setTab(id); void intelligence.read(id); };
   const ready = (id: string) => id === "catalog" ? (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) > 0 : !!st?.files.some((f) => (f as unknown as { name: string; exists: boolean }).name === id && (f as unknown as { exists: boolean }).exists);
-  const anyReady = TABS.some((t) => ready(t.id));
-  useEffect(() => { if (tab === null && anyReady) open("youtube_style_guide"); }, [anyReady]);       // eslint-disable-line react-hooks/exhaustive-deps
+  const firstReady = TABS.find((t) => ready(t.id))?.id ?? null;
+  useEffect(() => { if (tab === null && firstReady) open(firstReady); }, [tab, firstReady]);       // eslint-disable-line react-hooks/exhaustive-deps
+  const statusStamp = st
+    ? `${st.synced_at ?? ""}:${st.youtube_items}:${st.tiktok_items}:${st.files.map((f) => `${(f as { name?: string }).name ?? ""}=${(f as { mtime?: number | null }).mtime ?? ""}`).join(",")}`
+    : "";
+  const prevStamp = useRef("");
+  useEffect(() => {
+    if (!statusStamp || busy) return;
+    if (prevStamp.current && prevStamp.current !== statusStamp && tab !== null) {
+      void intelligence.read(tab).catch(() => undefined);
+    }
+    prevStamp.current = statusStamp;
+  }, [statusStamp, busy, tab]);
   const add = () => { if (url.trim()) { void intelligence.save([...urls, url.trim()]); setUrl(""); } };
   const file = intel.file && intel.file.name === tab ? intel.file : null;
 
@@ -48,27 +60,43 @@ export function IntelligenceSection() {
             <Badge tone={s.platform === "youtube" ? "info" : "warn"}>{s.platform === "youtube" ? <Bidi>YouTube</Bidi> : <Bidi>TikTok</Bidi>}</Badge>
             <span dir="ltr" className="min-w-0 flex-1 truncate font-mono text-slate-300" title={s.url}>{decodeURIComponent(s.url)}</span>
             <span className="text-slate-500"><Bidi mono>{s.seen}</Bidi>/<Bidi mono>{s.last_count}</Bidi></span>
-            <Button variant="ghost" aria-label="הסר פלייליסט" disabled={intel.running} onClick={() => void intelligence.save(urls.filter((u) => u !== s.url))}>✕</Button>
+            <Button variant="ghost" aria-label="הסר פלייליסט" disabled={busy} onClick={() => void intelligence.save(urls.filter((u) => u !== s.url))}>✕</Button>
           </li>
         ))}
       </ul>
       <div className="flex gap-2">
         <input aria-label="כתובת פלייליסט" dir="ltr" placeholder="הדביקו כתובת פלייליסט" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="min-w-0 flex-1 px-2 py-1.5 text-[13px]" />
-        <Button variant="ghost" disabled={!url.trim() || intel.running} onClick={add}>הוסף פלייליסט</Button>
+        <Button variant="ghost" disabled={!url.trim() || busy} onClick={add}>הוסף פלייליסט</Button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button glow disabled={intel.running || urls.length === 0} onClick={() => void intelligence.sync(false)}>בדוק וסנכרן סרטונים חדשים</Button>
-        <Button variant="ghost" disabled={intel.running} onClick={() => void intelligence.sync(true)}>רענן תובנות</Button>
-        <Button variant="ghost" disabled={intel.running || (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) === 0} onClick={() => void intelligence.refreshMetrics()}>רענן מדדים לכל הסרטונים</Button>
+        <Button glow disabled={busy || urls.length === 0} onClick={() => void intelligence.sync(false)}>בדוק וסנכרן סרטונים חדשים</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => void intelligence.sync(true)}>רענן תובנות</Button>
+        <Button variant="ghost" disabled={busy || (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) === 0} onClick={() => void intelligence.refreshMetrics()}>רענן מדדים לכל הסרטונים</Button>
         <Button variant="ghost" onClick={() => void intelligence.openFolder()} title={st?.dir || undefined}>פתח תיקיית תובנות</Button>
         {intel.running && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>}
         <span role="status" data-testid="intel-progress" className="text-[12px] text-slate-300">
           {intel.running ? (intel.text || "בודק פלייליסטים...") : intel.done ? intel.done.he_message : ""}
         </span>
       </div>
+      {intel.error && !intel.running && <ErrorBanner testId="intel-error" code={intel.error.code} message={intel.error.he_message} technical={intel.error.technical} onRetry={() => void intelligence.sync(false)} />}
+      {intel.done && intel.done.failed > 0 && intel.done.new === 0 && !intel.running && (
+        <ErrorBanner testId="intel-sync-failed" message={intel.done.he_message} technical={intel.done.errors?.length ? intel.done.errors.join("\n") : null} onRetry={() => void intelligence.sync(false)} />
+      )}
+      {intel.done && intel.done.failed > 0 && intel.done.new > 0 && !intel.running && (
+        <div role="alert" data-testid="intel-sync-partial" className="rounded-md bg-yellow-500/10 p-2.5 text-[12px] text-yellow-200 shadow-hair">
+          <p>⚠ {intel.done.failed} סרטונים נכשלו בסנכרון.</p>
+          {intel.done.errors?.length ? <pre dir="ltr" className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-yellow-100/90">{intel.done.errors.join("\n")}</pre> : null}
+        </div>
+      )}
       {intel.done && intel.done.warnings.includes("E_BUDGET_CAP_REACHED") && !intel.running && <ErrorBanner testId="intel-budget" code="E_BUDGET_CAP_REACHED" message="הגעת לתקרת התקציב שהגדרת. ניתן להגדיל או לאפס בכרטיס תקרת התקציב למעלה." />}
-      {intel.done && intel.done.warnings.some((w) => w !== "E_BUDGET_CAP_REACHED") && !intel.running && <p role="alert" className="text-[12px] text-yellow-200">⚠ חלק מהשלבים דולגו: ייתכן שחסר מפתח <Bidi>Gemini</Bidi> או שה-AI נכשל. הסרטונים שנסרקו נשמרו.</p>}
+      {intel.done && intel.done.warnings.includes("E_API_DAILY_QUOTA") && !intel.running && (
+        <ErrorBanner testId="intel-quota" code="E_API_DAILY_QUOTA" message="מכסת Gemini היומית (או כל המודלים החינמיים) נוצלה. הסרטונים שנסרקו נשמרו — הזינו מפתח API אחר למעלה ונסו שוב." onRetry={() => void intelligence.sync(true)} />
+      )}
+      {intel.done && intel.done.warnings.includes("E_API_AUTH") && !intel.running && (
+        <ErrorBanner testId="intel-auth" code="E_API_AUTH" message="מפתח ה-API של Gemini נדחה. הסרטונים שנסרקו נשמרו — בדקו או החליפו מפתח למעלה." />
+      )}
+      {intel.done && intel.done.warnings.some((w) => !["E_BUDGET_CAP_REACHED", "E_API_DAILY_QUOTA", "E_API_AUTH"].includes(w)) && !intel.running && <p role="alert" className="text-[12px] text-yellow-200">⚠ חלק מהשלבים דולגו: ייתכן שחסר מפתח <Bidi>Gemini</Bidi> או שה-AI נכשל. הסרטונים שנסרקו נשמרו.</p>}
 
       <div role="tablist" aria-label="קבצי הלמידה" className="flex flex-wrap gap-1">
         {TABS.map((t) => (

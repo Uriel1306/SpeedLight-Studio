@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 
+import * as engine from "../engine";
 import { ErrorBanner } from "../components/common/ErrorBanner";
 import { PerformanceChart } from "../components/learning/PerformanceChart";
 import { Badge, Bidi, Button, Card, Loading, StarRating } from "../components/common/ui";
-import { intelligence, learning, useApp } from "../stores/app";
+import { actions, intelligence, learning, nav, useApp } from "../stores/app";
 
 interface Row {
   id: string; platform: "youtube" | "tiktok"; url: string; title: string; thumbnail_url: string | null; upload_date: string | null;
@@ -28,16 +29,32 @@ function Metric({ label, value }: { label: string; value: string }) {
   return <span className={pill}>{label} <Bidi mono><span className="tabular-nums text-slate-200">{value}</span></Bidi></span>;
 }
 
+const isDirectThumbUrl = (u: string) => /^(https?:|data:|blob:|asset:)/i.test(u);
+
 function VideoRow({ r }: { r: Row }) {
   const [note, setNote] = useState(r.editor_note ?? "");
+  const [thumbSrc, setThumbSrc] = useState<string | null>(() => (r.thumbnail_url && isDirectThumbUrl(r.thumbnail_url) ? r.thumbnail_url : null));
   const [thumbBroken, setThumbBroken] = useState(false);
   useEffect(() => { setNote(r.editor_note ?? ""); }, [r.editor_note]);
+  useEffect(() => {
+    let alive = true;
+    setThumbBroken(false);
+    if (!r.thumbnail_url) {
+      setThumbSrc(null);
+    } else if (isDirectThumbUrl(r.thumbnail_url)) {
+      setThumbSrc(r.thumbnail_url);
+    } else {
+      setThumbSrc(null);
+      void engine.fileUrl(r.thumbnail_url).then((u) => { if (alive) setThumbSrc(u); }).catch(() => { if (alive) setThumbBroken(true); });
+    }
+    return () => { alive = false; };
+  }, [r.thumbnail_url]);
   const rating = eff(r);
   return (
     <li data-testid="learning-row" className="flex gap-3 rounded-lg bg-ink-800 p-3 shadow-hair">
       <a href={r.url} target="_blank" rel="noreferrer" aria-label={`פתח את הסרטון: ${r.title}`} className={`relative block shrink-0 overflow-hidden rounded-md bg-ink-950 ring-1 ring-white/10 ${r.platform === "youtube" ? "h-[72px] w-32" : "h-20 w-14"}`}>
-        {r.thumbnail_url && !thumbBroken
-          ? <img src={r.thumbnail_url} alt="" loading="lazy" onError={() => setThumbBroken(true)} className="h-full w-full object-cover" />
+        {thumbSrc && !thumbBroken
+          ? <img src={thumbSrc} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setThumbBroken(true)} className="h-full w-full object-cover" />
           : <span aria-hidden="true" data-testid="thumb-fallback" className="flex h-full w-full items-center justify-center text-xl text-slate-600">▶</span>}
         {r.duration_sec !== null && r.duration_sec !== undefined && (
           <span data-testid="duration-badge" dir="ltr" className="absolute bottom-0.5 end-0.5 rounded bg-black/75 px-1 font-mono text-[10px] tabular-nums leading-4 text-slate-100">{durationText(r.duration_sec)}</span>
@@ -71,17 +88,18 @@ function VideoRow({ r }: { r: Row }) {
 
 /** מאגר למידה: the scraped channel catalog, read-only stats + the editor's own 1-5 rating / note per video (feeds the AI's contrastive examples). */
 export function LearningHub() {
-  const { learning: cat, intel, lastError } = useApp();
+  const { learning: cat, intel, lastError, engine } = useApp();
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("date");
   const [showChart, setShowChart] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [alsoEditor, setAlsoEditor] = useState(false);
-  useEffect(() => { void learning.get(); }, []);
+  useEffect(() => { if (engine.health !== "down") void learning.get().catch(() => undefined); }, [engine.health]);
   const items = ((cat?.items ?? []) as unknown as Row[]).filter((r) => filter === "all" || r.platform === filter);
   const sorted = [...items].sort((a, b) => sort === "views" ? (b.view_count ?? 0) - (a.view_count ?? 0) : sort === "rating" ? eff(b) - eff(a) : String(b.upload_date ?? "").localeCompare(String(a.upload_date ?? "")));
   const FILTERS: [Filter, string][] = [["all", "הכול"], ["tiktok", "TikTok"], ["youtube", "YouTube"]];
-  const budgetHit = lastError?.code === "E_BUDGET_CAP_REACHED";
+  const budgetHit = lastError?.code === "E_BUDGET_CAP_REACHED" || (!intel.running && intel.error?.code === "E_BUDGET_CAP_REACHED");
+  const showIntelErr = Boolean(intel.error && !intel.running && intel.error.code !== "E_BUDGET_CAP_REACHED");
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-6" data-testid="learning-hub">
@@ -121,7 +139,16 @@ export function LearningHub() {
       </header>
 
       {showChart && cat && items.length > 0 && <PerformanceChart rows={items} />}
-      {budgetHit && <ErrorBanner testId="learning-budget" code="E_BUDGET_CAP_REACHED" message={lastError!.he_message} />}
+      {budgetHit && <ErrorBanner testId="learning-budget" code="E_BUDGET_CAP_REACHED" message={lastError?.code === "E_BUDGET_CAP_REACHED" ? lastError.he_message : intel.error!.he_message} />}
+      {showIntelErr && intel.error && (
+        <ErrorBanner testId="learning-error" code={intel.error.code} message={intel.error.he_message} technical={intel.error.technical}
+                     onRetry={() => void learning.aiRate()}>
+          {["E_API_DAILY_QUOTA", "E_API_AUTH", "E_API_KEY_MISSING", "E_API_RATE_LIMIT", "E_BUDGET_CAP_REACHED"].includes(intel.error.code) && (
+            <Button variant="ghost" onClick={() => { actions.dismissIntelError(); nav.go("settings"); }}>הגדרות מפתח API</Button>
+          )}
+          <Button variant="ghost" onClick={() => actions.dismissIntelError()}>סגור</Button>
+        </ErrorBanner>
+      )}
       {!cat ? <Loading label="טוען את מאגר הלמידה"><div className="h-24" /></Loading>
         : sorted.length === 0 ? <Card className="text-[13px] text-slate-400">אין עדיין סרטונים במאגר. סנכרנו פלייליסטים במסך ההגדרות (למידת סגנון).</Card>
         : <ul data-testid="learning-list" className="space-y-2.5">{sorted.map((r) => <VideoRow key={`${r.platform}:${r.id}`} r={r} />)}</ul>}

@@ -37,6 +37,11 @@ pub fn run() {
             commands::open_folder,
         ])
         .setup(|app| {
+            if let Ok(base) = app.path().app_local_data_dir() {
+                let thumbs = base.join("profiles").join("channel_intelligence").join("thumbs");
+                let _ = std::fs::create_dir_all(&thumbs);
+                let _ = app.asset_protocol_scope().allow_directory(&thumbs, false);
+            }
             let sidecar = app.state::<Arc<Sidecar>>().inner().clone();
             // A failure is published as `engine-status` (and kept for `engine_status`): the UI shows the crash card.
             let _ = sidecar.start_or_report(app.handle());

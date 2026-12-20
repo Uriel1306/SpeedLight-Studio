@@ -152,9 +152,16 @@ def run_hunt(ctx: jobs.JobContext, *, count: int | None, min_sec: int | None, ma
         raise EngineError("E_LOCAL_ONLY")
     discard_pending(ctx.project_dir)                                                 # an earlier unrendered batch is replaced by this one
     nxt = highest_short_number(dec, ctx.project_dir / "output" / "Shorts") + 1
+    last_pct = [0.0]
+
+    def on_prog(fr: float) -> None:
+        last_pct[0] = round(100 * fr, 1)
+        ctx.emit("more_shorts_progress", percent=last_pct[0], text_he="סורק את הפרק לשורטס נוספים…")
+
+    if hasattr(client, "on_wait"):
+        client.on_wait = lambda msg: ctx.emit("more_shorts_progress", percent=last_pct[0], text_he=msg)
     new, rejected, warns = hunt(tr, persona, dec, client, count=count, min_sec=min_sec, max_sec=max_sec, guidance=guidance,
-                                next_number=nxt, progress=lambda fr: ctx.emit("more_shorts_progress", percent=round(100 * fr, 1), text_he="סורק את הפרק לשורטס נוספים…"),
-                                check=ctx.check_cancel)
+                                next_number=nxt, progress=on_prog, check=ctx.check_cancel)
     for w in warns:
         ctx.warn(w)
     if new:

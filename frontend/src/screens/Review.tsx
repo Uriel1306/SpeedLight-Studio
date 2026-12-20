@@ -235,6 +235,22 @@ export function Review() {
   const canMore = !!p && p.stage === "done" && p.outputs.some((o) => o.kind === "master");
   const exportedView = !!p && !pausedForReview && p.outputs.some((o) => o.kind === "master");                    // the finished Results view
   const exportedInfo = (review?.exported ?? null) as { order: string; teaser: string | null } | null;
+  const activeKeeps = (orderMode === "ai"
+    ? normOrder.map((id) => all.find((k) => k.id === id)).filter((k): k is ReviewKeepT => !!k)
+    : all).filter((k) => !dropKeeps.has(k.id));
+  let uncutPauseSec = 0;
+  for (let i = 1; i < activeKeeps.length; i++) {
+    const prev = activeKeeps[i - 1]!;
+    const cur = activeKeeps[i]!;
+    if (wordOf(cur, "start", edits) === wordOf(prev, "end", edits) + 1) {
+      const prevEnd = timeOf(prev, "end", wordOf(prev, "end", edits)) ?? prev.end_sec;
+      const curStart = timeOf(cur, "start", wordOf(cur, "start", edits)) ?? cur.start_sec;
+      uncutPauseSec += Math.max(0, curStart - prevEnd);
+    }
+  }
+  const activeTeaser = orderMode === "ai" && teaserId ? teasers.find((t) => t.id === teaserId) ?? null : null;
+  const activeTeaserSec = activeTeaser ? Math.max(0, activeTeaser.end_sec - activeTeaser.start_sec) : 0;
+  const fullSec = !dirty && exportedView && m ? m.clean_duration_sec : totalSec + uncutPauseSec + activeTeaserSec;
   const projectThumb = p?.thumbnail_path ? inProject(p.dir, p.thumbnail_path) : null;
 
   let player: React.ReactNode;
@@ -502,7 +518,7 @@ export function Review() {
             </Loading>
           ) : (
             <ul className="space-y-0.5 overflow-auto p-2">
-              <PlaylistRow id="full" active={sel === FULL} thumb={projectThumb} alt="הפודקאסט המלא" sec={totalSec} onClick={() => select(FULL)}
+              <PlaylistRow id="full" active={sel === FULL} thumb={projectThumb} alt="הפודקאסט המלא" sec={fullSec} onClick={() => select(FULL)}
                            title="הפודקאסט המלא (ערוך)"
                            badge={<>{p?.outputs.some((o) => o.kind === "master") ? <Badge tone="ok">מוכן</Badge> : <Badge tone="warn">ממתין לאישור</Badge>}<Badge>{review.keeps.length} קטעים</Badge></>} />
               {shorts.length > 0 && <li className="px-2 pb-1 pt-3 text-[11px] font-medium text-slate-500">שורטס</li>}
@@ -525,7 +541,7 @@ export function Review() {
               <ul className="mt-2 space-y-1">
                 {p.outputs.filter((o) => o.kind !== "short").map((o) => (
                   <li key={o.path} className="flex items-center justify-between gap-2">
-                    <span>{OUTPUT_HE[o.kind] ?? o.name}</span>
+                    <span>{o.kind !== "other" && OUTPUT_HE[o.kind] ? OUTPUT_HE[o.kind] : <Bidi mono>{o.name}</Bidi>}</span>
                     <button className="text-brand-400 hover:underline" onClick={() => void actions.reveal(inProject(p.dir, o.path))}>הצג בסייר</button>
                   </li>
                 ))}

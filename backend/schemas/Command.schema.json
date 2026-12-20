@@ -457,6 +457,61 @@
       "title": "ExportDiagnostics",
       "type": "object"
     },
+    "FullAutoSetup": {
+      "additionalProperties": false,
+      "description": "Settings one-click pipeline: cleanup stale state -> ensure ASR model -> sync playlists -> AI insights.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "full_auto_setup",
+          "default": "full_auto_setup",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "FullAutoSetup",
+      "type": "object"
+    },
     "GenerateMoreShorts": {
       "additionalProperties": false,
       "description": "Extra Shorts for a finished episode: reuses the cached transcript + decisions (no ingest / ASR / master render).",
@@ -3749,6 +3804,7 @@
       "delete_short_example": "#/$defs/DeleteShortExample",
       "download_model": "#/$defs/DownloadModel",
       "export_diagnostics": "#/$defs/ExportDiagnostics",
+      "full_auto_setup": "#/$defs/FullAutoSetup",
       "generate_more_shorts": "#/$defs/GenerateMoreShorts",
       "generate_titles": "#/$defs/GenerateTitles",
       "get_assets_map": "#/$defs/GetAssetsMap",
@@ -3848,6 +3904,9 @@
     },
     {
       "$ref": "#/$defs/DownloadModel"
+    },
+    {
+      "$ref": "#/$defs/FullAutoSetup"
     },
     {
       "$ref": "#/$defs/ListModels"

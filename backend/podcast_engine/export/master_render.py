@@ -19,6 +19,7 @@ import soundfile as sf
 
 from ..core import offsets as off
 from ..core import timebase as tb
+from ..core.atomic import replace_with_retry
 from ..core.encoders import h264_args
 from ..core.errors import Cancelled, EngineError
 from ..core.procs import CancelToken, ffprobe_json, run_ffmpeg, vsync_flag
@@ -150,7 +151,7 @@ def move_into_place(tmp: Path, out: Path) -> None:
     """Atomic when `tmp` is on the same volume; when the cache was redirected to another drive, copy to a `.partial`
     sibling of `out` first (os.replace cannot cross volumes) and rename inside the output volume."""
     try:
-        os.replace(tmp, out)
+        replace_with_retry(tmp, out)
         return
     except PermissionError as e:
         raise EngineError("E_OUTPUT_LOCKED", details={"path": str(out)}) from e
@@ -159,7 +160,7 @@ def move_into_place(tmp: Path, out: Path) -> None:
     part = out.with_name(f".{out.name}.partial")
     try:
         shutil.copyfile(tmp, part)
-        os.replace(part, out)
+        replace_with_retry(part, out)
     except PermissionError as e:
         raise EngineError("E_OUTPUT_LOCKED", details={"path": str(out)}) from e
     finally:

@@ -290,3 +290,89 @@ def test_edit_sheet_is_the_hebrew_rough_cut_format():
     assert "K3" not in out and "שבעה" not in out                                      # dropped keep is not listed
     assert out.rstrip().endswith("סגיר 💌")
     assert es.clock(59.9) == "00:59" and es.clock(3600) == "01:00:00"
+
+
+def test_edit_sheet_merges_contiguous_keeps_and_adds_teaser_header():
+    from types import SimpleNamespace as NS
+
+    from podcast_engine.export import edit_sheet as es
+
+    words = [NS(text=f"מילה{i}", start=float(i * 10), end=float(i * 10 + 5)) for i in range(15)]
+    tr = NS(words=words)
+    keeps = [
+        NS(id="K03", w_start=0, w_end=4, tags=[]),
+        NS(id="K04", w_start=5, w_end=6, tags=[]),       # zero-gap review keep between K03 and K05
+        NS(id="K05", w_start=7, w_end=10, tags=[]),
+        NS(id="K06", w_start=11, w_end=12, tags=["sponsor"]),  # sponsor tag stays separate
+    ]
+    out = es.render("פרק 4", keeps, tr, teaser={"w_start": 7, "w_end": 9})
+    assert "פתיח (טיזר)\nלהיכנס 01:10 ״מילה7 מילה8 מילה9״\nלצאת 01:35 אחרי ״מילה7 מילה8 מילה9״" in out
+    assert "להיכנס 00:00 ״מילה0 מילה1 מילה2 מילה3״\nלצאת 01:45 אחרי ״מילה7 מילה8 מילה9 מילה10״" in out
+    assert "להיכנס 00:50" not in out                   # K04 merged seamlessly into K03..K05
+    assert "חסות\nלהיכנס 01:50 ״מילה11 מילה12״" in out
+    # Dropping K04 creates a real cut between K03 and K05
+    split = es.render("פרק 4", keeps, tr, drop={"K04"})
+    assert "לצאת 00:45 אחרי ״מילה1 מילה2 מילה3 מילה4״" in split
+    assert "להיכנס 01:10 ״מילה7 מילה8 מילה9 מילה10״" in split
+
+
+def test_list_outputs_classifies_cold_open_files(tmp_path):
+    from podcast_engine.workspace import projects
+
+    out = tmp_path / "output"
+    out.mkdir()
+    for name in ("ColdOpen.mp4", "ColdOpen.srt", "ColdOpen.ass", "Full_Podcast_Clean.mp4"):
+        (out / name).write_bytes(b"x")
+    by_name = {o.name: o.kind for o in projects.list_outputs(tmp_path)}
+    assert by_name["ColdOpen.mp4"] == "cold_open"
+    assert by_name["ColdOpen.srt"] == "cold_open_srt"
+    assert by_name["ColdOpen.ass"] == "cold_open_ass"
+    assert by_name["Full_Podcast_Clean.mp4"] == "master"
+
+
+def test_metrics_compute_subtracts_prepended_teaser_from_saved_time():
+    from podcast_engine.intelligence import metrics
+    from podcast_engine.models.timeline import Decisions, Keep, OffsetMap, Rate, Segment
+
+    dec = Decisions(
+        keeps=[Keep(id="K01", w_start=0, w_end=100, confidence="green")],
+        ordered_block_ids=["T1", "K01"],
+        teaser_options=[{"id": "T1", "w_start": 10, "w_end": 20, "start_s": 10.0, "end_s": 33.0}],
+    )
+    # 25fps: raw = 533s, kept body = 516s (12900 frames), prepended teaser copy = 22.72s (568 frames) -> master = 538.72s
+    omap = OffsetMap(
+        fps=Rate(num=25, den=1),
+        sources=[],
+        master_frames=13468,
+        segments=[
+            Segment(kind="source", keep="T1", src_in=250, src_out=818, master_in=0),
+            Segment(kind="source", keep="K01", src_in=0, src_out=12900, master_in=568),
+        ],
+    )
+    m = metrics.compute(dec, omap, raw_sec=533.0, stages={}, cached=[], run_sec=10.0)
+    assert m["clean_duration_sec"] == 538.72
+    assert m["teaser_sec"] == 22.72
+    assert m["added_sec"] == 22.72
+    assert m["saved_sec"] == 17.0
+    assert m["saved_percent"] == 3.2
+
+
+def test_fix_sub_confirmation_repairs_incomplete_subscribe_url():
+    from types import SimpleNamespace as NS
+
+    from podcast_engine.intelligence import channel_style as cs
+    from podcast_engine.models.timeline import Decisions
+    from podcast_engine.pipeline import review_data
+
+    raw = "הרשמו לערוץ: https://www.youtube.com/@hapodium_house?sub_confirmation=\nוגם https://yt.example/x?a=1&sub_confirmation=&b=2\nותקין: ?sub_confirmation=1"
+    fixed = cs.fix_sub_confirmation(raw)
+    assert "?sub_confirmation=1\n" in fixed
+    assert "&sub_confirmation=1&b=2" in fixed
+    assert "ותקין: ?sub_confirmation=1" in fixed
+    assert "sub_confirmation=11" not in fixed
+
+    dec = Decisions(keeps=[], youtube_description="www.youtube.com/@hapodium_house?sub_confirmation=")
+    tr = NS(words=[NS(text="שלום", start=0.0, end=1.0)], sentences=[])
+    rd = review_data.build(dec, tr)
+    assert rd["youtube_description"] == "www.youtube.com/@hapodium_house?sub_confirmation=1"
+    assert "sub_confirmation=1" in cs.render_titles_txt(dec)

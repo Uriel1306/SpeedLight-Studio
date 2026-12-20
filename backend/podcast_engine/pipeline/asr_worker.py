@@ -54,9 +54,11 @@ def main(argv: list[str] | None = None) -> int:
         _say("FIN")
         return 0
 
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")            # local model only: block fallback HF downloads (e.g. tokenizer)
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, cpu_threads=a.threads, num_workers=1)
+    model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, cpu_threads=a.threads, num_workers=1,
+                       local_files_only=True)
     hot = None
     if a.hotwords_file:
         words = json.loads(Path(a.hotwords_file).read_text(encoding="utf-8"))

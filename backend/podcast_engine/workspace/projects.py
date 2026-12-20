@@ -2,13 +2,19 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
+import re
 import shutil
 import stat
-from typing import Any
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
 
+from . import root as ws
 from ..core import paths
 from ..core.atomic import ProjectLock, read_json, write_json_atomic
 from ..core.errors import EngineError
@@ -24,6 +30,7 @@ OUTPUT_KINDS = {
     "Full_Podcast_Transcript.txt": "transcript_txt", "Edit_Timeline_Premiere.xml": "xmeml",
     "Edit_Timeline.fcpxml": "fcpxml", "Edit_Timeline.otio": "otio", "Markers_Resolve.edl": "edl_markers",
     "timecodes_report.txt": "report", "Edit_Sheet_HE.txt": "edit_sheet", "YouTube_Titles_And_Description.txt": "titles", "Shorts_Rationale.md": "shorts_rationale",
+    "ColdOpen.mp4": "cold_open", "ColdOpen.srt": "cold_open_srt", "ColdOpen.ass": "cold_open_ass",
 }
 
 
@@ -69,9 +76,8 @@ def save_state(project_dir: Path, state: ProjectState) -> None:
 
 # ----------------------------------------------------------------------------- create / adopt
 def create_project(root: Path, display_name: str, workspace_id: str | None = None) -> tuple[Path, ProjectMeta]:
-    root = Path(root)
-    if not root.is_dir():
-        raise EngineError("E_WORKSPACE_NOT_FOUND", details={"path": str(root)})
+    root = ws.normalize_path(root)
+    ws.ensure_dir(root)
     pdir = paths.unique_dir(root, paths.sanitize_project_name(display_name))
     try:
         for sub in ("input", "input/inserts", "output", ".studio", ".studio/logs", ".studio/cache"):
@@ -148,6 +154,45 @@ def classify_input(p: Path, project_dir: Path) -> str:
 
 COPY_CHUNK = 8 * 2**20
 COPY_HEADROOM = 256 * 2**20                  # never fill the disk to the last byte: ffmpeg caches need room too
+YT_VIDEO_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
+_YT_VID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_URL_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]+:")
+_NO_SPACE = ("no space left", "disk full", "not enough space", "there is not enough space")
+
+
+def is_url(source: str) -> bool:
+    """True for URLs (`http://...`); false for local paths including Windows drives (`C:\\...`)."""
+    return bool(_URL_SCHEME_RE.match((source or "").strip().strip('"')))
+
+
+def parse_youtube_video_url(raw: str) -> tuple[str, str]:
+    """Validate a single YouTube video URL (even when copied with `&list=...`) -> (video_id, canonical watch URL)."""
+    s = (raw or "").strip().strip('"')
+    if not s or len(s) > 2048 or any(ord(c) < 32 or c == "\x7f" or c.isspace() for c in s):
+        raise EngineError("E_INVALID_ARGUMENT", "קישור ה-YouTube אינו תקין", details={"field": "source"})
+    try:
+        u = urlparse(s)
+        host = (u.hostname or "").lower().rstrip(".")
+    except ValueError as e:
+        raise EngineError("E_INVALID_ARGUMENT", "קישור ה-YouTube אינו תקין", details={"field": "source"}) from e
+    if u.scheme not in ("http", "https") or u.username or u.password or host not in YT_VIDEO_HOSTS:
+        raise EngineError("E_INVALID_ARGUMENT", "נתמכים רק קישורים לסרטוני YouTube", details={"field": "source"})
+    parts = [p for p in u.path.split("/") if p]
+    qs = parse_qs(u.query)
+    vid = ""
+    if host == "youtu.be":
+        vid = parts[0] if parts else ""
+    elif parts and parts[0] == "watch":
+        vid = (qs.get("v") or [""])[0]
+    elif len(parts) >= 2 and parts[0] in ("shorts", "live", "embed"):
+        vid = parts[1]
+    elif not parts and "v" in qs:
+        vid = (qs.get("v") or [""])[0]
+    if not _YT_VID_RE.match(vid):
+        if (parts and parts[0] == "playlist") or "list" in qs:
+            raise EngineError("E_INVALID_ARGUMENT", "יש להדביק קישור לסרטון YouTube בודד (לא לפלייליסט שלם)", details={"field": "source"})
+        raise EngineError("E_INVALID_ARGUMENT", "לא נמצא מזהה סרטון תקין בקישור ה-YouTube", details={"field": "source"})
+    return vid, f"https://www.youtube.com/watch?v={vid}"
 
 
 def inside_input(project_dir: Path, p: Path) -> bool:
@@ -158,10 +203,113 @@ def inside_input(project_dir: Path, p: Path) -> bool:
         return False
 
 
+def _safe_video_stem(raw_stem: str, fallback: str) -> str:
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f\s]+', " ", raw_stem).strip().lstrip("._~ ").rstrip(". ")
+    return paths.sanitize_project_name(cleaned) if cleaned else fallback
+
+
+def _unique_input_dest(dest_dir: Path, stem: str, suffix: str) -> Path:
+    dest = dest_dir / f"{stem}{suffix}"
+    i = 2
+    while dest.exists():                                     # never overwrite what is already there
+        dest = dest_dir / f"{stem} ({i}){suffix}"
+        i += 1
+    return dest
+
+
+def import_youtube_video(project_dir: Path, url: str, progress: Any = None, cancel: Any = None, runner: Any = None) -> tuple[str, bool]:
+    """Download a single YouTube video (never a whole playlist) as MP4 into `<project>/input/`."""
+    from ..core import procs
+    from .shorts_library import ytdlp_cmd
+
+    pdir = Path(project_dir)
+    vid, canonical = parse_youtube_video_url(url)
+    dest_dir = pdir / "input"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    free = paths.free_bytes(dest_dir)
+    if free < COPY_HEADROOM:
+        raise EngineError("E_DISK_SPACE", details={"needed": COPY_HEADROOM, "free": free})
+    base = ytdlp_cmd()
+    try:
+        ffdir = str(Path(procs.find_tool("ffmpeg")).parent)
+    except EngineError:
+        ffdir = None
+    work_dir = studio(pdir) / "cache" / f".yt_{os.getpid()}_{threading.get_ident()}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    label = f"YouTube ({vid})"
+    if progress is not None:
+        progress(0, 0, label)
+
+    def on_line(line: str) -> None:
+        if progress is None or not line.startswith("PS_PROG "):
+            return
+        parts = line.split()
+        if len(parts) < 4:
+            return
+        nums: list[int | None] = []
+        for tok in parts[1:4]:
+            try:
+                val = float(tok)
+                nums.append(int(val) if math.isfinite(val) and val >= 0 else None)
+            except ValueError:
+                nums.append(None)
+        dl, tot, est = nums
+        if dl is not None:
+            progress(dl, tot or est or 0, label)
+
+    fmt_args = ["-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best", "--merge-output-format", "mp4"] if ffdir else ["-f", "best[ext=mp4]/best"]
+    cmd = [
+        *base,
+        "--no-playlist",
+        "--no-warnings",
+        "--no-config",
+        "--newline",
+        "--progress",
+        "--progress-template",
+        "download:PS_PROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s",
+        "--socket-timeout", "20",
+        "--retries", "3",
+        *(["--ffmpeg-location", ffdir] if ffdir else []),
+        *fmt_args,
+        "-o", str(work_dir / "%(title).80s.%(ext)s"),
+        "--", canonical,
+    ]
+    run_fn = runner or procs.run
+    try:
+        res = run_fn(cmd, cancel=cancel, timeout=3600, check=False, stage="input_copy",
+                     on_stdout_line=on_line, on_stderr_line=on_line)
+        if res.returncode != 0:
+            tail = res.stderr.decode("utf-8", "replace")[-400:]
+            if any(m in tail.lower() for m in _NO_SPACE):
+                raise EngineError("E_DISK_SPACE", details={"stderr": tail, "technical": tail})
+            raise EngineError("E_DOWNLOAD_BLOCKED", details={"returncode": res.returncode, "stderr": tail, "technical": tail})
+        files = [p for p in work_dir.iterdir() if p.is_file() and not p.name.endswith((".part", ".ytdl", ".temp"))]
+        found = next((p for p in files if p.suffix.lower() == ".mp4"), None) or next((p for p in files if p.suffix.lower() in VIDEO_EXT), None)
+        if found is None:
+            raise EngineError("E_DOWNLOAD_BLOCKED", details={"reason": "no_file"})
+        size = found.stat().st_size
+        if size == 0:
+            raise EngineError("E_EMPTY_INPUT", details={"path": canonical})
+        stem = _safe_video_stem(found.stem, f"youtube_{vid}")
+        dest = _unique_input_dest(dest_dir, stem, found.suffix.lower())
+        settled_ts = time.time() - 10
+        os.utime(found, (settled_ts, settled_ts))
+        try:
+            os.replace(found, dest)
+        except OSError as e:
+            raise EngineError("E_DISK_SPACE" if getattr(e, "errno", None) == 28 else "E_WORKSPACE_NOT_WRITABLE", details={"path": str(dest_dir)}) from e
+        if progress is not None:
+            progress(size, size, dest.name)
+        return rel_path(pdir, dest), False
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
 def import_input_video(project_dir: Path, source: str, progress: Any = None, cancel: Any = None) -> tuple[str, bool]:
-    """Make `source` (any video on this PC) part of the project: copy it into `<project>/input/` unless it is already there.
-    -> (project-relative path, already_inside). The original is never touched; the copy is written to a `.partial`
-    file in `.studio/cache` and renamed into place, so a cancel, a full disk or a crash never leaves a half video in input/."""
+    """Make `source` (a local video or a single YouTube video URL) part of `<project>/input/`.
+    -> (project-relative path, already_inside). The original local file is never touched."""
+    if is_url(source):
+        return import_youtube_video(Path(project_dir), source, progress=progress, cancel=cancel)
     pdir = Path(project_dir)
     src = Path(source)
     if not src.is_absolute() or not src.is_file():
@@ -188,12 +336,8 @@ def import_input_video(project_dir: Path, source: str, progress: Any = None, can
     if free < size + COPY_HEADROOM:
         raise EngineError("E_DISK_SPACE", details={"needed": size + COPY_HEADROOM, "free": free})
     dest_dir = pdir / "input"
-    name = paths.sanitize_project_name(src.stem).lstrip("._~ ")[:80] or "video"
-    dest = dest_dir / f"{name}{src.suffix.lower()}"
-    i = 2
-    while dest.exists():                                     # never overwrite what is already there
-        dest = dest_dir / f"{name} ({i}){src.suffix.lower()}"
-        i += 1
+    name = _safe_video_stem(src.stem, "video")
+    dest = _unique_input_dest(dest_dir, name, src.suffix.lower())
     tmp = studio(pdir) / "cache" / (dest.name + ".partial")
     tmp.parent.mkdir(parents=True, exist_ok=True)
     done = 0
@@ -431,13 +575,15 @@ def clean_preview_cache(project_dir: Path) -> int:
 
 
 def list_projects(root: Path) -> list[ProjectSummary]:
-    root = Path(root)
-    if not root.is_dir():
-        raise EngineError("E_WORKSPACE_NOT_FOUND", details={"path": str(root)})
+    root = ws.normalize_path(root)
+    ws.ensure_dir(root)
     items = []
     for child in sorted(root.iterdir()):
-        if not child.is_dir() or child.name.startswith(".") or paths.is_junk(child.name):
-            continue
-        if (child / ".studio" / "project.json").exists() or (child / "input").is_dir():
-            items.append(summarize(child))
+        try:
+            if child.name.startswith(".") or paths.is_junk(child.name) or not ws.is_accessible_dir(child):
+                continue
+            if (child / ".studio" / "project.json").exists() or ws.is_accessible_dir(child / "input"):
+                items.append(summarize(child))
+        except OSError:
+            continue                                         # unreadable junction/cloud placeholder subfolder: keep listing the rest
     return items

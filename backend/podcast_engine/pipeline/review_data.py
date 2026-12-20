@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ..core.atomic import write_json_atomic
 from ..core.errors import EngineError
-from ..intelligence import rationale
+from ..intelligence import channel_style, rationale
 from ..models.timeline import Decisions, Keep, Provenance
 from ..models.transcript import Transcript
 
@@ -321,7 +321,7 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
         "markers": [{"category": m.category, "at_sec": round(t0(m.at_word if m.at_word is not None else 0), 3), "note": m.note}
                     for m in dec.markers],
         "sponsor_blocks": [{"start_sec": round(t0(b.w_start), 3), "end_sec": round(t1(b.w_end), 3)} for b in dec.sponsor_blocks],
-        "episode_title_ideas": list(dec.episode_title_ideas), "youtube_description": dec.youtube_description,
+        "episode_title_ideas": list(dec.episode_title_ideas), "youtube_description": channel_style.fix_sub_confirmation(dec.youtube_description),
         "reordered_blocks": list(dec.reordered_blocks), "suggested_order": list(dec.suggested_order),
         "order_ids": list((overrides or {}).get("order_ids", [])),
         "restore_gaps": [g["id"] for g in (overrides or {}).get("restore_gaps", [])],

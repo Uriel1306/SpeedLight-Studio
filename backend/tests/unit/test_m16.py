@@ -145,3 +145,137 @@ def test_the_cache_clean_refuses_while_a_copy_runs(proj, tmp_path):
     with pytest.raises(EngineError) as b:
         e.on_clean_project_cache(m.CleanProjectCache(project_dir=str(proj)))
     assert b.value.code == "E_BUSY"
+
+
+def test_parse_youtube_video_url_handles_playlist_video_links_and_rejects_bad_urls():
+    for raw in (
+        "https://www.youtube.com/watch?v=7GOjkJK6748",
+        "https://www.youtube.com/watch?v=7GOjkJK6748&list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I&index=2",
+        "https://youtu.be/7GOjkJK6748?list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I",
+        "https://www.youtube.com/shorts/7GOjkJK6748",
+        "https://m.youtube.com/live/7GOjkJK6748",
+    ):
+        assert projects.parse_youtube_video_url(raw) == ("7GOjkJK6748", "https://www.youtube.com/watch?v=7GOjkJK6748")
+
+    for bad in (
+        "https://www.youtube.com/playlist?list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I",
+        "https://www.tiktok.com/@a/video/123",
+        "https://localhost/watch?v=7GOjkJK6748",
+        "https://user:pw@youtube.com/watch?v=7GOjkJK6748",
+        "https://www.youtube.com/watch?v=short",
+        "https://[invalid/watch?v=7GOjkJK6748",
+        "https://youtube.com]foo/watch?v=7GOjkJK6748",
+    ):
+        with pytest.raises(EngineError) as ei:
+            projects.parse_youtube_video_url(bad)
+        assert ei.value.code == "E_INVALID_ARGUMENT"
+
+    assert projects.is_url('"https://youtu.be/7GOjkJK6748"') is True
+    assert projects.is_url("C:\\Users\\user\\video.mp4") is False
+
+
+def test_import_youtube_video_uses_no_playlist_reports_progress_and_cleans_temp(proj, monkeypatch):
+    from podcast_engine.core import procs
+    from podcast_engine.core.procs import Result
+    from podcast_engine.workspace import shorts_library as lib
+
+    monkeypatch.setattr(lib, "ytdlp_cmd", lambda: ["yt-dlp-test"])
+    monkeypatch.setattr(procs, "find_tool", lambda n: "C:/ff/ffmpeg.exe")
+    seen_cmd: list[str] = []
+    prog: list[tuple[int, int, str]] = []
+
+    def fake_run(cmd, **kw):
+        seen_cmd.extend(cmd)
+        out_tmpl = Path(cmd[cmd.index("-o") + 1])
+        kw["on_stdout_line"]("PS_PROG 100 NA 456.78")
+        (out_tmpl.parent / "פרק 81.mp4").write_bytes(b"mp4data")
+        return Result(0, b"", b"")
+
+    rel, inside = projects.import_youtube_video(
+        proj,
+        "https://www.youtube.com/watch?v=7GOjkJK6748&list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I",
+        progress=lambda d, t, n: prog.append((d, t, n)),
+        runner=fake_run,
+    )
+    assert inside is False and rel == "input/פרק 81.mp4"
+    assert (proj / rel).read_bytes() == b"mp4data"
+    assert "--no-playlist" in seen_cmd and "--ffmpeg-location" in seen_cmd
+    assert seen_cmd[seen_cmd.index("--ffmpeg-location") + 1] in ("C:\\ff", "C:/ff")
+    assert "--merge-output-format" in seen_cmd and "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best" in seen_cmd
+    assert seen_cmd[-2:] == ["--", "https://www.youtube.com/watch?v=7GOjkJK6748"]
+    assert (100, 456, "YouTube (7GOjkJK6748)") in prog and prog[-1] == (7, 7, "פרק 81.mp4")
+    assert not any(p.name.startswith(".yt_") for p in (proj / ".studio" / "cache").iterdir())
+    assert any(i.path == "input/פרק 81.mp4" and i.settled for i in projects.list_inputs(proj))
+
+    # Reserved Windows filename after stripping leading `._~ ` (e.g. `._CON.mp4`) keeps `_` prefix, and missing ffmpeg falls back to single-file mp4 format
+    monkeypatch.setattr(procs, "find_tool", lambda n: (_ for _ in ()).throw(EngineError("E_UNSUPPORTED_MEDIA")))
+    seen_no_ff: list[str] = []
+
+    def fake_no_ff(cmd, **kw):
+        seen_no_ff.extend(cmd)
+        out_tmpl = Path(cmd[cmd.index("-o") + 1])
+        (out_tmpl.parent / "._CON.mp4").write_bytes(b"x")
+        return Result(0, b"", b"")
+
+    rel_con, _ = projects.import_youtube_video(proj, "https://youtu.be/7GOjkJK6748", runner=fake_no_ff)
+    assert rel_con == "input/_CON.mp4"
+    assert "--merge-output-format" not in seen_no_ff and "best[ext=mp4]/best" in seen_no_ff
+
+    # Title made only of underscores falls back to youtube_<vid>.mp4 instead of "פרויקט חדש.mp4"
+    rel_dots, _ = projects.import_youtube_video(
+        proj,
+        "https://youtu.be/7GOjkJK6748",
+        runner=lambda cmd, **kw: ((Path(cmd[cmd.index("-o") + 1]).parent / "____.mp4").write_bytes(b"y"), Result(0, b"", b""))[-1],
+    )
+    assert rel_dots == "input/youtube_7GOjkJK6748.mp4"
+
+
+def test_import_youtube_video_handles_errors_and_ipc_download_phase(proj, monkeypatch):
+    from podcast_engine.core import procs
+    from podcast_engine.core.procs import Result
+    from podcast_engine.workspace import shorts_library as lib
+
+    monkeypatch.setattr(lib, "ytdlp_cmd", lambda: ["yt-dlp-test"])
+    monkeypatch.setattr(procs, "find_tool", lambda n: "C:/ff/ffmpeg.exe")
+    with pytest.raises(EngineError) as e_block:
+        projects.import_youtube_video(proj, "https://youtu.be/7GOjkJK6748", runner=lambda *a, **k: Result(1, b"", b"HTTP Error 403"))
+    assert e_block.value.code == "E_DOWNLOAD_BLOCKED"
+    assert not any(p.name.startswith(".yt_") for p in (proj / ".studio" / "cache").iterdir())
+
+    # CancelToken cleanup + disk space preflight
+    tok = CancelToken()
+
+    def cancelled_run(cmd, **kw):
+        out_tmpl = Path(cmd[cmd.index("-o") + 1])
+        (out_tmpl.parent / "partial.mp4.part").write_bytes(b"123")
+        tok.cancel()
+        raise Cancelled("input_copy")
+
+    with pytest.raises(Cancelled):
+        projects.import_youtube_video(proj, "https://youtu.be/7GOjkJK6748", cancel=tok, runner=cancelled_run)
+    assert not any(p.name.startswith(".yt_") for p in (proj / ".studio" / "cache").iterdir())
+
+    monkeypatch.setattr(paths, "free_bytes", lambda p: 1000)
+    with pytest.raises(EngineError) as e_disk:
+        projects.import_youtube_video(proj, "https://youtu.be/7GOjkJK6748")
+    assert e_disk.value.code == "E_DISK_SPACE"
+    monkeypatch.undo()
+
+    paths.app_dirs().ensure()
+    out: list[dict] = []
+    e = Engine(out.append)
+    with pytest.raises(EngineError) as bad:
+        e.on_import_input_video(m.ImportInputVideo(id="y0", project_dir=str(proj), source="https://www.youtube.com/playlist?list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I"))
+    assert bad.value.code == "E_INVALID_ARGUMENT"
+
+    monkeypatch.setattr(projects, "import_youtube_video", lambda pdir, url, progress=None, cancel=None: (
+        progress(10, 20, "YouTube (7GOjkJK6748)") if progress else None,
+        (Path(pdir) / "input" / "dl.mp4").write_bytes(b"ok"),
+        ("input/dl.mp4", False),
+    )[-1])
+    e.on_import_input_video(m.ImportInputVideo(id="y1", project_dir=str(proj), source="https://www.youtube.com/watch?v=7GOjkJK6748&list=PLabc"))
+    e._import[1].join(5)
+    prog_evs = [x for x in out if x["type"] == "input_copy_progress"]
+    done_evs = [x for x in out if x["type"] == "input_copied"]
+    assert prog_evs and prog_evs[0]["phase"] == "download"
+    assert done_evs and done_evs[0]["path"] == "input/dl.mp4"

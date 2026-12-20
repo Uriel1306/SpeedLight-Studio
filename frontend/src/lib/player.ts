@@ -62,6 +62,6 @@ export function atRangeEnd(t: number, range: Span | null | undefined, loop: bool
 }
 
 export const clockLabel = (sec: number): string => {
-  const s = Math.max(0, Math.floor(sec));
+  const s = Math.max(0, Math.round(sec));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };

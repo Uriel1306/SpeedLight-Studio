@@ -335,6 +335,365 @@
       "title": "AssetsMapSaved",
       "type": "object"
     },
+    "AutoSetupDone": {
+      "additionalProperties": false,
+      "properties": {
+        "ai_skipped_no_key": {
+          "default": false,
+          "title": "Ai Skipped No Key",
+          "type": "boolean"
+        },
+        "cleaned_parts": {
+          "default": 0,
+          "title": "Cleaned Parts",
+          "type": "integer"
+        },
+        "errors": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "guides_written": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Guides Written",
+          "type": "array"
+        },
+        "he_message": {
+          "title": "He Message",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "model_downloaded": {
+          "default": false,
+          "title": "Model Downloaded",
+          "type": "boolean"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "rated_count": {
+          "default": 0,
+          "title": "Rated Count",
+          "type": "integer"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "reset_failures": {
+          "default": 0,
+          "title": "Reset Failures",
+          "type": "integer"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/AutoSetupStepView"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "synced_failed": {
+          "default": 0,
+          "title": "Synced Failed",
+          "type": "integer"
+        },
+        "synced_new": {
+          "default": 0,
+          "title": "Synced New",
+          "type": "integer"
+        },
+        "synced_tiktok": {
+          "default": 0,
+          "title": "Synced Tiktok",
+          "type": "integer"
+        },
+        "synced_youtube": {
+          "default": 0,
+          "title": "Synced Youtube",
+          "type": "integer"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "auto_setup_done",
+          "default": "auto_setup_done",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "ok",
+        "he_message",
+        "steps"
+      ],
+      "title": "AutoSetupDone",
+      "type": "object"
+    },
+    "AutoSetupProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "done_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Done Bytes"
+        },
+        "done_items": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Done Items"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "percent": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Percent"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "step": {
+          "enum": [
+            "cleanup",
+            "model",
+            "sync",
+            "insights"
+          ],
+          "title": "Step",
+          "type": "string"
+        },
+        "step_index": {
+          "title": "Step Index",
+          "type": "integer"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/AutoSetupStepView"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "text_he": {
+          "title": "Text He",
+          "type": "string"
+        },
+        "total_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total Bytes"
+        },
+        "total_items": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total Items"
+        },
+        "total_steps": {
+          "default": 4,
+          "title": "Total Steps",
+          "type": "integer"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "auto_setup_progress",
+          "default": "auto_setup_progress",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step",
+        "step_index",
+        "text_he",
+        "steps"
+      ],
+      "title": "AutoSetupProgress",
+      "type": "object"
+    },
+    "AutoSetupStepView": {
+      "additionalProperties": false,
+      "properties": {
+        "detail_he": {
+          "default": "",
+          "title": "Detail He",
+          "type": "string"
+        },
+        "id": {
+          "enum": [
+            "cleanup",
+            "model",
+            "sync",
+            "insights"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "label_he": {
+          "title": "Label He",
+          "type": "string"
+        },
+        "status": {
+          "default": "pending",
+          "enum": [
+            "pending",
+            "running",
+            "done",
+            "skipped",
+            "error"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label_he"
+      ],
+      "title": "AutoSetupStepView",
+      "type": "object"
+    },
     "BudgetStatusEv": {
       "additionalProperties": false,
       "properties": {
@@ -1374,6 +1733,15 @@
           "title": "Name",
           "type": "string"
         },
+        "phase": {
+          "default": "copy",
+          "enum": [
+            "copy",
+            "download"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
         "project_dir": {
           "title": "Project Dir",
           "type": "string"
@@ -1548,6 +1916,14 @@
     "IntelligenceDone": {
       "additionalProperties": false,
       "properties": {
+        "errors": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
         "failed": {
           "default": 0,
           "title": "Failed",
@@ -5741,6 +6117,8 @@
       "artifact": "#/$defs/Artifact",
       "assets_map": "#/$defs/AssetsMapEv",
       "assets_map_saved": "#/$defs/AssetsMapSaved",
+      "auto_setup_done": "#/$defs/AutoSetupDone",
+      "auto_setup_progress": "#/$defs/AutoSetupProgress",
       "budget_status": "#/$defs/BudgetStatusEv",
       "cache_cleaned": "#/$defs/CacheCleaned",
       "diagnostics_exported": "#/$defs/DiagnosticsExported",
@@ -5909,6 +6287,12 @@
     },
     {
       "$ref": "#/$defs/IntelligenceFileEv"
+    },
+    {
+      "$ref": "#/$defs/AutoSetupProgress"
+    },
+    {
+      "$ref": "#/$defs/AutoSetupDone"
     },
     {
       "$ref": "#/$defs/AssetsMapEv"

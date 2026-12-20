@@ -74,9 +74,10 @@ _PS_FILES = ("Add-Type -AssemblyName System.Windows.Forms;"
 
 def _powershell(kind: str) -> list[str]:
     script = _PS_FOLDER if kind == "folder" else _PS_FILES
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
         r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script],
-                           capture_output=True, timeout=600, check=False)
+                           capture_output=True, timeout=600, check=False, creationflags=flags)
     except (OSError, subprocess.SubprocessError) as e:
         raise DialogUnavailable(str(e)) from e
     if r.returncode != 0:

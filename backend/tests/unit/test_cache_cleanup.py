@@ -218,3 +218,32 @@ def test_exported_log_has_no_api_keys(tmp_path):
     ev = wait(out, "diagnostics_exported")
     text = open(ev["path"], encoding="utf-8").read()
     assert ev["in_workspace"] and "AIza" not in text and "ok line" in text
+
+
+def test_move_into_place_retries_transient_permission_error_and_raises_locked_when_persistent(tmp_path, monkeypatch):
+    from podcast_engine.core import atomic
+    from podcast_engine.export import master_render as mr
+
+    monkeypatch.setattr(atomic, "_RETRY_DELAYS", (0.0, 0.0, 0.0))
+    tmp, out = tmp_path / "tmp.mp4", tmp_path / "out.mp4"
+    tmp.write_bytes(b"ok")
+    real = mr.os.replace
+    attempts = 0
+
+    def flaky(a, b):
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise PermissionError(13, "transient AV lock")
+        real(a, b)
+
+    monkeypatch.setattr(mr.os, "replace", flaky)
+    mr.move_into_place(tmp, out)
+    assert attempts == 3 and out.read_bytes() == b"ok"
+
+    tmp2, out2 = tmp_path / "tmp2.mp4", tmp_path / "out2.mp4"
+    tmp2.write_bytes(b"locked")
+    monkeypatch.setattr(mr.os, "replace", lambda a, b: (_ for _ in ()).throw(PermissionError(13, "player locked")))
+    with pytest.raises(EngineError) as ei:
+        mr.move_into_place(tmp2, out2)
+    assert ei.value.code == "E_OUTPUT_LOCKED"

@@ -157,6 +157,8 @@ class _Ctx:
 
 
 def test_client_for_respects_allow_cloud_and_factory(monkeypatch):
+    from types import SimpleNamespace
+
     live = {"allow": True}
     monkeypatch.setattr(ae.projects, "load_meta", lambda d: type("M", (), {"allow_cloud": live["allow"]})())
     assert ae.client_for(_Ctx(False, lambda p, m: 1 / 0), persona()) is None            # never even calls the factory
@@ -169,6 +171,18 @@ def test_client_for_respects_allow_cloud_and_factory(monkeypatch):
     with pytest.raises(EngineError) as e:
         c.generate("s", "u", ae.WindowPlan)
     assert e.value.code == "E_LOCAL_ONLY"
+
+    live["allow"] = True
+    ctx_implicit = _Ctx(True)
+    ctx_implicit.state.settings.llm = SimpleNamespace(provider="gemini", model=None)
+    c_imp = ae.client_for(ctx_implicit, persona())
+    assert c_imp._auto_resolve is True and c_imp._explicit_model is False
+
+    ctx_explicit = _Ctx(True)
+    ctx_explicit.state.settings.llm = SimpleNamespace(provider="gemini", model="gemini-2.5-pro")
+    p_exp = ae.effective(persona(), SimpleNamespace(shorts=None, llm=ctx_explicit.state.settings.llm))
+    c_exp = ae.client_for(ctx_explicit, p_exp)
+    assert c_exp._auto_resolve is True and c_exp._explicit_model is True and c_exp.model == "gemini-2.5-pro"
 
 
 def test_empty_plan_without_llm_keeps_everything():

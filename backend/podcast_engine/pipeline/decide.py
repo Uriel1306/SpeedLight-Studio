@@ -168,10 +168,13 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
     ctx.active_model = getattr(client, "model", None) or None
     if client is not None:
         client.on_switch = lambda m: setattr(ctx, "active_model", m)     # a fallback model shows up at once
+        if hasattr(client, "on_wait"):
+            client.on_wait = lambda msg: ctx.thought("decide", msg, every=0)
     rel = ctx.state.stages["ingest"].artifacts.get("audio_48k")
     energy = auto_edit.wav_energy(ctx.abs(rel)) if rel and ctx.abs(rel).is_file() else None      # laughter guard: a loud "dead air" is a reaction
     dec, warns = auto_edit.run(tr, persona, client, progress=lambda f: ctx.progress("decide", 20 + 65 * f), check=ctx.check_cancel,
-                           thought=lambda t: ctx.thought("decide", t, every=0), energy=energy)
+                           thought=lambda t: ctx.thought("decide", t, every=0), energy=energy,
+                           selected=profiles.selected_ids(ctx.project_dir))
     if not dec.keeps:
         raise EngineError("E_TIMELINE_EMPTY")
     ctx.progress("decide", 90)
@@ -189,7 +192,7 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
             ctx.progress("decide", 93)
             channel_style.apply_ideas(dec, titles.generate_with_retry(ctx, client, persona, tr, dec))
         except EngineError as e:                              # titles are a bonus: the cut itself never fails because of them
-            code = "W_IDEAS_QUOTA" if e.code == "E_API_RATE_LIMIT" else "W_IDEAS_SKIPPED"
+            code = "W_IDEAS_QUOTA" if e.code in ("E_API_RATE_LIMIT", "E_API_DAILY_QUOTA") else "W_IDEAS_SKIPPED"
             log("decide", f"title ideas skipped: {e.code}", level="WARN", exc=e)
             ctx.state.stages["decide"].warnings.append(code)
             ctx.warn(code)

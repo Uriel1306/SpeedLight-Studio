@@ -21,7 +21,9 @@ NAME = "podcast_engine"
 ENTRY = ROOT / "scripts" / "engine_entry.py"      # absolute-import launcher (the package __main__ uses relative imports)
 HIDDEN = ["podcast_engine.pipeline.asr_worker", "truststore", "ruamel.yaml", "charset_normalizer", "smartcut",
           "google.genai", "google.genai.types", "anthropic", "httpx", "httpcore", "anyio", "h11"]
-COLLECT_ALL = ["faster_whisper", "ctranslate2", "onnxruntime"]      # native libs the stock hooks may miss
+COLLECT_ALL = ["faster_whisper", "ctranslate2", "onnxruntime", "tokenizers"]      # native libs/assets hooks may miss
+COLLECT_SUBMODULES = ["yt_dlp"]                                     # compile into PYZ; avoid copying raw .py sources
+COLLECT_DATA = ["yt_dlp"]                                           # non-py vendor .js files only
 COLLECT_BINARIES = ["av"]
 EXCLUDES = ["tkinter", "matplotlib", "IPython", "pytest", "hypothesis", "opentimelineio", "torch", "tensorflow", "scipy.tests"]
 DATA = [(ROOT / "profiles", "profiles"), (ROOT / "schemas", "schemas")]
@@ -42,6 +44,10 @@ def build_command(out_dir: Path = OUT_DIR, work: Path | None = None) -> list[str
         cmd += ["--hidden-import", h]
     for c in COLLECT_ALL:
         cmd += ["--collect-all", c]
+    for c in COLLECT_SUBMODULES:
+        cmd += ["--collect-submodules", c]
+    for c in COLLECT_DATA:
+        cmd += ["--collect-data", c]
     for c in COLLECT_BINARIES:
         cmd += ["--collect-binaries", c]
     for e in EXCLUDES:

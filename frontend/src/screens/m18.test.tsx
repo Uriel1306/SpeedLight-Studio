@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../App";
 import { bootSettled, SPLASH_FADE_MS, SPLASH_MAX_MS, SPLASH_MIN_MS } from "../components/common/Splash";
-import { nav, useApp } from "../stores/app";
+import { actions, nav, useApp } from "../stores/app";
+import { DEFAULT_CHOICES } from "../stores/setup";
 import { setupBridge, summary, type MockBridge } from "../test/mockBridge";
 
 let bridge: MockBridge;
@@ -177,6 +178,186 @@ describe("New Project: one screen from a raw video to a running job", () => {
     await flush();
     expect(bridge.commands("create_project")).toHaveLength(1);                         // no second project folder
     expect(bridge.commands("import_input_video")).toHaveLength(2);
+  });
+
+  it("supports creating a project from a YouTube video URL (even inside a playlist) with download progress", async () => {
+    await openNew();
+    fireEvent.click(screen.getByRole("tab", { name: /קישור/ }));
+    const input = screen.getByLabelText("קישור לסרטון YouTube");
+    // Pure playlist URL without a video ID is rejected clearly
+    fireEvent.change(input, { target: { value: "https://www.youtube.com/playlist?list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I" } });
+    fireEvent.click(screen.getByRole("button", { name: "אישור" }));
+    expect(screen.getByTestId("youtube-url-error").textContent).toContain("סרטון YouTube בודד");
+    expect(screen.getByRole("button", { name: "צור והתחל עיבוד" })).toBeDisabled();
+
+    // Single video URL copied from inside a playlist is accepted cleanly
+    const ytUrl = "https://www.youtube.com/watch?v=7GOjkJK6748&list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I&index=2";
+    fireEvent.change(input, { target: { value: ytUrl } });
+    fireEvent.click(screen.getByRole("button", { name: "אישור" }));
+    expect(screen.queryByTestId("youtube-url-error")).toBeNull();
+    expect(screen.getByTestId("chosen-video").textContent).toContain("7GOjkJK6748");
+    expect((screen.getByLabelText("שם הפרויקט") as HTMLInputElement).value).toBe("פרק 7GOjkJK6748");
+
+    // Non-URL text or invalid URL in the YouTube tab clears stale source instead of treating it as a local file
+    fireEvent.change(input, { target: { value: "youtube.com/watch?v=7GOjkJK6748" } });
+    fireEvent.click(screen.getByRole("button", { name: "אישור" }));
+    expect(screen.getByTestId("youtube-url-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("chosen-video")).toBeNull();
+    expect(screen.getByRole("button", { name: "צור והתחל עיבוד" })).toBeDisabled();
+
+    // Re-enter valid URL, cancel mid-download, and retry cleanly
+    fireEvent.change(input, { target: { value: ytUrl } });
+    fireEvent.click(screen.getByRole("button", { name: "אישור" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "צור והתחל עיבוד" }));
+    await flush();
+    const create = bridge.commands("create_project")[0]!;
+    await emit({ type: "project_created", re: create["id"], dir: "C:/ws/פרק 7GOjkJK6748", project_id: "Y", meta: {} });
+    await flush();
+    const imp = bridge.commands("import_input_video")[0]!;
+    expect(imp).toMatchObject({ project_dir: "C:/ws/פרק 7GOjkJK6748", source: ytUrl });
+    await emit({ type: "input_copy_progress", re: imp["id"], project_dir: "C:/ws/פרק 7GOjkJK6748", name: "YouTube (7GOjkJK6748)", copied_bytes: 500, total_bytes: 1000, phase: "download" });
+    expect(screen.getByTestId("launch-progress").textContent).toContain("מוריד את הווידאו מ-YouTube");
+    fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+    await flush();
+    expect(bridge.commands("cancel")).toHaveLength(1);
+    await emit({ type: "error", re: imp["id"], code: "E_CANCELLED", he_message: "העיבוד בוטל", retryable: false, details: {} });
+    expect(screen.getByTestId("launch-error").textContent).toContain("העיבוד בוטל");
+
+    // Retry reuses the existing project dir and updates examples if changed
+    fireEvent.click(screen.getByLabelText("דוגמה short_002"));
+    fireEvent.change(screen.getByLabelText("כמות שורטס לפרק: מינימום"), { target: { value: "4" } });
+    await act(async () => { actions.setChoices({ pauseForReview: false }); });
+    fireEvent.click(screen.getByRole("button", { name: "צור והתחל עיבוד" }));
+    await flush();
+    expect(bridge.commands("create_project")).toHaveLength(1);
+    expect(bridge.commands("update_project_meta").at(-1)).toMatchObject({ project_dir: "C:/ws/פרק 7GOjkJK6748", selected_short_example_ids: ["short_001"] });
+    const imp2 = bridge.commands("import_input_video")[1]!;
+
+    // Switch mid-download (before input_copied) to an existing project on the Review screen with loaded review_data and distinct choices
+    localStorage.setItem(`ps.setup.${DIR}`, JSON.stringify({ ...DEFAULT_CHOICES, shorts: { ...DEFAULT_CHOICES.shorts, min_count: 2 } }));
+    await emit({ type: "projects", root: "C:/ws", items: [summary({ stage: "awaiting_review", allow_cloud: false })] });
+    await act(async () => { await nav.open(DIR); });
+    await emit({
+      type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 120,
+      unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [], edit_sheet: "דוח",
+      keeps: [{ id: "K01", start_sec: 0, end_sec: 30, confidence: "green", tags: [], w_start: 0, w_end: 30, start_opts: [], end_opts: [], alternatives: [] }],
+    });
+    expect(useApp.getState().screen).toBe("review");
+    expect(useApp.getState().pausedForReview).toBe(true);
+    expect(useApp.getState().review).not.toBeNull();
+    expect(useApp.getState().choices.shorts.min_count).toBe(2);
+
+    await emit({ type: "input_copied", re: imp2["id"], project_dir: "C:/ws/פרק 7GOjkJK6748", path: "input/פרק.mp4", already_inside: false,
+                 summary: summary({ dir: "C:/ws/פרק 7GOjkJK6748", display_name: "פרק 7GOjkJK6748", project_id: "Y" }) });
+    const sel = bridge.commands("select_inputs")[0]!;
+    expect(sel).toMatchObject({ project_dir: "C:/ws/פרק 7GOjkJK6748", video: ["input/פרק.mp4"] });
+    await emit({ type: "inputs_selected", re: sel["id"], selection: {} });
+    await flush();
+    const jobCmd = bridge.commands("start_job")[0]!;
+    expect(jobCmd).toMatchObject({ project_dir: "C:/ws/פרק 7GOjkJK6748", settings: { shorts: { min_count: 4 } } });
+    expect(jobCmd).not.toHaveProperty("until_stage");                                    // used launch.choices (pauseForReview=false), not DIR's
+    expect(useApp.getState().launch).toBeNull();
+    expect(useApp.getState().jobDir).toBe("C:/ws/פרק 7GOjkJK6748");
+    // Active Review screen, review data, currentDir, choices, and pausedForReview for DIR remain completely intact
+    expect(useApp.getState().screen).toBe("review");
+    expect(useApp.getState().currentDir).toBe(DIR);
+    expect(useApp.getState().review).not.toBeNull();
+    expect(useApp.getState().pausedForReview).toBe(true);
+    expect(useApp.getState().choices.shorts.min_count).toBe(2);
+    expect(useApp.getState().choices.allowCloud).toBe(false);
+
+    // Watching the background job (dir !== currentDir) restores jobChoices + exact pausedForReview and clears DIR's stale review
+    await act(async () => { nav.watchJob(); });
+    expect(useApp.getState().screen).toBe("processing");
+    expect(useApp.getState().currentDir).toBe("C:/ws/פרק 7GOjkJK6748");
+    expect(useApp.getState().choices.shorts.min_count).toBe(4);
+    expect(useApp.getState().pausedForReview).toBe(false);
+    expect(useApp.getState().review).toBeNull();
+  });
+
+  it("handles leaving New Project during creating, returning via nav.go('new'), and launching with launch.choices", async () => {
+    await openNew();
+    localStorage.setItem(`ps.setup.${DIR}`, JSON.stringify({ ...DEFAULT_CHOICES, shorts: { ...DEFAULT_CHOICES.shorts, min_count: 2 } }));
+    await emit({ type: "projects", root: "C:/ws", items: [summary({ stage: "awaiting_review", allow_cloud: true })] });
+    fireEvent.click(screen.getByRole("tab", { name: /קישור/ }));
+    fireEvent.change(screen.getByLabelText("קישור לסרטון YouTube"), { target: { value: "https://youtu.be/7GOjkJK6748" } });
+    fireEvent.click(screen.getByRole("button", { name: "אישור" }));
+    fireEvent.change(screen.getByLabelText("כמות שורטס לפרק: מינימום"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "צור והתחל עיבוד" }));
+    await flush();
+    const create = bridge.commands("create_project")[0]!;
+
+    // User switches to DIR before project_created arrives
+    await act(async () => { await nav.open(DIR); });
+    await emit({ type: "project_created", re: create["id"], dir: "C:/ws/פרק ב", project_id: "Y2", meta: {} });
+    await flush();
+    expect(useApp.getState().currentDir).toBe(DIR);
+    expect(bridge.commands("import_input_video")[0]).toMatchObject({ project_dir: "C:/ws/פרק ב", source: "https://youtu.be/7GOjkJK6748" });
+
+    // User returns to New Project before inputs_selected; remount seeds launch fields and transitions to Processing on the new dir
+    await act(async () => { nav.go("new"); });
+    expect(useApp.getState().currentDir).toBe("C:/ws/פרק ב");
+    expect(useApp.getState().choices.shorts.min_count).toBe(5);
+    expect(screen.getByTestId("chosen-video").textContent).toContain("7GOjkJK6748");
+    expect((screen.getByLabelText("שם הפרויקט") as HTMLInputElement).value).toBe("פרק 7GOjkJK6748");
+    await emit({ type: "input_copied", project_dir: "C:/ws/פרק ב", path: "input/v.mp4", already_inside: false,
+                 summary: summary({ dir: "C:/ws/פרק ב", display_name: "פרק ב", project_id: "Y2" }) });
+    const sel = bridge.commands("select_inputs")[0]!;
+    await emit({ type: "inputs_selected", re: sel["id"], selection: {} });
+    await flush();
+    expect(useApp.getState().screen).toBe("processing");
+    expect(useApp.getState().currentDir).toBe("C:/ws/פרק ב");
+    expect(useApp.getState().jobDir).toBe("C:/ws/פרק ב");
+    expect(useApp.getState().choices.shorts.min_count).toBe(5);
+    expect(bridge.commands("start_job")[0]).toMatchObject({ project_dir: "C:/ws/פרק ב", settings: { shorts: { min_count: 5 } } });
+  });
+
+  it("watchJob restores pausedForReview=true and awaits review even when currentDir === jobDir after hub navigation", async () => {
+    await openNew();
+    // Simulate having previously visited a finished project (pausedForReview=false) before opening New Project
+    await act(async () => { useApp.setState({ pausedForReview: false }); });
+    fireEvent.click(screen.getByRole("tab", { name: /קישור/ }));
+    fireEvent.change(screen.getByLabelText("קישור לסרטון YouTube"), { target: { value: "https://youtu.be/7GOjkJK6748" } });
+    fireEvent.click(screen.getByRole("button", { name: "אישור" }));
+    fireEvent.click(screen.getByRole("button", { name: "צור והתחל עיבוד" }));
+    await flush();
+    const create = bridge.commands("create_project")[0]!;
+    await emit({ type: "project_created", re: create["id"], dir: "C:/ws/פרק ג", project_id: "Y3", meta: {} });
+    await flush();
+    // Navigate to Hub while copying (`currentDir` remains "C:/ws/פרק ג")
+    await act(async () => { nav.go("hub"); });
+    await emit({ type: "input_copied", project_dir: "C:/ws/פרק ג", path: "input/v.mp4", already_inside: false,
+                 summary: summary({ dir: "C:/ws/פרק ג", display_name: "פרק ג", project_id: "Y3" }) });
+    const sel = bridge.commands("select_inputs")[0]!;
+    await emit({ type: "inputs_selected", re: sel["id"], selection: {} });
+    await flush();
+    await act(async () => { nav.watchJob(); });
+    expect(useApp.getState().screen).toBe("processing");
+    expect(useApp.getState().currentDir).toBe("C:/ws/פרק ג");
+    expect(useApp.getState().pausedForReview).toBe(true);
+    await emit({ type: "job_done", job: "j", outputs: [], duration_sec: 1, warnings: [] });
+    await flush();
+    expect(bridge.commands("get_review").at(-1)).toMatchObject({ project_dir: "C:/ws/פרק ג" });
+  });
+
+  it("Setup supports pasting a YouTube URL, clamping >100% progress, and rejecting credentials", async () => {
+    await boot([summary({ inputs: [] })]);
+    await act(async () => { await nav.open(DIR); });
+    const setupInput = screen.getByLabelText("נתיב לקובץ וידאו");
+    fireEvent.change(setupInput, { target: { value: "https://user:pw@youtube.com/watch?v=7GOjkJK6748" } });
+    fireEvent.click(screen.getByRole("button", { name: "הוספה" }));
+    expect(screen.getByTestId("setup-url-error")).toBeInTheDocument();
+    expect(bridge.commands("import_input_video")).toHaveLength(0);
+
+    fireEvent.change(setupInput, { target: { value: "https://youtu.be/7GOjkJK6748" } });
+    fireEvent.click(screen.getByRole("button", { name: "הוספה" }));
+    await flush();
+    const imp = bridge.commands("import_input_video").at(-1)!;
+    expect(imp).toMatchObject({ project_dir: DIR, source: "https://youtu.be/7GOjkJK6748" });
+    await emit({ type: "input_copy_progress", re: imp["id"], project_dir: DIR, name: "YouTube (7GOjkJK6748)", copied_bytes: 120, total_bytes: 100, phase: "download" });
+    expect(screen.getByTestId("copy-progress").textContent).toContain("מוריד את");
+    expect(screen.getByTestId("copy-progress").textContent).toContain("100%");
   });
 });
 
@@ -483,11 +664,34 @@ describe("Channel Style Intelligence: Settings + Review", () => {
     fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
     await flush();
     expect(bridge.commands("cancel")).toHaveLength(1);
-    await emit({ type: "intelligence_done", he_message: "הכול מעודכן — אין סרטונים חדשים", up_to_date: true, new: 0, failed: 0, written: [], warnings: [] });
+    await emit({ type: "intelligence_done", he_message: "הכול מעודכן — אין סרטונים חדשים", up_to_date: true, new: 0, failed: 0, written: [], warnings: [], errors: [] });
     expect(screen.getByTestId("intel-progress").textContent).toBe("הכול מעודכן — אין סרטונים חדשים");
     fireEvent.click(screen.getByRole("button", { name: "רענן תובנות" }));
     await flush();
     expect(bridge.commands("sync_playlists").at(-1)).toMatchObject({ insights_only: true });
+  });
+
+  it("sync surfaces fatal errors and failed=N / new=0 results via ErrorBanner instead of silent 0", async () => {
+    await settings();
+    fireEvent.click(screen.getByRole("button", { name: "בדוק וסנכרן סרטונים חדשים" }));
+    await flush();
+    const firstId = bridge.commands("sync_playlists").at(-1)?.["id"] as string;
+    // An unrelated command error with a different `re` must NOT abort the active sync
+    await emit({ type: "error", re: "unrelated-cmd", code: "E_API_AUTH", retryable: false, he_message: "מפתח שגוי", details: {}, technical_detail: "401" });
+    expect(screen.getByRole("button", { name: "בדוק וסנכרן סרטונים חדשים" })).toBeDisabled();
+    expect(screen.queryByTestId("intel-error")).toBeNull();
+
+    // A matching `re` surfaces the error even before intelligence_progress arrives
+    await emit({ type: "error", re: firstId, code: "E_YTDLP_MISSING", retryable: false, he_message: "רכיב ההורדה yt-dlp לא מותקן.", details: {}, technical_detail: "E_YTDLP_MISSING" });
+    expect(screen.getByTestId("intel-error").textContent).toContain("yt-dlp");
+
+    fireEvent.click(screen.getByRole("button", { name: "בדוק וסנכרן סרטונים חדשים" }));
+    await flush();
+    await emit({ type: "intelligence_progress", text_he: "בודק פלייליסטים...", index: 0, total: 0 });
+    await emit({ type: "intelligence_done", he_message: "הסנכרון נכשל — נוספו 0 סרטונים (2 שגיאות)", up_to_date: false, new: 0, failed: 2, written: [], warnings: [], errors: ["youtube:abc: HTTP 403"] });
+    const failBanner = screen.getByTestId("intel-sync-failed");
+    expect(failBanner.textContent).toContain("הסנכרון נכשל");
+    expect(failBanner.textContent).toContain("youtube:abc: HTTP 403");
   });
 
   it("the viewer is read-only: guides as text, scanned items with platform badge, link and preview", async () => {
@@ -981,5 +1185,44 @@ describe("live model badges + prices", () => {
   it("the project card shows the number of exported Short videos", async () => {
     await boot([summary({ stage: "done", outputs: [master], shorts_count: 3 })]);
     expect(screen.getByTestId("project-card").textContent).toContain("3 שורטס");
+  });
+  it("Review shows descriptive ColdOpen/filename labels and matches playlist full duration to exported master", async () => {
+    await boot([summary({
+      stage: "done",
+      outputs: [
+        master,
+        { kind: "cold_open", name: "ColdOpen.mp4", path: "output/ColdOpen.mp4", size: 1, mtime: 1 },
+        { kind: "cold_open_srt", name: "ColdOpen.srt", path: "output/ColdOpen.srt", size: 1, mtime: 1 },
+        { kind: "cold_open_ass", name: "ColdOpen.ass", path: "output/ColdOpen.ass", size: 1, mtime: 1 },
+        { kind: "other", name: "CustomNotes.txt", path: "output/CustomNotes.txt", size: 1, mtime: 1 },
+      ],
+    })]);
+    await act(async () => { await nav.open(DIR); });
+    await emit({
+      type: "episode_metrics",
+      project_dir: DIR,
+      metrics: {
+        schema_version: 1, raw_duration_sec: 533, clean_duration_sec: 538.7, teaser_sec: 22.7, added_sec: 22.7,
+        saved_sec: 17, saved_percent: 3.2, cut_count: 2, cuts_by_reason: {}, inserts: 0, shorts_count: 0,
+        chapters_count: 0, confidence: { green: 2, yellow: 0, red: 0 }, mode: "auto", run_sec: 40, stages: {},
+      },
+    });
+    await emit({
+      type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 533,
+      unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+      episode_title_ideas: [], youtube_description: "", warnings: [], restore_gaps: [], short_edges: {},
+      order_ids: ["T1", "K01"], suggested_order: ["T1", "K01"], gaps: [], reordered_blocks: [], cues: [],
+      exported: { order: "ai", teaser: "T1" },
+      teaser_options: [{ id: "T1", start_sec: 10, end_sec: 32.7, angle_he: "פתיח", quote_he: "x" }],
+      keeps: [{ id: "K01", start_sec: 0, end_sec: 516, confidence: "green", tags: [], w_start: 0, w_end: 100, start_opts: [], end_opts: [], alternatives: [] }],
+      shorts: [],
+    });
+    await flush();
+    expect(screen.getByTestId("metric-time").textContent).toBe("00:08:53 ← 00:08:36 (-3%) · +פתיח 23 ש׳");
+    expect(screen.getByTestId("playlist-full").textContent).toContain("00:08:59");
+    expect(screen.getByText("פתיח טיזר (MP4)")).toBeInTheDocument();
+    expect(screen.getByText("כתוביות פתיח טיזר (SRT)")).toBeInTheDocument();
+    expect(screen.getByText("כתוביות מעוצבות לפתיח")).toBeInTheDocument();
+    expect(screen.getByText("CustomNotes.txt")).toBeInTheDocument();
   });
 });

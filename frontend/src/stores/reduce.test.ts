@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Event } from "../types/protocol";
-import { blankJob, engineDown, initialData, reduce } from "./reduce";
+import { blankJob, defaultAutoSetupSteps, engineDown, initialData, reduce } from "./reduce";
 
 const ev = (e: Record<string, unknown>) => ({ v: 1, id: null, job: null, re: null, ts: null, ...e }) as unknown as Event;
 const run = (events: Record<string, unknown>[]) => events.reduce((s, e) => reduce(s, ev(e)), initialData());
@@ -66,6 +66,12 @@ describe("event reducer", () => {
     expect(s.engine.health).toBe("down");
     expect(s.job.status).toBe("failed");
     expect(s.job.error).toMatchObject({ retryable: true });
+
+    const syncing = { ...initialData(), intel: { re: "intel-1", status: null, running: true, text: "מעבד...", done: null, file: null, error: null } };
+    const s2 = engineDown(syncing, "crashed", null);
+    expect(s2.intel.running).toBe(false);
+    expect(s2.intel.re).toBeNull();
+    expect(s2.intel.error).toMatchObject({ code: "E_ENGINE_DOWN" });
   });
 
   it("ignores unknown stages and heartbeat does not count as activity", () => {
@@ -95,5 +101,44 @@ describe("live thoughts and the auto model", () => {
       { type: "progress", job: "j", stage: "decide", percent: 31, eta_sec: null, rss_mb: null, detail_code: null, detail_args: {} },
     ]);
     expect(s.job.autoModel).toBe("gemma-4-31b-it");
+  });
+
+  it("tracks full_auto_setup progress, completion, cancellation, error, and engineDown", () => {
+    const steps = defaultAutoSetupSteps();
+    const prog = run([
+      {
+        type: "auto_setup_progress", re: "setup-1", step: "model", step_index: 2, total_steps: 4,
+        text_he: "מוריד מודל תמלול (50%)…", done_bytes: 500, total_bytes: 1000,
+        steps: steps.map((st) => (st.id === "cleanup" ? { ...st, status: "done", detail_he: "נוקה" } : st.id === "model" ? { ...st, status: "running" } : st)),
+      },
+    ]);
+    expect(prog.autoSetup).toMatchObject({ re: "setup-1", running: true, step: "model", stepIndex: 2, doneBytes: 500, totalBytes: 1000 });
+
+    const done = reduce(prog, ev({
+      type: "auto_setup_done", re: "setup-1", ok: true, he_message: "הושלם",
+      steps: steps.map((st) => ({ ...st, status: st.id === "insights" ? "skipped" : "done" })),
+      ai_skipped_no_key: true, warnings: ["W_AI_SKIPPED_NO_KEY"],
+    }));
+    expect(done.autoSetup.running).toBe(false);
+    expect(done.autoSetup.done?.ai_skipped_no_key).toBe(true);
+    expect(done.autoSetup.error).toBeNull();
+
+    const cancelled = reduce(prog, ev({ type: "error", re: "setup-1", code: "E_CANCELLED", he_message: "בוטל", retryable: false, details: {} }));
+    expect(cancelled.autoSetup.running).toBe(false);
+    expect(cancelled.autoSetup.error).toBeNull();
+
+    const failed = reduce(prog, ev({ type: "error", re: "setup-1", code: "E_MODEL_DOWNLOAD", he_message: "הורדה נכשלה", retryable: true, details: {} }));
+    expect(failed.autoSetup.running).toBe(false);
+    expect(failed.autoSetup.error?.code).toBe("E_MODEL_DOWNLOAD");
+    expect(failed.autoSetup.steps.find((st) => st.id === "model")?.status).toBe("error");
+
+    const crashed = engineDown(prog, "crashed", null);
+    expect(crashed.autoSetup.running).toBe(false);
+    expect(crashed.autoSetup.error?.code).toBe("E_ENGINE_DOWN");
+
+    // Standalone download failure/cancel clears incomplete modelDownload so AutoSetupCard does not stay locked
+    const standalone = { ...initialData(), modelDownload: { done: 100, total: 1000, file: "model.bin", finished: false } };
+    expect(reduce(standalone, ev({ type: "error", job: null, re: "dl-1", code: "E_MODEL_DOWNLOAD", he_message: "נכשל", retryable: true, details: {} })).modelDownload).toBeNull();
+    expect(reduce(standalone, ev({ type: "error", job: null, re: null, code: "E_CANCELLED", he_message: "בוטל", retryable: false, details: {} })).modelDownload).toBeNull();
   });
 });

@@ -94,7 +94,7 @@ PRIORITY_RULE = ("<priority_rule>הנחיות העורך (editor_prompt), הפר
                  "הקשר הערוץ הוא השראה סגנונית בלבד: כשיש סתירה, העורך קובע ולא הקשר הערוץ.</priority_rule>")
 
 
-def persona_block(p: Persona, tr: Transcript | None = None) -> str:
+def persona_block(p: Persona, tr: Transcript | None = None, selected: list[str] | None = None) -> str:
     if p.editor_prompt.strip():
         # The editor's own prompt replaces the legacy taste fields (they would only contradict it); hand-written lists still apply.
         L = [p.editor_prompt.strip()]
@@ -123,7 +123,7 @@ def persona_block(p: Persona, tr: Transcript | None = None) -> str:
         L.append(f"{head}\n  {'למה עבד' if ex.is_good else 'למה נכשל'}: {ex.why_it_worked if ex.is_good else ex.why_it_failed}")
     from .channel_style import channel_context
 
-    if ctx := channel_context(" ".join(s.text for s in tr.sentences) if tr else ""):
+    if ctx := channel_context(" ".join(s.text for s in tr.sentences) if tr else "", selected, {e.library_id for e in p.few_shot if e.library_id}):
         L.append(PRIORITY_RULE + "\n<channel_context>\n" + ctx + "\n</channel_context>")
     return "\n".join(L)
 
@@ -738,7 +738,8 @@ def diversify(S, picked: list[dict], max_count: int, min_count: int) -> list[dic
     return sorted(out, key=lambda c: c["a"])
 
 
-def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=None, check=None, thought=None, extra_ask: str = "") -> tuple[AutoEditPlan, ShortsPlan | None, list[dict], list[str]]:
+def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=None, check=None, thought=None, extra_ask: str = "",
+               selected: list[str] | None = None) -> tuple[AutoEditPlan, ShortsPlan | None, list[dict], list[str]]:
     """-> (merged cut plan, selected Shorts, LLM-rejected candidates, warnings)."""
     S = tr.sentences
     idx = {s.id: j for j, s in enumerate(S)}
@@ -754,7 +755,7 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
         ask += "\nקליפ קצר: אל תכריח קיצוץ. הסר רק מקרים ברורים מארבע הסיבות, והשאר את השאר."
     ask += extra_ask
     plans: list[WindowPlan] = []
-    pblock = persona_block(persona, tr)                               # once: the contrastive pack is ranked against THIS transcript
+    pblock = persona_block(persona, tr, selected)                               # once: the contrastive pack is ranked against THIS transcript
     for w in wins:
         if check:
             check()
@@ -864,12 +865,13 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     return AutoEditPlan(removals=removals, chapters=chapters, sponsors=sponsors, blocks=blocks_out), shorts, rejected, warns
 
 
-def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=None, check=None, thought=None, energy=None) -> tuple[Decisions, list[str]]:
+def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=None, check=None, thought=None, energy=None,
+        selected: list[str] | None = None) -> tuple[Decisions, list[str]]:
     """`client=None` = local-only: deterministic cleanup, no Shorts."""
     if client is None:
         dec, warns = build(tr, persona, None, None, energy=energy)
         return dec, warns + ["W_AUTO_LOCAL_ONLY"]
-    plan, shorts, rejected, warns = map_reduce(tr, persona, client, progress, check, thought)
+    plan, shorts, rejected, warns = map_reduce(tr, persona, client, progress, check, thought, selected=selected)
     dec, w2 = build(tr, persona, plan, shorts, extra_rejected=rejected, energy=energy)
     dec, w3 = coherence_pass(tr, dec, persona, client, check)
     return dec, list(dict.fromkeys(warns + w2 + w3))
@@ -916,7 +918,8 @@ def client_for(ctx, persona: Persona) -> LlmClient | None:
         return auto
     if ctx.llm_factory is not None:
         return ctx.llm_factory(prov, model)
+    explicit = bool(getattr(getattr(ctx.state.settings, "llm", None), "model", None))
     client = make_client(prov, model, allow_cloud=lambda: projects.load_meta(ctx.project_dir).allow_cloud, keys=ctx.keys,
-                         cache_dir=ctx.studio / "llm")
+                         cache_dir=ctx.studio / "llm", auto_resolve=(prov == "gemini"), explicit_model=explicit)
     client.set_sleep(ctx.cancel.sleep)
     return client

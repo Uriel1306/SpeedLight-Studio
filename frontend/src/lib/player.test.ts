@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { atRangeEnd, cutMarkers, parseSrt, toVtt } from "./player";
+import { atRangeEnd, clockLabel, cutMarkers, parseSrt, toVtt } from "./player";
 
 describe("subtitles", () => {
   const cues = [{ start: 10, end: 12, text: "שלום <עולם> & חברים" }, { start: 20, end: 22, text: "מחוץ לטווח" }, { start: 11.5, end: 14, text: "חופף" }];
@@ -29,5 +29,9 @@ describe("cut markers and range end", () => {
     expect(atRangeEnd(5, { start: 0, end: 5 }, false)).toBe("stop");
     expect(atRangeEnd(5, { start: 0, end: 5 }, true)).toBe("loop");
     expect(atRangeEnd(99, null, true)).toBeNull();
+  });
+  it("rounds clockLabel consistently with formatClock", () => {
+    expect(clockLabel(538.7)).toBe("8:59");
+    expect(clockLabel(0)).toBe("0:00");
   });
 });

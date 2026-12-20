@@ -300,3 +300,17 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 
 ## M36 notes
 - The audio probe reads 16-bit PCM WAV only; an unreadable file disables the energy check (transcript cues still apply). Re-run decide to apply the guard to old projects (cache version bumped).
+
+## Current Repo State (2026-12-11, HEAD `4b968b5` + uncommitted working tree)
+- **Git state:** Branch `main` (42 commits ahead of `origin/main`). Working tree has **56 modified files and 4 untracked files** (`backend/tests/unit/test_auto_setup.py`, `frontend/src-tauri/Cargo.lock`, `frontend/src/components/settings/AutoSetupCard.tsx`, `frontend/src/lib/youtube.ts`); `frontend/src-tauri/binaries/ffmpeg/.gitkeep` and `frontend/src-tauri/binaries/podcast_engine/.gitkeep` are deleted.
+- **Uncommitted changes since `4b968b5`:**
+  - **Full Auto Setup (`full_auto_setup`):** `Settings` -> `AutoSetupCard` runs 4-step pipeline (`cleanup` stale `.part` files & failed sync counters -> `model` ASR download -> `sync` playlists -> `insights` guides & catalog rating) via `on_full_auto_setup` (`AutoSetupProgress`, `AutoSetupDone`, `model_download.clean_incomplete_parts`, `test_auto_setup.py`).
+  - **YouTube URL input import:** `import_input_video` accepts single YouTube video URLs (`projects.parse_youtube_video_url`, `import_youtube_video`, `InputCopyProgress.phase="download"`, `frontend/src/lib/youtube.ts`, `NewProject.tsx`, `Setup.tsx`).
+  - **LLM quota & live resolution:** `E_API_DAILY_QUOTA` added to `errors.py`, `FreeAutoClient` rotates/raises on daily quota exhaustion, `on_wait` cooldown updates, `LlmClient._resolve_live()`, atomic cache writes.
+  - **Windows paths, CUDA, packaging, Tauri:** `workspace/root.py` (`normalize_path`, `ensure_dir` `GetFileAttributesW` fallback, `is_accessible_dir`), `hardware.py` (`_cuda_runtime_available` checking `cublas64_12.dll`), `bundle_sidecar.py` (`tokenizers`, `yt_dlp`), `sidecar.rs` `wait_for_exit` lock guard cleanup, regenerated `backend/schemas/` + `frontend/src/types/generated/`.
+- **Verification run (2026-12-11):**
+  - `backend/.venv/Scripts/python.exe -m pytest tests/unit -q`: **569 passed, 1 skipped** (193.90 s). Integration suite (`pytest -q`) not re-run in this check.
+  - `backend/.venv/Scripts/python.exe scripts/gen_schemas.py --check`: **clean** (`schemas up to date`).
+  - `frontend`: `npm.cmd run typecheck` (`tsc --noEmit`) **0**, `npm.cmd test` (**13 files, 307 tests passed**), `npm.cmd run build` **0** (4.42 s). Note: use `npm.cmd` in PowerShell because `npm.ps1` is blocked by execution policy.
+  - `frontend/src-tauri`: `cargo.exe` is installed (`C:\Users\עוזר\.cargo\bin\cargo.exe`), but `cargo check` failed on `podcaststudio` build script with `Access is denied. (os error 5)` (`cargo test` / `cargo clippy` not run).
+- **Next for fresh session:** Inspect/commit (or split-commit) the uncommitted working tree changes, investigate the `podcaststudio` build-script `Access is denied (os error 5)` under `frontend/src-tauri`, and run `cargo test` / `cargo clippy` before packaging.

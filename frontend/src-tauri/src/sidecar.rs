@@ -408,13 +408,10 @@ impl Sidecar {
             if self.generation.load(Ordering::SeqCst) != gen {
                 return None; // a restart replaced this engine: `inner` is not ours any more
             }
-            match lock(&self.inner).as_mut() {
-                Some(r) => {
-                    if let Ok(Some(status)) = r.child.try_wait() {
-                        return status.code();
-                    }
-                }
-                None => return None,
+            let mut guard = lock(&self.inner);
+            let r = guard.as_mut()?;
+            if let Ok(Some(status)) = r.child.try_wait() {
+                return status.code();
             }
             std::thread::sleep(Duration::from_millis(50));
         }

@@ -40,7 +40,7 @@ RANGE_CAP = 2 * 1024 * 1024          # one 206 never carries more than 2 MB: a s
 MEDIA_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska",
                ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".aac": "audio/aac", ".srt": "text/plain; charset=utf-8",
                ".vtt": "text/vtt; charset=utf-8",
-               ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+               ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".png": "image/png"}
 UI_PORTS = (5173, 4173, 1420)                 # vite dev / preview / tauri dev: the only pages that may talk to this server
 ORIGIN_RE = re.compile(r"^http://(127\.0\.0\.1|localhost):(\d{1,5})$")
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
@@ -73,10 +73,11 @@ def parse_range(header: str | None, size: int) -> tuple[int, int] | None | str:
 
 def media_path(raw: str, roots: list[Path]) -> Path | None:
     """The real file behind `raw`, only when it is an allowed media type under a connected workspace root
-    or inside the global Shorts library (resolved first, so `..` and links cannot climb out)."""
+    or inside the global Shorts library / cached channel thumbnails (resolved first, so `..` and links cannot climb out)."""
+    from .intelligence import channel
     from .workspace import shorts_library
 
-    roots = [*roots, shorts_library.lib_dir()]
+    roots = [*roots, shorts_library.lib_dir(), channel.thumbs_dir()]
     try:
         p = Path(raw).resolve(strict=True)
     except (OSError, ValueError, RuntimeError):

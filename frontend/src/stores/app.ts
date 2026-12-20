@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import * as engine from "../engine";
 import type { CommandInput, RunSettings } from "../types/protocol";
-import { blankJob, engineDown, initialData, reduce, type AppData } from "./reduce";
+import { blankJob, defaultAutoSetupSteps, engineDown, initialData, reduce, type AppData } from "./reduce";
 import { loadSession, saveSession } from "./session";
 import { DEFAULT_CHOICES, loadChoices, loadPrefs, saveChoices, savePrefs, toRunSettings, type SetupChoices, type StorageLike } from "./setup";
 
@@ -14,6 +14,7 @@ export interface Launch {
   name: string;
   source: string;
   selected: string[] | null;
+  choices: SetupChoices;
   step: "creating" | "copying" | "starting" | "failed";
   dir: string | null;
   selRe: string | null;
@@ -29,6 +30,8 @@ interface UiState {
   submitting: boolean;
   previewReq: { a: number; b: number } | null;
   jobDir: string | null;
+  jobPausedForReview: boolean;
+  jobChoices: SetupChoices | null;
   pausedForReview: boolean;     // the run stops after `decide` so a human can review before optimize/export
   launch: Launch | null;
 }
@@ -36,7 +39,7 @@ interface UiState {
 export type Store = AppData & UiState;
 
 const uiDefaults = (): UiState => ({ screen: "hub", currentDir: null, choices: DEFAULT_CHOICES, inheritedFrom: null, setupLoadedFor: null, submitting: false,
-  previewReq: null, jobDir: null, pausedForReview: false, launch: null });
+  previewReq: null, jobDir: null, jobPausedForReview: false, jobChoices: null, pausedForReview: false, launch: null });
 
 export const useApp = create<Store>(() => ({ ...initialData(), ...uiDefaults() }));
 
@@ -56,9 +59,12 @@ export const nav = {
   go(screen: Screen): void {
     if (screen === "new") {                                                              // a fresh project starts from the global last-used choices
       const l = get().launch;
-      if (l && l.step !== "failed") { set({ screen, viewer: null }); return; }          // a launch in flight: just look at it again
-      set({ screen, viewer: null, currentDir: null, review: null, preview: null, choices: loadPrefs(storage()), inheritedFrom: null,
-            launch: null });
+      if (l && l.step !== "failed") {
+        set({ screen, viewer: null, currentDir: l.dir, choices: l.choices, review: null, preview: null, previewReq: null, inheritedFrom: null, pausedForReview: false });
+        return;
+      }          // a launch in flight: just look at it again
+      set({ screen, viewer: null, currentDir: null, review: null, preview: null, previewReq: null, pausedForReview: false,
+            choices: loadPrefs(storage()), inheritedFrom: null, launch: null });
       return;
     }
     set({ screen, viewer: null, ...(screen === "hub" ? { lastCleaned: null } : {}) });
@@ -67,8 +73,13 @@ export const nav = {
   },
   /** Back to a run that kept going in the background. */
   watchJob(): void {
-    const dir = get().jobDir;
-    if (dir) set({ screen: "processing", currentDir: dir, viewer: null });
+    const { jobDir: dir, jobPausedForReview, jobChoices } = get();
+    if (!dir) return;
+    const p = get().projects.find((x) => x.dir === dir);
+    const base = jobChoices ?? loadChoices(storage(), dir).choices;
+    const choices = { ...base, allowCloud: p?.allow_cloud ?? base.allowCloud };
+    set({ screen: "processing", currentDir: dir, choices, pausedForReview: jobPausedForReview,
+          review: null, preview: null, previewReq: null, inheritedFrom: null, viewer: null });
   },
   async open(dir: string): Promise<void> {
     const p = get().projects.find((x) => x.dir === dir);
@@ -121,9 +132,30 @@ async function sendJob(cmd: Record<string, unknown>): Promise<void> {
   }
 }
 
+async function sendIntel(cmd: Record<string, unknown>): Promise<void> {
+  if (get().intel.running || get().autoSetup.running) return;
+  const id = engine.nextId("intel");
+  useApp.setState((s) => ({ intel: { ...s.intel, re: id, running: true, text: "מתחיל…", done: null, error: null } }));
+  try {
+    await engine.send({ ...cmd, id } as never);
+  } catch (e) {
+    const err = lastErrorOf(e);
+    const transport = e instanceof engine.TransportError;
+    useApp.setState((s) => ({
+      intel: {
+        ...s.intel, re: null, running: false, text: "",
+        error: transport
+          ? { code: "E_ENGINE_DOWN", he_message: "המנוע אינו זמין. הפעילו אותו מחדש ונסו שוב.", technical: "engine unreachable (send failed)" }
+          : { code: err.code, he_message: err.he_message, technical: null },
+      },
+      ...(transport ? {} : { lastError: err }),
+    }));
+  }
+}
+
 export const learning = {
   get: () => engine.send({ type: "get_learning_catalog" } as never),
-  aiRate: () => engine.send({ type: "rate_catalog_videos" } as never),
+  aiRate: () => sendIntel({ type: "rate_catalog_videos" }),
   resetAi: (include_editor_overrides = false) => engine.send({ type: "reset_ai_ratings", include_editor_overrides } as never),
   rate: (platform: string, video_id: string, f: { editor_rating?: number; editor_note?: string }) => engine.send({ type: "save_catalog_rating", platform, video_id, ...f } as never),
 };
@@ -135,19 +167,34 @@ export const budget = {
 };
 
 export const intelligence = {
-  refreshMetrics: () => engine.send({ type: "sync_playlists", force_refresh_metadata: true } as never),
+  refreshMetrics: () => sendIntel({ type: "sync_playlists", force_refresh_metadata: true }),
   openFolder: () => engine.send({ type: "open_intelligence_folder" } as never),
   status: () => engine.send({ type: "get_intelligence_status" } as never),
   save: (urls: string[]) => engine.send({ type: "save_playlist_sources", urls } as never),
-  sync: (insightsOnly = false) => engine.send({ type: "sync_playlists", insights_only: insightsOnly } as never),
+  sync: (insightsOnly = false) => sendIntel({ type: "sync_playlists", insights_only: insightsOnly }),
   read: (name: string) => engine.send({ type: "read_intelligence_file", name } as never),
 };
+
+const BIDI_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+
+/** Strip invisible BiDi/BOM marks and surrounding Explorer quotes from a user-entered folder path. */
+export function cleanWorkspacePath(raw: string): string {
+  let s = raw.replace(BIDI_MARKS, "").trim();
+  if (s.length >= 2 && s[0] === s[s.length - 1] && (s[0] === '"' || s[0] === "'")) {
+    s = s.slice(1, -1).replace(BIDI_MARKS, "").trim();
+  }
+  return s;
+}
 
 export const actions = {
   send: (c: CommandInput) => engine.send(c as never),
 
   async connect(path: string): Promise<void> {
-    await sendWithRetry({ type: "workspace_connect", path, create_marker: true });   // set_workspace follows the engine's `workspace_info`
+    const cleaned = cleanWorkspacePath(path);
+    if (!cleaned) return;
+    cancelRestoreTimer();
+    if (get().lastError?.code.startsWith("E_WORKSPACE_")) set({ lastError: null });
+    await sendWithRetry({ type: "workspace_connect", id: engine.nextId("ws"), path: cleaned, create_marker: true });   // set_workspace follows the engine's `workspace_info`
   },
   async pickWorkspace(): Promise<void> {
     const p = await actions.pickNative<string | null>("pick_folder");
@@ -170,12 +217,18 @@ export const actions = {
     const cur = get().launch;
     if ((cur && cur.step !== "failed") || !p.name.trim() || !p.source.trim()) return;
     if (cur?.step === "failed" && cur.dir && get().currentDir === cur.dir) {     // the project already exists (the copy failed / was cancelled): retry the copy only
-      set({ launch: { ...cur, source: p.source.trim(), selected: p.selected, step: "copying", error: null } });
-      await actions.importVideo(p.source.trim());
+      const nextName = p.name.trim();
+      set({ launch: { ...cur, name: nextName, source: p.source.trim(), selected: p.selected, choices: get().choices, step: "copying", error: null } });
+      if (nextName !== cur.name || p.selected !== null || cur.selected !== null) {
+        void engine.send({ type: "update_project_meta", project_dir: cur.dir,
+                           ...(nextName !== cur.name ? { display_name: nextName } : {}),
+                           ...(p.selected !== null || cur.selected !== null ? { selected_short_example_ids: p.selected } : {}) } as never).catch(() => undefined);
+      }
+      await actions.importVideo(p.source.trim(), cur.dir);
       return;
     }
     const re = engine.nextId("np");
-    set({ launch: { re, name: p.name.trim(), source: p.source.trim(), selected: p.selected, step: "creating", dir: null, selRe: null, error: null } });
+    set({ launch: { re, name: p.name.trim(), source: p.source.trim(), selected: p.selected, choices: get().choices, step: "creating", dir: null, selRe: null, error: null } });
     try {
       await engine.send({ type: "create_project", id: re, display_name: p.name.trim() } as never);
     } catch (e) {
@@ -191,6 +244,55 @@ export const actions = {
 
   /** KISS-1: delete the heavy scratch only; the engine keeps transcript.json, metadata and output/. */
   downloadModel: () => engine.send({ type: "download_model" } as never),
+  async runAutoSetup(): Promise<void> {
+    if (get().autoSetup.running || get().intel.running) return;
+    const id = engine.nextId("setup");
+    useApp.setState((s) => ({
+      autoSetup: {
+        ...s.autoSetup,
+        re: id,
+        running: true,
+        step: "cleanup",
+        stepIndex: 1,
+        text: "מתחיל הגדרה וסנכרון אוטומטי…",
+        doneBytes: null,
+        totalBytes: null,
+        doneItems: null,
+        totalItems: null,
+        percent: null,
+        steps: defaultAutoSetupSteps().map((st, idx) => (idx === 0 ? { ...st, status: "running" as const } : st)),
+        done: null,
+        error: null,
+      },
+    }));
+    try {
+      await engine.send({ type: "full_auto_setup", id } as never);
+    } catch (e) {
+      const err = lastErrorOf(e);
+      const transport = e instanceof engine.TransportError;
+      const errMsg = transport ? "המנוע אינו זמין. הפעילו אותו מחדש ונסו שוב." : err.he_message;
+      useApp.setState((s) => ({
+        autoSetup: {
+          ...s.autoSetup,
+          re: null,
+          running: false,
+          text: "",
+          doneBytes: null,
+          totalBytes: null,
+          doneItems: null,
+          totalItems: null,
+          percent: null,
+          steps: s.autoSetup.steps.map((st) => (st.status === "running" ? { ...st, status: "error" as const, detail_he: errMsg } : st)),
+          error: {
+            code: transport ? "E_ENGINE_DOWN" : err.code,
+            he_message: errMsg,
+            technical: transport ? "engine unreachable (send failed)" : null,
+          },
+        },
+        ...(transport ? {} : { lastError: err }),
+      }));
+    }
+  },
   cleanCache: (dir: string) => engine.send({ type: "clean_project_cache", project_dir: dir } as never),
 
   setChoices(patch: Partial<SetupChoices>): void {
@@ -237,14 +339,15 @@ export const actions = {
     await engine.send({ type: "update_project_meta", project_dir: dir, allow_cloud: true } as never);
   },
   /** Setup: a raw video from anywhere on this PC. The engine copies it into <project>/input/ (progress events) and `input_copied` selects it. */
-  async importVideo(source: string): Promise<void> {
-    const dir = get().currentDir;
+  async importVideo(source: string, projectDir?: string): Promise<void> {
+    const dir = projectDir ?? get().currentDir;
     const src = source.trim();
     const failLaunch = (msg: string) => { const l = get().launch; if (l && l.step === "copying") set({ launch: { ...l, step: "failed", error: msg } }); };
     if (!dir || !src) return;
     if (get().inputCopy) { failLaunch("עוד קובץ מועתק כרגע. המתינו לסיום ונסו שוב."); return; }
     const id = engine.nextId("cp");
-    set({ inputCopy: { re: id, name: "", copied: 0, total: 0 } });
+    const phase = /^[a-zA-Z][a-zA-Z0-9+.-]+:/.test(src) ? "download" : "copy";
+    set({ inputCopy: { re: id, name: "", copied: 0, total: 0, phase } });
     try {
       await engine.send({ type: "import_input_video", id, project_dir: dir, source: src } as never);
     } catch (e) {
@@ -259,17 +362,24 @@ export const actions = {
     if (first) await actions.importVideo(first);
   },
 
-  async start(settingsOverride?: RunSettings, fromStage?: string): Promise<void> {
-    const { currentDir, choices } = get();
+  async start(settingsOverride?: RunSettings, fromStage?: string, target?: { dir: string; choices: SetupChoices; background?: boolean }): Promise<void> {
+    const currentDir = target?.dir ?? get().currentDir;
+    const choices = target?.choices ?? get().choices;
     if (!currentDir) return;
     const name = get().projects.find((p) => p.dir === currentDir)?.display_name ?? currentDir;
     saveChoices(storage(), currentDir, name, choices);
     const id = engine.nextId("job");
-    set({ screen: "processing", jobDir: currentDir, startReqId: id, modelDownload: null, pausedForReview: choices.pauseForReview, review: null, preview: null });
+    const willPause = Boolean(choices.pauseForReview && !fromStage);
+    if (target?.background) {
+      set({ jobDir: currentDir, jobPausedForReview: willPause, jobChoices: choices, startReqId: id, modelDownload: null });
+    } else {
+      set({ screen: "processing", currentDir, choices, jobDir: currentDir, jobPausedForReview: willPause, jobChoices: choices,
+            startReqId: id, modelDownload: null, pausedForReview: willPause, review: null, preview: null, previewReq: null });
+    }
     useApp.setState({ job: { ...blankJob(), status: "starting" } });
     lastFromStage = fromStage;
     await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: settingsOverride ?? toRunSettings(choices),
-                    ...(choices.pauseForReview && !fromStage ? { until_stage: "decide" } : {}), ...(fromStage ? { from_stage: fromStage } : {}) });
+                    ...(willPause ? { until_stage: "decide" } : {}), ...(fromStage ? { from_stage: fromStage } : {}) });
   },
   cancel: () => engine.send({ type: "cancel" } as never),
   /** Human edits from Review: engine stores them in review.json, then optimize+export re-run from the saved decisions. */
@@ -286,7 +396,8 @@ export const actions = {
       return;
     }
     const id = engine.nextId("job");
-    set({ submitting: false, pausedForReview: false, jobDir: currentDir, startReqId: id, screen: "processing", modelDownload: null });
+    set({ submitting: false, pausedForReview: false, jobDir: currentDir, jobPausedForReview: false, jobChoices: choices,
+          startReqId: id, screen: "processing", modelDownload: null });
     useApp.setState({ job: { ...blankJob(), status: "starting" } });
     lastFromStage = "review";
     await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(choices), from_stage: "review" });
@@ -316,6 +427,12 @@ export const actions = {
       set({ lastError: { code: "E_API_KEY_MISSING", he_message: "שמירת המפתח במחזיק המפתחות של Windows נכשלה", re: null } });
       return false;
     }
+    const clear = new Set(["E_API_KEY_MISSING", "E_API_AUTH", "E_API_DAILY_QUOTA", "E_API_RATE_LIMIT"]);
+    useApp.setState((s) => ({
+      lastError: s.lastError && clear.has(s.lastError.code) ? null : s.lastError,
+      intel: s.intel.error && clear.has(s.intel.error.code) ? { ...s.intel, error: null } : s.intel,
+      autoSetup: s.autoSetup.error && clear.has(s.autoSetup.error.code) ? { ...s.autoSetup, error: null } : s.autoSetup,
+    }));
     await actions.refreshKeys();
     return true;
   },
@@ -358,7 +475,8 @@ export const actions = {
     const { currentDir, choices } = get();
     if (!currentDir) return;
     const id = engine.nextId("job");
-    set({ screen: "processing", jobDir: currentDir, startReqId: id, modelDownload: null, pausedForReview: true, review: null, preview: null });
+    set({ screen: "processing", jobDir: currentDir, jobPausedForReview: true, jobChoices: choices, startReqId: id,
+          modelDownload: null, pausedForReview: true, review: null, preview: null, previewReq: null });
     useApp.setState({ job: { ...blankJob(), status: "starting" } });
     lastFromStage = "decide";
     await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(choices), from_stage: "decide", until_stage: "decide" });
@@ -390,6 +508,7 @@ export const actions = {
     void engine.send({ type: "preview_request", project_dir: dir, src_in: a, src_out: b } as never);
   },
   dismissError: () => set({ lastError: null }),
+  dismissIntelError: () => useApp.setState((s) => ({ intel: { ...s.intel, error: null }, ...(s.lastError?.code === s.intel.error?.code ? { lastError: null } : {}) })),
 };
 
 const waiters = new Map<string, { ok: () => void; fail: (e: Error) => void }>();
@@ -418,9 +537,13 @@ const OUTAGE_PROBES = 3;       // a running job is only failed after this many c
 
 /** The engine cannot be reached right now: the pill flips at once (a transport error never waits for the next poll),
  *  but a running job is left alone: a dropped stream or one slow /health during a heavy job is not a dead engine. */
+function downLaunch(s: Store): Partial<Store> {
+  return s.launch && s.launch.step !== "failed" ? { launch: { ...s.launch, step: "failed", error: "המנוע אינו זמין. הפעילו אותו מחדש ונסו שוב." } } : {};
+}
+
 function markUnreachable(): void {
   if (get().engine.health === "down") return;
-  useApp.setState((s) => ({ ...s, engine: { ...s.engine, health: "down", reason: s.engine.mode === "mock" ? "no_engine" : "unreachable" } }) as Store);
+  useApp.setState((s) => ({ ...s, ...downLaunch(s), engine: { ...s.engine, health: "down", reason: s.engine.mode === "mock" ? "no_engine" : "unreachable" } }) as Store);
 }
 
 /** One honest health check (`GET /health` in the browser, the sidecar status in Tauri). Bridges that cannot tell (tests) are left to events. */
@@ -432,7 +555,7 @@ export async function probe(): Promise<void> {
     if (h.mode === "tauri" && h.health === "starting") return;                          // the sidecar is still booting: not an outage
     markUnreachable();
     if (++probeFails >= OUTAGE_PROBES || h.mode === "mock") {                            // confirmed outage: now the running job is really lost
-      useApp.setState((s) => engineDown(s, s.engine.mode === "mock" ? "no_engine" : "unreachable", null) as Store);
+      useApp.setState((s) => ({ ...engineDown(s, s.engine.mode === "mock" ? "no_engine" : "unreachable", null), ...downLaunch(s) }) as Store);
     }
     return;
   }
@@ -449,6 +572,15 @@ let stop: (() => void) | null = null;
 /** Wire the engine bridge into the store once. Returns an unsubscribe function. */
 let pendingRestore: { projectDir: string | null } | null = null;
 let restoreTried = false;
+let restoreTimer: ReturnType<typeof setTimeout> | null = null;
+const restoreWsIds = new Set<string>();
+
+function cancelRestoreTimer(): void {
+  if (restoreTimer !== null) {
+    clearTimeout(restoreTimer);
+    restoreTimer = null;
+  }
+}
 
 /** The GPU probe runs a few seconds after the engine starts: poll `/health` every 1.5 s (max 15 s) until it reports, so the pill never needs a refresh. */
 export async function pollGpu(every = 1500, tries = 10): Promise<void> {
@@ -474,10 +606,20 @@ function restoreSession(): void {
   void budget.get().catch(() => undefined);
   void pollGpu();
   const ses = loadSession(storage());
+  const savedWs = ses.workspace ? cleanWorkspacePath(ses.workspace) : "";
+  if (ses.workspace && !savedWs) saveSession(storage(), { workspace: null, projectDir: null, screen: null });
   pendingRestore = { projectDir: ses.projectDir };
   void sendWithRetry({ type: "list_projects" }).catch(() => undefined);              // the engine answers an empty list until a workspace is connected
-  setTimeout(() => {
-    if (!get().workspace.path && ses.workspace) void actions.connect(ses.workspace).catch(() => undefined);
+  cancelRestoreTimer();
+  restoreTimer = setTimeout(() => {
+    restoreTimer = null;
+    if (!get().workspace.path && savedWs) {
+      const id = engine.nextId("rws");
+      restoreWsIds.add(id);
+      void sendWithRetry({ type: "workspace_connect", id, path: savedWs, create_marker: true }).catch(() => {
+        restoreWsIds.delete(id);
+      });
+    }
   }, 400);
 }
 
@@ -495,6 +637,15 @@ export async function bootstrap(): Promise<() => void> {
       if (e.type === "ack") w.ok();
       else w.fail(Object.assign(new Error(e.code), { code: e.code, he: e.he_message }));
     }
+    if (e.type === "error" && e.re && restoreWsIds.delete(e.re)) {
+      if (!get().workspace.path) {
+        pendingRestore = null;
+        saveSession(storage(), { workspace: null, projectDir: null, screen: null });
+        const cur = get().screen;
+        set({ projects: [], projectsLoaded: true, currentDir: null, screen: cur === "settings" || cur === "learning" ? cur : "hub" });
+      }
+      return;
+    }
     const copyRe = get().inputCopy?.re ?? null;                   // read before the reducer clears it
     useApp.setState((s) => {
       // Replies for a project/request the user already left must not repaint the screen.
@@ -508,30 +659,34 @@ export async function bootstrap(): Promise<() => void> {
     });
     if (e.type === "titles_ready" && e.project_dir === get().currentDir) void engine.send({ type: "get_review", project_dir: e.project_dir } as never);
     if (e.type === "workspace_info") {
-      saveSession(storage(), loadSession(storage()).workspace === e.path ? { workspace: e.path } : { workspace: e.path, projectDir: null, screen: null });
+      const saved = cleanWorkspacePath(loadSession(storage()).workspace ?? "");
+      saveSession(storage(), saved === e.path ? { workspace: e.path } : { workspace: e.path, projectDir: null, screen: null });
       void engine.invokeNative("set_workspace", { path: e.path }).catch(() => undefined);         // only a path the engine accepted
       void engine.send({ type: "list_projects" } as never);
     }
     const launch = get().launch;
     if (e.type === "project_created" && launch && launch.step === "creating" && e.re === launch.re) {
-      const { choices } = get();
-      set({ currentDir: e.dir, launch: { ...launch, step: "copying", dir: e.dir }, inheritedFrom: null, setupLoadedFor: e.dir });
-      saveChoices(storage(), e.dir, launch.name, choices);
+      const onNew = get().screen === "new";
+      set({ launch: { ...launch, step: "copying", dir: e.dir }, ...(onNew ? { currentDir: e.dir, inheritedFrom: null, setupLoadedFor: e.dir } : {}) });
+      saveChoices(storage(), e.dir, launch.name, launch.choices);
       void engine.send({ type: "list_projects" } as never).catch(() => undefined);
       if (launch.selected !== null) void engine.send({ type: "update_project_meta", project_dir: e.dir, selected_short_example_ids: launch.selected } as never).catch(() => undefined);
-      void actions.importVideo(launch.source);
+      void actions.importVideo(launch.source, e.dir);
     }
-    if (e.type === "input_copied" && e.project_dir === get().currentDir) {
+    if (e.type === "input_copied") {
       const l = get().launch;
-      const selRe = l && l.step === "copying" && l.dir === e.project_dir ? engine.nextId("sel") : undefined;
-      if (selRe && l) set({ launch: { ...l, step: "starting", selRe } });
-      void engine.send({ type: "select_inputs", ...(selRe ? { id: selRe } : {}), project_dir: e.project_dir, video: [e.path] } as never);      // the video the editor just chose is the one that runs
+      const forLaunch = Boolean(l && l.step === "copying" && l.dir === e.project_dir);
+      if (forLaunch || e.project_dir === get().currentDir) {
+        const selRe = forLaunch ? engine.nextId("sel") : undefined;
+        if (selRe && l) set({ launch: { ...l, step: "starting", selRe } });
+        void engine.send({ type: "select_inputs", ...(selRe ? { id: selRe } : {}), project_dir: e.project_dir, video: [e.path] } as never);      // the video the editor just chose is the one that runs
+      }
     }
     if (e.type === "inputs_selected" && launch && launch.step === "starting" && e.re === launch.selRe) {
       const here = get().screen;
+      const target = launch.dir ? { dir: launch.dir, choices: launch.choices, background: here !== "new" } : undefined;
       set({ launch: null });
-      void actions.start();
-      if (here !== "new") set({ screen: here });                                      // she moved on while it copied: the job runs, the card shows it
+      void actions.start(undefined, undefined, target);
     }
     if (e.type === "error" && launch && launch.step !== "failed" && e.re
         && (e.re === launch.re || e.re === launch.selRe || (launch.step === "copying" && e.re === copyRe))) {
@@ -555,7 +710,7 @@ export async function bootstrap(): Promise<() => void> {
         saveSession(storage(), { projectDir: dir, screen: "review" });
       }
     }
-    if (e.type === "projects" && pendingRestore && e.root === loadSession(storage()).workspace) {     // only the list of the workspace we are restoring
+    if (e.type === "projects" && pendingRestore && e.root === cleanWorkspacePath(loadSession(storage()).workspace ?? "")) {     // only the list of the workspace we are restoring
       const dir = pendingRestore.projectDir;
       pendingRestore = null;
       if (dir && get().screen === "hub" && !get().currentDir && e.items.some((p: { dir: string }) => p.dir === dir)) {
@@ -570,23 +725,25 @@ export async function bootstrap(): Promise<() => void> {
   });
   const offS = await engine.onStatus((st) => {
     if (st.state === "starting") return;
-    useApp.setState((s) => engineDown(s, st.reason ?? st.state, st.log_path ?? null) as Store);
+    useApp.setState((s) => ({ ...engineDown(s, st.reason ?? st.state, st.log_path ?? null), ...downLaunch(s) }) as Store);
   });
   // The shell may have started (or failed) the engine before this listener existed: read what was missed.
   void engine.invokeNative<EngineSnapshot | undefined>("engine_status").then((snap) => {
     if (!snap || typeof snap !== "object") return;
     const st = snap.status;
     if (st && st.state !== "starting" && st.state !== "idle") {
-      useApp.setState((s) => engineDown(s, st.reason ?? st.state, st.log_path ?? null) as Store);
+      useApp.setState((s) => ({ ...engineDown(s, st.reason ?? st.state, st.log_path ?? null), ...downLaunch(s) }) as Store);
     } else if (snap.ready && get().engine.health !== "ready") {
       useApp.setState((s) => ({ ...s, engine: { ...s.engine, health: "ready", reason: null } }) as Store);
       void actions.refreshKeys();
+      restoreSession();
     }
   }).catch(() => undefined);
   void probe();
   const timer = setInterval(() => void probe(), PROBE_MS);
   stop = () => {
     clearInterval(timer);
+    cancelRestoreTimer();
     engine.setTransportErrorHandler(null);
     offE();
     offS();
@@ -600,6 +757,8 @@ export function resetForTests(): void {
   started = false;
   restoreTried = false;
   pendingRestore = null;
+  cancelRestoreTimer();
+  restoreWsIds.clear();
   waiters.clear();
   useApp.setState({ ...initialData(), ...uiDefaults() }, true);
 }

@@ -14,6 +14,9 @@ from ..core.atomic import read_json, write_bytes_atomic, write_json_atomic
 from ..core.errors import EngineError
 
 DIR_NAME = "channel_intelligence"
+THUMBS_DIR = "thumbs"
+_THUMB_EXTS = (".jpg", ".webp", ".png")
+_SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")
 DEFAULT_SOURCES = [
     "https://www.tiktok.com/@einatholland/playlist/%D7%9C%D7%9E%D7%99%20%D7%90%D7%9B%D7%A4%D7%AA-7674155325377366805",
     "https://www.youtube.com/playlist?list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I",
@@ -30,6 +33,31 @@ def ci_dir() -> Path:
     d = paths.app_dirs().profiles / DIR_NAME
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def thumbs_dir() -> Path:
+    d = ci_dir() / THUMBS_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def local_thumb_path(platform: str, vid: str) -> Path | None:
+    if platform not in CATALOGS:
+        return None
+    sid = _SAFE_ID.sub("_", str(vid).strip())[:80]
+    if not sid:
+        return None
+    d = ci_dir() / THUMBS_DIR
+    if not d.is_dir():
+        return None
+    for ext in _THUMB_EXTS:
+        p = d / f"{platform}_{sid}{ext}"
+        try:
+            if p.is_file() and p.stat().st_size > 0:
+                return p
+        except OSError:
+            continue
+    return None
 
 
 def now_iso() -> str:
@@ -106,6 +134,26 @@ def read_state() -> dict:
 
 def write_state(st: dict) -> None:
     write_json_atomic(ci_dir() / "sync_state.json", st, indent=None)
+
+
+def reset_failed_counts() -> int:
+    """Clear stale failure counters in `sync_state.json` without touching seen IDs, catalogs, or sources. -> cleared count."""
+    state = read_state()
+    cleared = 0
+    for st in state.values():
+        if not isinstance(st, dict):
+            continue
+        failed = st.get("failed")
+        if isinstance(failed, dict):
+            if failed:
+                cleared += len(failed)
+                st["failed"] = {}
+        elif failed:
+            cleared += 1
+            st["failed"] = {}
+    if cleared:
+        write_state(state)
+    return cleared
 
 
 def read_catalog(platform: str) -> list[dict]:
@@ -205,6 +253,13 @@ def catalog_all() -> list[dict]:
     for plat in ("youtube", "tiktok"):
         items = [{**i, "platform": plat} for i in read_catalog(plat)]
         for i in items:
+            lp = local_thumb_path(plat, str(i.get("id") or ""))
+            if lp is not None:
+                i["thumbnail_url"] = str(lp)
+            else:
+                tu = i.get("thumbnail_url")
+                if isinstance(tu, str) and tu and not tu.startswith(("http://", "https://", "data:", "blob:")) and not Path(tu).is_file():
+                    i["thumbnail_url"] = None
             a = age_days(i.get("upload_date"), now)
             vpd = views_per_day(i, now)
             i["age_days"], i["is_new"] = a, a is not None and a < MIN_AGE_DAYS

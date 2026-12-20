@@ -23,6 +23,8 @@ const NAV: { id: "hub" | "learning" | "settings"; label: string }[] = [
   { id: "settings", label: "הגדרות" },
 ];
 const SCREEN_HE: Record<Screen, string> = { hub: "פרויקטים", new: "פרויקט חדש", setup: "הגדרת פרק", processing: "עיבוד", review: "תוצאות", settings: "הגדרות", learning: "מאגר למידה" };
+const KEY_ALERT_CODES = new Set(["E_API_DAILY_QUOTA", "E_API_AUTH", "E_API_KEY_MISSING", "E_API_RATE_LIMIT", "E_BUDGET_CAP_REACHED"]);
+const SEVERE_ALERT_CODES = new Set(["E_API_DAILY_QUOTA", "E_API_AUTH", "E_API_KEY_MISSING"]);
 const MODE_TAG: Record<string, string> = { http: "שרת מקומי", tauri: "דסקטופ" };
 const lastSegment = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
@@ -96,13 +98,21 @@ function StatusBar() {
 }
 
 export function App({ splash = true }: { splash?: boolean }) {
-  const { screen, engine, lastError } = useApp();
+  const { screen, engine, lastError, job, jobDir, intel, autoSetup } = useApp();
   useEffect(() => {
     let off: (() => void) | undefined;
     void bootstrap().then((f) => { off = f; });
     return () => off?.();
   }, []);
   const mode = engine.mode;
+  const inlineErrorShown = Boolean(
+    lastError && (
+      screen === "processing"
+      || (screen === "learning" && !intel.running && intel.error?.code === lastError.code)
+      || (screen === "settings" && ((!intel.running && intel.error?.code === lastError.code) || (!autoSetup.running && autoSetup.error?.code === lastError.code)))
+    ),
+  );
+  const severeToast = Boolean(lastError && (SEVERE_ALERT_CODES.has(lastError.code) || (job.status === "failed" && job.error?.code === lastError.code)));
   return (
     <div className="flex h-full flex-col">
       {splash && <Splash />}
@@ -113,11 +123,22 @@ export function App({ splash = true }: { splash?: boolean }) {
           מצב פיתוח בדפדפן: שרת הפיתוח המקומי כבוי, הממשק עובד בלי מנוע. להפעלה: <Bidi mono>python -m podcast_engine dev-server --port 8765</Bidi>, ואז «התחבר מחדש».
         </p>
       )}
-      {lastError && lastError.code !== "E_CANCELLED" && screen !== "processing" && (
-        <p role="alert" data-testid="toast" className="flex items-center justify-between border-b border-yellow-900 bg-yellow-950 px-3 py-1 text-[12px] text-yellow-100">
+      {lastError && lastError.code !== "E_CANCELLED" && !inlineErrorShown && (
+        <div role="alert" data-testid="toast"
+             className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-[12px] ${severeToast ? "border-red-700 bg-red-950/90 text-red-100" : "border-yellow-900 bg-yellow-950 text-yellow-100"}`}>
           <span>{lastError.he_message || codeText(lastError.code)}</span>
-          <button className="px-2" aria-label="סגירת ההודעה" onClick={() => actions.dismissError()}>✕</button>
-        </p>
+          <span className="flex items-center gap-2">
+            {KEY_ALERT_CODES.has(lastError.code) && screen !== "settings" && (
+              <button type="button" className="rounded bg-white/10 px-2 py-0.5 font-medium hover:bg-white/20"
+                      onClick={() => { actions.dismissError(); nav.go("settings"); }}>הגדרות מפתח API</button>
+            )}
+            {job.status === "failed" && jobDir && (
+              <button type="button" className="rounded bg-white/10 px-2 py-0.5 font-medium hover:bg-white/20"
+                      onClick={() => { actions.dismissError(); nav.watchJob(); }}>צפה בעיבוד</button>
+            )}
+            <button type="button" className="px-2" aria-label="סגירת ההודעה" onClick={() => actions.dismissError()}>✕</button>
+          </span>
+        </div>
       )}
       <main key={screen} className="anim-in flex-1 overflow-auto">
         {screen === "hub" && <Hub />}

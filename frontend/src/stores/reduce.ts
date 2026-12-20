@@ -40,6 +40,33 @@ const pushFeed = (job: JobView, text: string, at = Date.now()): JobView => {
   return { ...job, feed: [...job.feed, { at, text: t }].slice(-FEED_MAX) };
 };
 
+export type AutoSetupStep = EventOf<"auto_setup_progress">["steps"][number];
+
+export function defaultAutoSetupSteps(): AutoSetupStep[] {
+  return [
+    { id: "cleanup", label_he: "ניקוי קבצים זמניים ואיפוס מצב סנכרון", status: "pending", detail_he: "" },
+    { id: "model", label_he: "הורדת מודל תמלול", status: "pending", detail_he: "" },
+    { id: "sync", label_he: "סנכרון פלייליסטים מ-YouTube ו-TikTok", status: "pending", detail_he: "" },
+    { id: "insights", label_he: "הפקת תובנות AI", status: "pending", detail_he: "" },
+  ];
+}
+
+export interface AutoSetupView {
+  re: string | null;
+  running: boolean;
+  step: AutoSetupStep["id"] | null;
+  stepIndex: number;
+  text: string;
+  doneBytes: number | null;
+  totalBytes: number | null;
+  doneItems: number | null;
+  totalItems: number | null;
+  percent: number | null;
+  steps: AutoSetupStep[];
+  done: EventOf<"auto_setup_done"> | null;
+  error: { code: string; he_message: string; technical: string | null } | null;
+}
+
 export type EngineHealth = "starting" | "ready" | "down";
 export interface AppData {
   /** `health` is driven by a live connection check (hello / `GET /health` poll / any failed call), never assumed. `mode` = how the UI reaches the engine. */
@@ -66,9 +93,10 @@ export interface AppData {
   libImport: { running: boolean; text: string; done: EventOf<"short_import_done"> | null };
   budget: EventOf<"budget_status"> | null;
   learning: EventOf<"learning_catalog"> | null;
-  intel: { status: EventOf<"intelligence_status"> | null; running: boolean; text: string; done: EventOf<"intelligence_done"> | null; file: EventOf<"intelligence_file"> | null };
+  intel: { re: string | null; status: EventOf<"intelligence_status"> | null; running: boolean; text: string; done: EventOf<"intelligence_done"> | null; file: EventOf<"intelligence_file"> | null; error: { code: string; he_message: string; technical: string | null } | null };
+  autoSetup: AutoSetupView;
   moreShorts: { re: string; dir: string; running: boolean; percent: number; text: string; shorts: Record<string, any>[] | null; rendered: boolean } | null;      // eslint-disable-line @typescript-eslint/no-explicit-any
-  inputCopy: { re: string; name: string; copied: number; total: number } | null;      // the raw video being copied into <project>/input/
+  inputCopy: { re: string; name: string; copied: number; total: number; phase: "copy" | "download" } | null;      // the raw video being copied/downloaded into <project>/input/
   assets: EventOf<"assets_map"> | null;
   lastError: { code: string; he_message: string; re: string | null } | null;
   review: EventOf<"review_data"> | null;
@@ -92,7 +120,9 @@ export function initialData(): AppData {
   return {
     engine: { health: "starting", reason: null, logPath: null, version: null, mode: null }, hardware: null, gpu: null, gpuPending: false,
     workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
-    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, diag: null, previewCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, budget: null, learning: null, intel: { status: null, running: false, text: "", done: null, file: null }, inputCopy: null, moreShorts: null, assets: null,
+    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, diag: null, previewCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, budget: null, learning: null, intel: { re: null, status: null, running: false, text: "", done: null, file: null, error: null },
+    autoSetup: { re: null, running: false, step: null, stepIndex: 0, text: "", doneBytes: null, totalBytes: null, doneItems: null, totalItems: null, percent: null, steps: defaultAutoSetupSteps(), done: null, error: null },
+    inputCopy: null, moreShorts: null, assets: null,
     lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0, projectsLoaded: false,
   };
 }
@@ -112,6 +142,12 @@ function upsertProject(list: ProjectSummary[], p: ProjectSummary): ProjectSummar
 
 const JOB_SCOPED = new Set<string>(["stage", "progress", "live_thought", "warning", "log", "job_done", "job_cancelled", "artifact"]);
 
+function errorTechnical(e: EventOf<"error">): string | null {
+  if (e.technical_detail) return e.technical_detail;
+  const det = e.details as Record<string, unknown> | undefined;
+  return det && Object.keys(det).length > 0 ? JSON.stringify(det) : null;
+}
+
 export function reduce(s: AppData, e: Event): AppData {
   const d = { ...s, rawEvents: s.rawEvents + 1 };
   if (JOB_SCOPED.has(e.type) && "job" in e && e.job && d.job.id && e.job !== d.job.id) return d;      // a late event of an earlier job
@@ -123,7 +159,11 @@ export function reduce(s: AppData, e: Event): AppData {
     case "hardware":
       return { ...d, hardware: e, job: { ...d.job, freeRamGb: e.ram_free_gb } };
     case "workspace_info":
-      return { ...d, workspace: { path: e.path, id: e.workspace_id, marker: e.marker_present, cloudSync: e.cloud_sync ?? null } };
+      return {
+        ...d,
+        workspace: { path: e.path, id: e.workspace_id, marker: e.marker_present, cloudSync: e.cloud_sync ?? null },
+        lastError: d.lastError?.code.startsWith("E_WORKSPACE_") ? null : d.lastError,
+      };
     case "projects":
       return { ...d, projects: e.items, projectsLoaded: true };
     case "project_meta": {
@@ -142,7 +182,7 @@ export function reduce(s: AppData, e: Event): AppData {
     case "project_scan":
       return { ...d, projects: upsertProject(d.projects, e.summary) };
     case "input_copy_progress":
-      return { ...d, inputCopy: { re: e.re ?? d.inputCopy?.re ?? "", name: e.name, copied: e.copied_bytes, total: e.total_bytes } };
+      return { ...d, inputCopy: { re: e.re ?? d.inputCopy?.re ?? "", name: e.name, copied: e.copied_bytes, total: e.total_bytes, phase: e.phase ?? d.inputCopy?.phase ?? "copy" } };
     case "input_copied":
       return { ...d, inputCopy: null, projects: upsertProject(d.projects, e.summary) };
     case "more_shorts_progress":
@@ -172,17 +212,36 @@ export function reduce(s: AppData, e: Event): AppData {
     case "short_import_progress":
       return { ...d, libImport: { running: true, text: e.text_he, done: null } };
     case "intelligence_status":
-      return { ...d, intel: { ...d.intel, status: e, running: e.busy ? d.intel.running : false } };
+      return { ...d, intel: { ...d.intel, status: e, running: e.busy ? d.intel.running : false, re: e.busy ? d.intel.re : null } };
     case "intelligence_progress":
-      return { ...d, intel: { ...d.intel, running: true, text: e.text_he, done: null } };
+      return { ...d, intel: { ...d.intel, re: e.re ?? d.intel.re, running: true, text: e.text_he, done: null, error: null } };
     case "intelligence_done":
-      return { ...d, intel: { ...d.intel, running: false, text: "", done: e } };
+      return { ...d, intel: { ...d.intel, re: null, running: false, text: "", done: e, error: null } };
     case "learning_catalog":
       return { ...d, learning: e };
     case "budget_status":
       return { ...d, budget: e };
     case "intelligence_file":
       return { ...d, intel: { ...d.intel, file: e } };
+    case "auto_setup_progress":
+      return {
+        ...d,
+        autoSetup: {
+          re: e.re ?? d.autoSetup.re, running: true, step: e.step, stepIndex: e.step_index, text: e.text_he,
+          doneBytes: e.done_bytes ?? null, totalBytes: e.total_bytes ?? null,
+          doneItems: e.done_items ?? null, totalItems: e.total_items ?? null, percent: e.percent ?? null,
+          steps: e.steps, done: null, error: null,
+        },
+      };
+    case "auto_setup_done":
+      return {
+        ...d,
+        autoSetup: {
+          re: null, running: false, step: null, stepIndex: e.steps.length, text: "",
+          doneBytes: null, totalBytes: null, doneItems: null, totalItems: null, percent: null,
+          steps: e.steps, done: e, error: null,
+        },
+      };
     case "short_import_done":
       return { ...d, libImport: { running: false, text: "", done: e } };
     case "persona_validation":
@@ -250,8 +309,9 @@ export function reduce(s: AppData, e: Event): AppData {
       return { ...d, job: { ...d.job, status: "cancelled" } };
     case "error": {
       if (e.job && d.job.id && e.job !== d.job.id) return d;                    // a late error of an earlier job
+      const technical = errorTechnical(e);
       const err = { code: e.code, he_message: e.he_message, stage: e.stage ?? null, retryable: e.retryable, details: e.details as Record<string, unknown>,
-                    technical: e.technical_detail ?? null };
+                    technical };
       // A job-scoped error ends the job; a command error (no job) is only a toast.
       if (e.job) {
         const stages = { ...d.job.stages };
@@ -265,8 +325,31 @@ export function reduce(s: AppData, e: Event): AppData {
       const libImport = d.libImport.running ? { ...d.libImport, running: false, text: "" } : d.libImport;      // a cancelled/failed import never leaves the button disabled
       const inputCopy = d.inputCopy && e.re === d.inputCopy.re ? null : d.inputCopy;
       const moreShorts = d.moreShorts && d.moreShorts.running && e.re === d.moreShorts.re ? { ...d.moreShorts, running: false, text: "" } : d.moreShorts;        // a refused/cancelled copy never leaves the progress bar stuck
-      const intel = d.intel.running ? { ...d.intel, running: false, text: "" } : d.intel;
-      return { ...d, job, modelsLoading, modelTest, libImport, intel, inputCopy, moreShorts, lastError: { code: e.code, he_message: e.he_message, re: e.re } };
+      const forIntel = e.re ? d.intel.re === e.re : d.intel.running && !d.intel.re;
+      const intel = forIntel
+        ? { ...d.intel, re: null, running: false, text: "", error: e.code === "E_CANCELLED" ? null : { code: e.code, he_message: e.he_message, technical } }
+        : d.intel;
+      const forAutoSetup = e.re ? d.autoSetup.re === e.re : d.autoSetup.running && !d.autoSetup.re;
+      const autoSetup: AutoSetupView = forAutoSetup
+        ? {
+            ...d.autoSetup,
+            re: null,
+            running: false,
+            text: "",
+            doneBytes: null,
+            totalBytes: null,
+            doneItems: null,
+            totalItems: null,
+            percent: null,
+            steps: d.autoSetup.steps.map((st) => (st.status === "running"
+              ? { ...st, status: (e.code === "E_CANCELLED" ? "pending" : "error") as AutoSetupStep["status"], detail_he: e.code === "E_CANCELLED" ? "" : e.he_message }
+              : st)),
+            error: e.code === "E_CANCELLED" ? null : { code: e.code, he_message: e.he_message, technical },
+          }
+        : d.autoSetup;
+      const clearDownload = d.modelDownload && !d.modelDownload.finished && (forAutoSetup || e.code === "E_MODEL_DOWNLOAD" || e.code === "E_CANCELLED");
+      const modelDownload = clearDownload ? null : d.modelDownload;
+      return { ...d, job, modelsLoading, modelTest, libImport, intel, autoSetup, modelDownload, inputCopy, moreShorts, lastError: { code: e.code, he_message: e.he_message, re: e.re } };
     }
     default:
       return d;
@@ -278,5 +361,16 @@ export function engineDown(s: AppData, reason: string, logPath: string | null): 
     error: { code: "E_ENGINE_DOWN", he_message: "המנוע נעצר באמצע העיבוד. אפשר להמשיך מהנקודה שבה נעצר.", stage: null, retryable: true, details: { reason }, technical: `engine ${reason}` } } : s.job;
   const modelsLoading = Object.fromEntries(Object.keys(s.modelsLoading).map((k) => [k, false]));
   const modelTest = Object.fromEntries(Object.entries(s.modelTest).map(([k, v]) => [k, v === "pending" ? null : v]));
-  return { ...s, engine: { ...s.engine, health: "down", reason, logPath }, job, modelsLoading, modelTest, modelDownload: null, inputCopy: null, moreShorts: s.moreShorts && s.moreShorts.running ? { ...s.moreShorts, running: false, text: "" } : s.moreShorts };
+  const intel = s.intel.running
+    ? { ...s.intel, re: null, running: false, text: "", error: { code: "E_ENGINE_DOWN", he_message: "המנוע נעצר באמצע הסנכרון. אפשר לנסות שוב.", technical: `engine ${reason}` } }
+    : s.intel;
+  const autoSetup: AutoSetupView = s.autoSetup.running
+    ? {
+        ...s.autoSetup, re: null, running: false, text: "", doneBytes: null, totalBytes: null, doneItems: null, totalItems: null, percent: null,
+        steps: s.autoSetup.steps.map((st) => (st.status === "running" ? { ...st, status: "error", detail_he: "המנוע נעצר" } : st)),
+        error: { code: "E_ENGINE_DOWN", he_message: "המנוע נעצר באמצע ההגדרה האוטומטית. אפשר לנסות שוב.", technical: `engine ${reason}` },
+      }
+    : s.autoSetup;
+  const libImport = s.libImport.running ? { ...s.libImport, running: false, text: "" } : s.libImport;
+  return { ...s, engine: { ...s.engine, health: "down", reason, logPath }, job, modelsLoading, modelTest, modelDownload: null, inputCopy: null, libImport, intel, autoSetup, moreShorts: s.moreShorts && s.moreShorts.running ? { ...s.moreShorts, running: false, text: "" } : s.moreShorts };
 }

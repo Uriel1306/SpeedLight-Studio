@@ -20,6 +20,19 @@ def _secs(a: str | None, b: str | None) -> float | None:
 def compute(dec: Decisions, omap: OffsetMap, raw_sec: float, stages: dict, cached: list[str], run_sec: float) -> dict:
     rate = off.rate_of(omap)
     clean = float(omap.master_frames * rate.den / rate.num)
+    first_id = dec.ordered_block_ids[0] if dec.ordered_block_ids else None
+    is_teaser_copy = bool(
+        first_id
+        and any(t.get("id") == first_id for t in dec.teaser_options)
+        and omap.segments
+        and omap.segments[0].kind == "source"
+        and omap.segments[0].keep == first_id
+    )
+    teaser_frames = omap.segments[0].length if is_teaser_copy else 0
+    asset_frames = sum(s.length for s in omap.segments if s.kind == "asset")
+    teaser_sec = float(teaser_frames * rate.den / rate.num)
+    added_sec = float((teaser_frames + asset_frames) * rate.den / rate.num)
+    body_clean = max(0.0, clean - added_sec)
     src = [s for s in omap.segments if s.kind == "source"]
     cuts = sum(1 for a, b in zip(src, src[1:]) if b.src_in > a.src_out)
     reasons = dict(dec.cut_reasons) if dec.cut_reasons else ({"report": cuts} if cuts else {})
@@ -28,7 +41,8 @@ def compute(dec: Decisions, omap: OffsetMap, raw_sec: float, stages: dict, cache
     else:
         conf = {c: sum(1 for k in dec.keeps if k.confidence == c) for c in ("green", "yellow", "red")}
     return {"schema_version": 1, "raw_duration_sec": round(raw_sec, 2), "clean_duration_sec": round(clean, 2),
-            "saved_sec": round(raw_sec - clean, 2), "saved_percent": round(100 * (raw_sec - clean) / raw_sec, 1) if raw_sec else 0.0,
+            "teaser_sec": round(teaser_sec, 2), "added_sec": round(added_sec, 2),
+            "saved_sec": round(raw_sec - body_clean, 2), "saved_percent": round(100 * (raw_sec - body_clean) / raw_sec, 1) if raw_sec else 0.0,
             "cut_count": cuts, "cuts_by_reason": reasons, "inserts": len(dec.inserts), "shorts_count": len(dec.shorts),
             "chapters_count": len(dec.chapters), "confidence": conf, "mode": dec.mode,
             "run_sec": run_sec,

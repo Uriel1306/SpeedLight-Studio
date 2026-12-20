@@ -24,6 +24,8 @@ export interface EpisodeMetrics {
   schema_version: number;
   raw_duration_sec: number;
   clean_duration_sec: number;
+  teaser_sec?: number;
+  added_sec?: number;
   saved_sec: number;
   saved_percent: number;
   cut_count: number;
