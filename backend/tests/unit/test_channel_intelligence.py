@@ -311,8 +311,8 @@ def test_sync_propagates_ytdlp_missing_without_poisoning_failed_state(monkeypatc
 def test_sync_reports_honest_failure_when_all_videos_or_listings_fail():
     ch.save_sources([YT])
     out = cs.sync(runner=_yt_runner(["bad"], []), sleep=lambda s: None)
-    assert out["new"] == 0 and out["failed"] == 1
-    assert "הסנכרון נכשל" in out["he_message"]
+    assert out["new"] == 0 and out["failed"] == 1 and out["listing_failed"] == 0
+    assert out["he_message"].startswith("הושלם · 0 חדשים") and "הסנכרון נכשל" not in out["he_message"]     # a skipped/blocked video is a warning
     assert out["errors"] and "E_DOWNLOAD_BLOCKED" in out["errors"][0] or "youtube:bad" in out["errors"][0]
 
     def fail_list(cmd, **kw):
@@ -346,7 +346,9 @@ def test_first_run_tiktok_sync_without_asr_model_saves_metadata_and_self_heals_p
 
     listing = json.dumps({"itemList": [{"id": "1001", "author": {"uniqueId": "a"}}, {"id": "1002", "author": {"uniqueId": "a"}}], "hasMore": False})
     progress_calls: list[tuple[str, int, int]] = []
-    out = cs.sync(runner=runner, sleep=lambda s: None, fetch=lambda u: listing, on_progress=lambda t, i, n: progress_calls.append((t, i, n)))
+    titles: list[str] = []
+    out = cs.sync(runner=runner, sleep=lambda s: None, fetch=lambda u: listing, on_progress=lambda t, i, n: progress_calls.append((t, i, n)), on_title=titles.append)
+    assert titles[:2] == ["1001", "1002"] and titles[-1] == ""      # the id until metadata exists; cleared when the sync ends
     assert out["tiktok"] == 2 and out["failed"] == 0 and audio_downloads == 0
     items = {i["id"]: i for i in ch.read_catalog("tiktok")}
     assert set(items) == {"1001", "1002"} and items["1001"]["transcript"] == "" and items["1001"]["view_count"] == 1200

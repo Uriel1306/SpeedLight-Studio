@@ -270,6 +270,7 @@ describe("Live model discovery + real verification (UPGRADE-1)", () => {
     await flush();
     await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
     await act(async () => { nav.go("settings"); });
+    await act(async () => { (await import("../stores/app")).actions.setChoices({ autoFree: false }); });      // Free AI is the default: the manual picker needs it off
     await flush();
     expect(bridge.invoked.find((i) => i.cmd === "list_models")?.args).toMatchObject({ provider: "gemini", forceRefresh: false });
     await emit({ type: "models", provider: "gemini", items: [
@@ -297,6 +298,7 @@ describe("Live model discovery + real verification (UPGRADE-1)", () => {
     await flush();
     await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
     await act(async () => { nav.go("settings"); });
+    await act(async () => { (await import("../stores/app")).actions.setChoices({ autoFree: false }); });      // Free AI is the default: the manual picker needs it off
     fireEvent.change(screen.getAllByLabelText("מזהה מודל מותאם")[0]!, { target: { value: "gemini-4-experimental" } });
     fireEvent.change(screen.getAllByLabelText("מפתח API")[0]!, { target: { value: "TYPED-SECRET" } });
     fireEvent.click(screen.getAllByRole("button", { name: "בדוק מודל נבחר" })[0]!);
@@ -321,6 +323,13 @@ describe("First-run model download", () => {
     expect(screen.getByTestId("model-download").textContent).toContain("model.bin");
     await emit({ type: "model_download", done_bytes: 1000, total_bytes: 1000, file: "", finished: true });
     expect(screen.getByTestId("model-download").textContent).toContain("הורד ואומת");
+    // the stale red banner is gone and a primary "start now" button resumes the run
+    expect(screen.queryByTestId("error-card")).toBeNull();
+    expect(useApp.getState().job.error).toBeNull();
+    const before = bridge.commands("start_job").length;
+    fireEvent.click(screen.getByRole("button", { name: "התחל עיבוד עכשיו" }));
+    await flush();
+    expect(bridge.commands("start_job")).toHaveLength(before + 1);
   });
 });
 
@@ -817,6 +826,7 @@ describe("Workstation chrome + honest engine status", () => {
     const bar = screen.getByTestId("app-footer");
     expect(bar.className).toContain("h-7");                                                // 28px status bar
     expect(screen.getByTestId("status-workspace").textContent).toContain("C:/Podcasts");
+    act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, autoFree: false } })));
     expect(screen.getByTestId("status-ai").textContent).toBe("מודל: gemini");
     act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, allowCloud: false } })));
     expect(screen.getByTestId("status-ai").textContent).toBe("אופליין");
@@ -1258,6 +1268,14 @@ describe("More Shorts for a finished episode (M17)", () => {
       const syncRow = within(card).getByTestId("auto-setup-step-sync");
       expect(syncRow.textContent).toContain("40%");
       expect(within(syncRow).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
+      // live title + skeleton rows only while syncing
+      await emit({
+        type: "auto_setup_progress", re: reqId, step: "sync", step_index: 3, total_steps: 4,
+        text_he: "מסנכרן סרטון 3/5 (40%)...", done_items: 2, total_items: 5, percent: 40, current_title: "כותרת הסרטון",
+        steps: [{ id: "sync", label_he: "סנכרון פלייליסטים מ-YouTube ו-TikTok", status: "running", detail_he: "" }],
+      });
+      expect(within(card).getByTestId("auto-setup-sync-live-title").textContent).toBe('מסנכרן (3/5): "כותרת הסרטון"');
+      expect(within(card).getByTestId("auto-setup-sync-live-skeleton").querySelectorAll(".skeleton").length).toBeGreaterThan(0);
 
       // 2) E_PROTOCOL with technical_detail=null still exposes details in ErrorBanner and copies it
       await emit({

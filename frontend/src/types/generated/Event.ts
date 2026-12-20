@@ -335,6 +335,7 @@ export type Finished = boolean;
 export type Id19 = string | null;
 export type Job17 = string | null;
 export type Re17 = string | null;
+export type Status = string;
 export type TotalBytes1 = number;
 export type Ts17 = string | null;
 export type Type17 = "model_download";
@@ -542,9 +543,11 @@ export type Ts35 = string | null;
 export type Type35 = "budget_status";
 export type UsdToIls = number;
 export type V35 = number;
+export type CurrentTitle = string | null;
 export type Id39 = string | null;
 export type Index1 = number;
 export type Job36 = string | null;
+export type Model = string | null;
 export type Re36 = string | null;
 export type TextHe2 = string;
 export type Total2 = number;
@@ -575,10 +578,12 @@ export type Text2 = string;
 export type Ts38 = string | null;
 export type Type38 = "intelligence_file";
 export type V38 = number;
+export type CurrentTitle1 = string | null;
 export type DoneBytes1 = number | null;
 export type DoneItems = number | null;
 export type Id42 = string | null;
 export type Job39 = string | null;
+export type Model1 = string | null;
 export type Percent1 = number | null;
 export type Re39 = string | null;
 export type Step = "cleanup" | "model" | "sync" | "insights";
@@ -586,7 +591,7 @@ export type StepIndex = number;
 export type DetailHe = string;
 export type Id43 = "cleanup" | "model" | "sync" | "insights";
 export type LabelHe = string;
-export type Status = "pending" | "running" | "done" | "skipped" | "error";
+export type Status1 = "pending" | "running" | "done" | "skipped" | "error";
 export type Steps = AutoSetupStepView[];
 export type TextHe3 = string;
 export type TotalBytes3 = number | null;
@@ -654,7 +659,7 @@ export type Id48 = string | null;
 export type Job44 = string | null;
 export type Re44 = string | null;
 export type Stage1 = string;
-export type Status1 = "started" | "done" | "skipped_cached" | "failed";
+export type Status2 = "started" | "done" | "skipped_cached" | "failed";
 export type Ts44 = string | null;
 export type Type44 = "stage";
 export type V44 = number;
@@ -662,7 +667,7 @@ export type DetailCode = string | null;
 export type EtaSec = number | null;
 export type Id49 = string | null;
 export type Job45 = string | null;
-export type Model = string | null;
+export type Model2 = string | null;
 export type Percent2 = number;
 export type Re45 = string | null;
 export type RssMb = number | null;
@@ -1081,6 +1086,7 @@ export interface ModelDownloadEv {
   id: Id19;
   job: Job17;
   re: Re17;
+  status: Status;
   total_bytes: TotalBytes1;
   ts: Ts17;
   type: Type17;
@@ -1320,9 +1326,11 @@ export interface BudgetStatusEv {
   v: V35;
 }
 export interface IntelligenceProgress {
+  current_title: CurrentTitle;
   id: Id39;
   index: Index1;
   job: Job36;
+  model: Model;
   re: Re36;
   text_he: TextHe2;
   total: Total2;
@@ -1357,10 +1365,12 @@ export interface IntelligenceFileEv {
   v: V38;
 }
 export interface AutoSetupProgress {
+  current_title: CurrentTitle1;
   done_bytes: DoneBytes1;
   done_items: DoneItems;
   id: Id42;
   job: Job39;
+  model: Model1;
   percent: Percent1;
   re: Re39;
   step: Step;
@@ -1378,7 +1388,7 @@ export interface AutoSetupStepView {
   detail_he: DetailHe;
   id: Id43;
   label_he: LabelHe;
-  status: Status;
+  status: Status1;
 }
 export interface AutoSetupDone {
   ai_skipped_no_key: AiSkippedNoKey;
@@ -1446,7 +1456,7 @@ export interface StageEv {
   job: Job44;
   re: Re44;
   stage: Stage1;
-  status: Status1;
+  status: Status2;
   ts: Ts44;
   type: Type44;
   v: V44;
@@ -1457,7 +1467,7 @@ export interface Progress {
   eta_sec: EtaSec;
   id: Id49;
   job: Job45;
-  model: Model;
+  model: Model2;
   percent: Percent2;
   re: Re45;
   rss_mb: RssMb;

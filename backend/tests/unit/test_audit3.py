@@ -104,7 +104,7 @@ def test_cache_keys_hit_exactly_the_right_stage(home, monkeypatch):
     assert tk() == t0 and dk() != d1
     d2 = dk()
     # free-AI switch: decide only
-    assert dk(auto_free=True) != d2 and tk() == t0
+    assert dk(auto_free=False) != d2 and tk() == t0      # Free AI is the default now: switching it OFF is the change
     # beam size: transcribe re-runs (and therefore everything downstream)
     pf.write_text(pf.read_text(encoding="utf-8").replace("beam_size: 5", "beam_size: 1"), encoding="utf-8")
     assert tk() != t0

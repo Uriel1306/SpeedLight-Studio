@@ -74,7 +74,15 @@ def run(args: argparse.Namespace) -> int:
     return {"done": 0, "cancelled": 130, "failed": 1}[res]
 
 
+def force_utf8_streams() -> None:
+    """Windows pipes default to the ANSI code page (cp1255/cp1252): never let it turn Hebrew into mojibake / U+FFFD."""
+    for st in (sys.stdout, sys.stderr):
+        if hasattr(st, "reconfigure"):
+            st.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    force_utf8_streams()
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "asr-worker":          # frozen build: `python -m ...` does not exist, the exe re-enters here
         from .pipeline import asr_worker

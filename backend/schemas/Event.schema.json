@@ -493,6 +493,18 @@
     "AutoSetupProgress": {
       "additionalProperties": false,
       "properties": {
+        "current_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Title"
+        },
         "done_bytes": {
           "anyOf": [
             {
@@ -540,6 +552,18 @@
           ],
           "default": null,
           "title": "Job"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
         },
         "percent": {
           "anyOf": [
@@ -2115,6 +2139,18 @@
     "IntelligenceProgress": {
       "additionalProperties": false,
       "properties": {
+        "current_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Title"
+        },
         "id": {
           "anyOf": [
             {
@@ -2143,6 +2179,18 @@
           ],
           "default": null,
           "title": "Job"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
         },
         "re": {
           "anyOf": [
@@ -2890,6 +2938,11 @@
           ],
           "default": null,
           "title": "Re"
+        },
+        "status": {
+          "default": "",
+          "title": "Status",
+          "type": "string"
         },
         "total_bytes": {
           "title": "Total Bytes",

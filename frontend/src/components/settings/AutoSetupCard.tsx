@@ -2,7 +2,7 @@ import { formatBytes } from "../../i18n/he";
 import { actions, useApp } from "../../stores/app";
 import type { AutoSetupStep } from "../../stores/reduce";
 import { ErrorBanner } from "../common/ErrorBanner";
-import { Badge, Bidi, Button, Card, Progress } from "../common/ui";
+import { Badge, Bidi, Button, Card, Progress, SyncLive } from "../common/ui";
 
 const STATUS_META: Record<AutoSetupStep["status"], { icon: string; label: string; tone: "neutral" | "info" | "ok" | "warn" | "bad" }> = {
   pending: { icon: "○", label: "ממתין", tone: "neutral" },
@@ -14,7 +14,7 @@ const STATUS_META: Record<AutoSetupStep["status"], { icon: string; label: string
 
 /** Settings one-click card: cleanup stale temp/failure state -> download ASR model -> sync playlists -> AI insights. */
 export function AutoSetupCard() {
-  const { autoSetup, intel, modelDownload, job, engine } = useApp();
+  const { autoSetup, intel, modelDownload, job, engine, budget } = useApp();
   const busy = autoSetup.running || intel.running || Boolean(modelDownload && !modelDownload.finished) || job.status === "running" || job.status === "starting";
   const bytePct = autoSetup.doneBytes != null && autoSetup.totalBytes != null && autoSetup.totalBytes > 0
     ? Math.min(100, Math.round((autoSetup.doneBytes / autoSetup.totalBytes) * 100))
@@ -47,7 +47,7 @@ export function AutoSetupCard() {
           <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
             <span role="status" data-testid="auto-setup-progress" className="font-medium text-slate-200">
               {autoSetup.running
-                ? `${autoSetup.stepIndex}/4 · ${autoSetup.text || "מתחיל…"}`
+                ? `${autoSetup.stepIndex}/4 · ${autoSetup.text || "מתחיל…"}${autoSetup.step === "insights" && budget?.active_model ? ` · ${budget.active_model}` : ""}`
                 : done
                   ? done.he_message
                   : autoSetup.error?.he_message ?? ""}
@@ -68,6 +68,10 @@ export function AutoSetupCard() {
           </div>
 
           {bytePct != null && <Progress percent={bytePct} tone="info" />}
+
+          {autoSetup.running && autoSetup.step === "sync" && autoSetup.currentTitle && autoSetup.totalItems != null && autoSetup.totalItems > 0 && (
+            <SyncLive testId="auto-setup-sync-live" current={Math.min(autoSetup.totalItems, (autoSetup.doneItems ?? 0) + 1)} total={autoSetup.totalItems} title={autoSetup.currentTitle} />
+          )}
 
           <ol data-testid="auto-setup-steps" className="space-y-1.5">
             {autoSetup.steps.map((st) => {

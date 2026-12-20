@@ -130,13 +130,20 @@ def tier_plan(ram_free_gb: float, physical_cores: int) -> TierPlan:
     return TierPlan(tier, ram_free_gb, cores, 25, 60, 3, True, 1.0)
 
 
+def headroom_threads() -> int:
+    """Heavy local CPU work (CPU-mode ASR, FFmpeg) leaves two logical CPUs free so Windows and other apps stay responsive."""
+    return max(1, (os.cpu_count() or 2) - 2)
+
+
 def ffmpeg_threads_for(plan: TierPlan) -> int:
     """FFmpeg thread cap: an 8 GB laptop (LOW/STANDARD tier) must not get 16 decoder+encoder+filter pools of its own."""
     if plan.tier is MemoryTier.LOW:
-        return min(2, plan.cpu_threads)
-    if plan.tier is MemoryTier.STANDARD:
-        return min(4, plan.cpu_threads)
-    return plan.cpu_threads
+        n = min(2, plan.cpu_threads)
+    elif plan.tier is MemoryTier.STANDARD:
+        n = min(4, plan.cpu_threads)
+    else:
+        n = plan.cpu_threads
+    return max(1, min(n, headroom_threads()))
 
 
 FAKE_RAM_ENV = "PODCASTSTUDIO_FAKE_FREE_RAM_GB"      # test hook: pretend this much RAM is free (e.g. a 32 GB machine)

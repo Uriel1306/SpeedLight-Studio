@@ -27,7 +27,7 @@ def parse_encoders(text: str) -> set[str]:
 @lru_cache(maxsize=4)
 def _installed(ffmpeg: str) -> frozenset[str]:
     flags = 0x0800_0000 if sys.platform == "win32" else 0
-    out = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=30, check=False, creationflags=flags).stdout
+    out = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False, creationflags=flags).stdout
     return frozenset(parse_encoders(out))
 
 

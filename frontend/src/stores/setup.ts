@@ -15,7 +15,7 @@ export interface SetupChoices {
 
 export const DEFAULT_CHOICES: SetupChoices = {
   mode: "auto", allowCloud: true, shorts: { min_count: 3, max_count: 8, min_duration_sec: 30, max_duration_sec: 95, episode_title_ideas_count: 5, short_title_ideas_count: 2 }, shortsOn: true,
-  provider: "gemini", model: null, pauseForReview: true, autoFree: false,
+  provider: "gemini", model: null, pauseForReview: true, autoFree: true,
 };
 
 export interface StorageLike {
@@ -53,7 +53,7 @@ function normalise(merged: SetupChoices): SetupChoices {
   merged.pauseForReview = true;
   merged.allowCloud = true;
   if (typeof merged.model !== "string") merged.model = null;
-  merged.autoFree = merged.autoFree === true;
+  if (typeof merged.autoFree !== "boolean") merged.autoFree = DEFAULT_CHOICES.autoFree;      // only an UNSET value takes the default; a saved false stays false
   return merged;
 }
 
@@ -104,7 +104,7 @@ export function toRunSettings(c: SetupChoices): RunSettings {
   if (c.mode === "auto") {
     s.shorts = c.shortsOn ? c.shorts : { ...c.shorts, min_count: 0, max_count: 0 };
     s.llm = c.autoFree ? { provider: "gemini", model: null } : { provider: c.provider, model: c.model };
-    if (c.autoFree) s.auto_free = true;               // the provider is ALWAYS sent: a null model means "that provider's default", never "the persona's provider"
+    s.auto_free = c.autoFree;               // the provider is ALWAYS sent: a null model means "that provider's default", never "the persona's provider"
   }
   s.outputs = ["master", "srt_full", "transcript_txt", "xmeml", "fcpxml", "otio", "edl_markers", "report", ...(c.mode === "auto" && c.shortsOn ? ["shorts"] : [])];
   return s;

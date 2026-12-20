@@ -1030,6 +1030,7 @@ describe("live model badges + prices", () => {
     bridge.natives["api_key_status"] = () => ({ gemini: true, anthropic: false });
     await boot();
     await act(async () => { nav.go("settings"); });
+    await act(async () => { (await import("../stores/app")).actions.setChoices({ autoFree: false }); });
     await emit({ type: "models", provider: "gemini", items: [
       { id: "gemini-4-hydrogen", display_name: "Gemini 4 Hydrogen", input_token_limit: 1000000, output_token_limit: 1000000, generation: 4, free_tier: true, input_usd: 1.5, output_usd: 7.5, input_ils: 5.55, output_ils: 27.75 },
       { id: "gemini-4-carbon", display_name: "Gemini 4 Carbon", input_token_limit: 1000000, output_token_limit: 1000000, generation: 4, free_tier: false, input_usd: 4, output_usd: 20, input_ils: 14.8, output_ils: 74 }] });

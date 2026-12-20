@@ -204,3 +204,12 @@ def test_zero_cap_gate_agrees_with_the_free_model_list_for_models_the_pricing_ca
         with pytest.raises(EngineError) as ei:
             budget.check(paid)
         assert ei.value.code == "E_BUDGET_CAP_REACHED"
+
+
+def test_free_auto_and_zero_cap_are_the_defaults_and_saved_values_win():
+    from podcast_engine.models.state import RunSettings
+
+    assert RunSettings().auto_free is True and budget.status()["cap_ils"] == 0.0
+    assert RunSettings(auto_free=False).auto_free is False            # an explicitly saved choice is kept
+    budget.set_cap(35)
+    assert budget.status()["cap_ils"] == 35.0                         # a saved cap is never overwritten by the default

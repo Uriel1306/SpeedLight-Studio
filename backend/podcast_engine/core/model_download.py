@@ -10,7 +10,9 @@ import hashlib
 import http.client
 import json
 import os
+import random
 import re
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -89,52 +91,108 @@ def is_complete(dest: Path, m: Manifest, *, verify_hash: bool = True) -> bool:
     return True
 
 
+ATTEMPTS = 5
+RETRY_DELAYS = (2.0, 4.0, 8.0, 15.0, 30.0)               # jittered +0..25%; the Nth failed attempt waits RETRY_DELAYS[N-1]
+READ_TIMEOUT = 30                                         # socket timeout for connect and every read
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PodcastStudioAI-model-fetch"
+
+
+def _is_transient(e: BaseException) -> bool:
+    """A dropped/overloaded connection worth retrying (WinError 10054, reset, timeout, IncompleteRead, RemoteDisconnected, HTTP 502/503/504)."""
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in (502, 503, 504)
+    if isinstance(e, urllib.error.URLError):
+        r = e.reason
+        return _is_transient(r) if isinstance(r, BaseException) else any(k in str(r).lower() for k in ("reset", "timed out", "forcibly closed"))
+    if isinstance(e, (ConnectionError, TimeoutError, http.client.IncompleteRead, http.client.RemoteDisconnected)):
+        return True
+    return getattr(e, "winerror", None) in (10053, 10054, 10060)
+
+
+def _wait(seconds: float, cancel: CancelToken | None) -> None:
+    cancel.sleep(seconds) if cancel else time.sleep(seconds)
+
+
+def _err(e: BaseException, **extra) -> EngineError:
+    return EngineError("E_MODEL_DOWNLOAD", details={"error": type(e).__name__, "technical": f"{type(e).__name__}: {e}"[:300], "transient": _is_transient(e), **extra})
+
+
 def _open(url: str, start: int):
-    req = urllib.request.Request(url, headers={"User-Agent": "PodcastStudioAI-model-fetch"})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     if start:
         req.add_header("Range", f"bytes={start}-")
     try:
-        return urllib.request.urlopen(req, timeout=30)
+        return urllib.request.urlopen(req, timeout=READ_TIMEOUT)
     except urllib.error.HTTPError as e:
-        if e.code == 416:                                   # asked past the end: the .part is already full-size
+        if e.code == 416:                                   # asked past the end: the caller decides whether the .part is already complete
             return None
-        raise EngineError("E_MODEL_DOWNLOAD", details={"status": e.code, "technical": f"HTTP {e.code}: {e}"[:300]}) from e
+        raise _err(e, status=e.code) from e
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as e:
-        raise EngineError("E_MODEL_DOWNLOAD", details={"error": type(e).__name__, "technical": f"{type(e).__name__}: {e}"[:300]}) from e
+        raise _err(e) from e
 
 
-def _fetch(spec: FileSpec, url: str, final: Path, on_bytes: Callable[[int], None], cancel: CancelToken | None) -> None:
+def _fetch(spec: FileSpec, url: str, final: Path, on_bytes: Callable[[int], None], cancel: CancelToken | None,
+           status: Callable[[str], None] | None = None) -> None:
+    """Download with up to ATTEMPTS tries; every retry resumes from the bytes already in the `.part` file. `on_bytes` gets the ABSOLUTE position."""
     part = final.with_name(final.name + ".part")
     final.parent.mkdir(parents=True, exist_ok=True)
-    have = part.stat().st_size if part.is_file() else 0
-    if have > spec.size:                                    # corrupt leftover: restart this file
-        part.unlink()
-        have = 0
-    if have < spec.size:
-        resp = _open(url, have)
-        if resp is not None:
-            try:
-                with resp:
-                    if have and resp.status != 206:         # server ignored Range: start over rather than append garbage
-                        have = 0
-                    with open(part, "ab" if have else "wb") as out:
-                        if have:
-                            on_bytes(have)
-                        while chunk := resp.read(CHUNK):
-                            if cancel:
-                                cancel.check()
-                            out.write(chunk)
-                            on_bytes(len(chunk))
-            except (OSError, http.client.HTTPException) as e:   # reset / timeout / IncompleteRead: the .part stays, a re-run resumes
-                raise EngineError("E_MODEL_DOWNLOAD", details={"error": type(e).__name__, "technical": f"{type(e).__name__}: {e}"[:300]}) from e
-    if part.stat().st_size != spec.size or sha256_file(part, cancel) != spec.sha256:
+    retrying = False
+    for attempt in range(1, ATTEMPTS + 1):
+        have = part.stat().st_size if part.is_file() else 0
+        if have > spec.size:                                # corrupt leftover: restart this file
+            part.unlink()
+            have = 0
+        if have == spec.size:
+            if sha256_file(part, cancel) == spec.sha256:
+                break                                       # already complete: installed below
+            part.unlink()                                   # full size but corrupt: restart this file cleanly
+            continue
+        try:
+            resp = _open(url, have)
+            if resp is None:                                # 416: complete already, or a stale .part that must restart cleanly
+                if have and sha256_file(part, cancel) == spec.sha256:
+                    break
+                part.unlink(missing_ok=True)
+                continue
+            with resp:
+                if have and resp.status != 206:             # 200 = server ignored Range: truncate and start over rather than append garbage
+                    have = 0
+                with open(part, "ab" if have else "wb") as out:
+                    on_bytes(have)
+                    while chunk := resp.read(CHUNK):
+                        if cancel:
+                            cancel.check()
+                        if retrying and status:
+                            status("")                      # bytes flow again: clear the retry notice
+                            retrying = False
+                        out.write(chunk)
+                        have += len(chunk)
+                        on_bytes(have)
+                if have < spec.size:                        # a silently truncated body (peer closed early): keep the .part, resume
+                    raise http.client.IncompleteRead(b"", spec.size - have)
+            break
+        except EngineError as e:
+            if not e.details.get("transient") or attempt >= ATTEMPTS:
+                raise
+            err = e
+        except (OSError, http.client.HTTPException) as e:   # reset / timeout / IncompleteRead mid-body: the .part stays and is resumed
+            if not _is_transient(e) or attempt >= ATTEMPTS:
+                raise _err(e, attempts=attempt) from e
+            err = _err(e)
+        delay = RETRY_DELAYS[attempt - 1] * (1 + random.random() * 0.25)
+        log("model_download", f"transient download error, retry {attempt + 1}/{ATTEMPTS} in {delay:.1f}s", level="WARN", file=spec.path, technical=err.details.get("technical"))
+        if status:
+            status(f"החיבור נקטע, ממשיך הורדה (ניסיון {attempt + 1}/{ATTEMPTS})...")
+        retrying = True
+        _wait(delay, cancel)
+    if not part.is_file() or part.stat().st_size != spec.size or sha256_file(part, cancel) != spec.sha256:
         part.unlink(missing_ok=True)                        # never keep a file that failed verification
         raise EngineError("E_MODEL_DOWNLOAD", details={"file": spec.path, "reason": "checksum"})
     os.replace(part, final)
 
 
 def download_model(m: Manifest, dest: Path, *, progress: Callable[[int, int, str], None] | None = None,
-                   cancel: CancelToken | None = None) -> Path:
+                   cancel: CancelToken | None = None, status: Callable[[str], None] | None = None) -> Path:
     """Fetch every missing/invalid file into `dest`. Safe to re-run after a crash, a cancel or a lost connection."""
     paths.inject_truststore()
     dest = Path(dest)
@@ -152,27 +210,30 @@ def download_model(m: Manifest, dest: Path, *, progress: Callable[[int, int, str
 
         base = done
 
-        def on_bytes(n: int, _b=[0]) -> None:               # noqa: B006 - per-file running counter
-            _b[0] += n
+        def on_bytes(pos: int) -> None:                     # absolute position inside this file (a resume reports the bytes already on disk)
             if progress:
-                progress(base + min(_b[0], spec.size), total, spec.path)
-        _fetch(spec, m.base_url + spec.path, final, on_bytes, cancel)
+                progress(base + min(pos, spec.size), total, spec.path)
+        _fetch(spec, m.base_url + spec.path, final, on_bytes, cancel, status)
         done += spec.size
     (dest / INCOMPLETE).unlink(missing_ok=True)
     return dest
 
 
-def clean_incomplete_parts(models_root: Path) -> tuple[int, int]:
-    """Delete any incomplete `.part` files under `models_root` while keeping valid files untouched. -> (count, freed_bytes)."""
+def clean_incomplete_parts(models_root: Path, keep: Manifest | None = None, keep_dest: Path | None = None) -> tuple[int, int]:
+    """Delete stale `.part` files under `models_root` while keeping valid files untouched. -> (count, freed_bytes).
+    With `keep` (the active model's manifest) + `keep_dest`, a non-empty `.part` of one of ITS files that is not larger than the file is kept, so a retry resumes."""
     root = Path(models_root)
     if not root.is_dir():
         return 0, 0
+    resumable = {Path(keep_dest) / (f.path + ".part"): f.size for f in keep.files} if keep and keep_dest else {}
     removed, freed = 0, 0
     for p in list(root.rglob("*.part")):
         if not p.is_file():
             continue
         try:
             sz = p.stat().st_size
+            if 0 < sz <= resumable.get(p, -1):
+                continue
             p.unlink(missing_ok=True)
             removed += 1
             freed += sz

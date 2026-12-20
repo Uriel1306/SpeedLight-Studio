@@ -21,12 +21,22 @@ def chunk_path(out: Path, idx: int) -> Path:
     return out / f"chunk_{idx:03d}.json"
 
 
+def cpu_threads_for(device: str, requested: int) -> int:
+    """CPU mode leaves two logical CPUs free (Windows stays responsive); GPU mode is passed through untouched."""
+    if device == "cpu":
+        return max(1, min(requested, (os.cpu_count() or 2) - 2))
+    return requested
+
+
 def _say(line: str) -> None:
     sys.stdout.write(line + "\n")
     sys.stdout.flush()
 
 
 def main(argv: list[str] | None = None) -> int:
+    for st in (sys.stdout, sys.stderr):                  # also when run standalone without PYTHONUTF8
+        if hasattr(st, "reconfigure"):
+            st.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--wav", required=True)
@@ -57,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("HF_HUB_OFFLINE", "1")            # local model only: block fallback HF downloads (e.g. tokenizer)
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, cpu_threads=a.threads, num_workers=1,
+    model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, cpu_threads=cpu_threads_for(a.device, a.threads), num_workers=1,
                        local_files_only=True)
     hot = None
     if a.hotwords_file:
@@ -82,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
                                   "prob": round(float(w.probability), 3) if w.probability is not None else None})
                 _say(f"POS {c['dec_start'] + seg.end:.2f}")
                 if seg.text.strip():
-                    _say("TXT " + json.dumps(seg.text.strip()[:160], ensure_ascii=False))
+                    _say("TXT " + json.dumps(seg.text.strip()[:160], ensure_ascii=True))      # pure ASCII on the pipe: no code page can corrupt Hebrew
             words = [w for w in words if w["text"]]
             write_json_atomic(chunk_path(out, c["idx"]), {"idx": c["idx"], "key": c["key"], "words": words}, keep_bak=False)
             _say(f"DONE {c['idx']}")

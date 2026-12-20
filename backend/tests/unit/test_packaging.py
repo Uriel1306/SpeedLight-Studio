@@ -116,11 +116,9 @@ def test_server_ignoring_range_restarts_the_file_instead_of_appending(server, tm
 def test_a_dropped_connection_leaves_a_resumable_part_and_never_a_final_file(server, tmp_path):
     Handler.cut_after["model.bin"] = 50_000
     dest = tmp_path / "m"
-    with pytest.raises(EngineError):
-        md.download_model(manifest(server), dest)
-    assert not (dest / "model.bin").exists()
-    md.download_model(manifest(server), dest)                                  # second run resumes and completes
-    assert (dest / "model.bin").read_bytes() == FILES["model.bin"]
+    md.download_model(manifest(server), dest)                                  # the cut is retried in-run: resumes from the .part and completes
+    assert (dest / "model.bin").read_bytes() == FILES["model.bin"] and not (dest / "model.bin.part").exists()
+    assert any(r and r.startswith("bytes=") for r in Handler.ranges)
 
 
 def test_checksum_mismatch_is_rejected_and_the_bad_file_removed(server, tmp_path):
@@ -434,3 +432,86 @@ def test_download_model_injects_truststore_and_asr_worker_uses_local_files_only(
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
     rc = asr_worker.main(["--model", str(tmp_path), "--wav", str(wav), "--plan", str(plan), "--out", str(tmp_path / "out")])
     assert rc == 0 and seen_kw and seen_kw[0]["local_files_only"] is True and seen_kw[0]["offline"] == "1"
+
+
+def test_winerror_10054_is_retried_and_resumed_with_range_206(server, tmp_path, monkeypatch):
+    waits, notes, seen = [], [], []
+    monkeypatch.setattr(md, "_wait", lambda s, c: waits.append(s))
+    real = md.urllib.request.urlopen
+    calls = {"n": 0}
+
+    def flaky(req, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            e = ConnectionResetError(10054, "An existing connection was forcibly closed by the remote host")
+            e.winerror = 10054
+            raise md.urllib.error.URLError(e)
+        assert req.get_header("User-agent") and timeout == md.READ_TIMEOUT
+        return real(req, timeout=timeout)
+    monkeypatch.setattr(md.urllib.request, "urlopen", flaky)
+    dest = tmp_path / "m"
+    dest.mkdir()
+    (dest / "model.bin.part").write_bytes(FILES["model.bin"][:100_000])
+    md.download_model(manifest(server), dest, status=notes.append, progress=lambda d, t, f: seen.append(d))
+    assert (dest / "model.bin").read_bytes() == FILES["model.bin"]
+    assert 2.0 <= waits[0] <= 2.5 and "bytes=100000-" in Handler.ranges          # one wait, then a Range resume (206)
+    assert notes[0] == "החיבור נקטע, ממשיך הורדה (ניסיון 2/5)..." and notes[-1] == ""      # calm notice, cleared once bytes flow
+    assert seen == sorted(seen)                                                    # progress never goes backwards on resume
+
+
+def test_transient_errors_give_up_after_five_attempts_and_non_transient_ones_fail_at_once(server, tmp_path, monkeypatch):
+    waits = []
+    monkeypatch.setattr(md, "_wait", lambda s, c: waits.append(s))
+
+    def reset(req, timeout=None):
+        raise md.urllib.error.URLError(TimeoutError("timed out"))
+    monkeypatch.setattr(md.urllib.request, "urlopen", reset)
+    with pytest.raises(EngineError) as e:
+        md.download_model(manifest(server), tmp_path / "a")
+    assert e.value.code == "E_MODEL_DOWNLOAD" and len(waits) == 4 and all(b <= w <= b * 1.25 for w, b in zip(waits, (2, 4, 8, 15)))
+    waits.clear()
+    monkeypatch.setattr(md.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(md.urllib.error.URLError("cert failed")))
+    with pytest.raises(EngineError):
+        md.download_model(manifest(server), tmp_path / "b")
+    assert waits == []
+
+
+def test_a_full_size_but_corrupt_part_restarts_cleanly_in_the_same_run(server, tmp_path):
+    dest = tmp_path / "m"
+    dest.mkdir()
+    (dest / "model.bin.part").write_bytes(b"Z" * len(FILES["model.bin"]))               # full size, wrong bytes
+    (dest / "config.json.part").write_bytes(FILES["config.json"])                       # full size and valid: just installed, no request
+    md.download_model(manifest(server), dest)
+    assert (dest / "model.bin").read_bytes() == FILES["model.bin"] and (dest / "config.json").read_bytes() == FILES["config.json"]
+
+
+HEB = "שלום עולם — מתמלל ״בדיקה״"
+
+
+@pytest.mark.parametrize("codepage", ["cp1255", "cp1252"])
+def test_hebrew_survives_the_ipc_emitter_and_the_worker_pipe_under_a_legacy_code_page(codepage, tmp_path):
+    import json as _json
+    import os
+    import subprocess
+
+    from podcast_engine.ipc.channel import Channel
+
+    # IPC emitter: pure ASCII JSON lines, so the stdout code page is irrelevant
+    buf = io.BytesIO()
+    ch = Channel(io.BytesIO(), buf)
+    ch._write({"type": "thought", "text": HEB})
+    line = buf.getvalue().decode("ascii").strip()
+    assert _json.loads(line)["text"] == HEB and "\ufffd" not in line
+
+    # worker-style pipe: a child forced onto the legacy code page, as on a Hebrew/Western Windows without PYTHONUTF8
+    code = ("import sys, json\n"
+            "from podcast_engine.__main__ import force_utf8_streams\n"
+            "force_utf8_streams()\n"
+            f"sys.stdout.write('TXT ' + json.dumps({HEB!r}, ensure_ascii=False) + chr(10))\n"
+            f"sys.stdout.write('TXT ' + json.dumps({HEB!r}, ensure_ascii=True) + chr(10))\n")
+    env = {**os.environ, "PYTHONIOENCODING": codepage}
+    env.pop("PYTHONUTF8", None)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, env=env, cwd=str(Path(__file__).resolve().parents[2])).stdout
+    for raw in out.splitlines():
+        text = _json.loads(raw.decode("utf-8")[4:])                     # the parent decodes UTF-8, exactly like core.procs._pump
+        assert text == HEB and "\ufffd" not in text

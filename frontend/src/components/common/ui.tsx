@@ -150,6 +150,21 @@ export function Skeleton({ className = "", lines = 0, testId }: { className?: st
   return <div aria-hidden="true" data-testid={testId} className={`skeleton rounded-md ${className}`} />;
 }
 
+/** Live playlist-sync status: counter + current video title (truncated) and 1-3 pulsing placeholder rows (the shared `.skeleton` shimmer). */
+export function SyncLive({ current, total, title, testId = "sync-live" }: { current: number; total: number; title: string; testId?: string }) {
+  const rows = Math.max(1, Math.min(3, total - current + 1));
+  return (
+    <div data-testid={testId} className="space-y-2">
+      <p data-testid={`${testId}-title`} className="truncate text-[12px] text-slate-300" title={title}>
+        {`מסנכרן (${current}/${total}): "${title}"`}
+      </p>
+      <div aria-hidden="true" data-testid={`${testId}-skeleton`} className="space-y-1.5">
+        {Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton h-8 w-full rounded-md" />)}
+      </div>
+    </div>
+  );
+}
+
 /** A region that is still loading: skeleton blocks for the eye, one polite status for screen readers. */
 export function Loading({ label, children }: { label: string; children: ReactNode }) {
   return <div role="status" aria-busy="true" aria-label={label}>{children}</div>;

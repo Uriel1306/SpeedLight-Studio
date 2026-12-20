@@ -135,7 +135,7 @@ async function sendJob(cmd: Record<string, unknown>): Promise<void> {
 async function sendIntel(cmd: Record<string, unknown>): Promise<void> {
   if (get().intel.running || get().autoSetup.running) return;
   const id = engine.nextId("intel");
-  useApp.setState((s) => ({ intel: { ...s.intel, re: id, running: true, text: "מתחיל…", done: null, error: null } }));
+  useApp.setState((s) => ({ intel: { ...s.intel, re: id, running: true, text: "מתחיל…", currentTitle: null, done: null, error: null } }));
   try {
     await engine.send({ ...cmd, id } as never);
   } catch (e) {
@@ -143,7 +143,7 @@ async function sendIntel(cmd: Record<string, unknown>): Promise<void> {
     const transport = e instanceof engine.TransportError;
     useApp.setState((s) => ({
       intel: {
-        ...s.intel, re: null, running: false, text: "",
+        ...s.intel, re: null, running: false, text: "", currentTitle: null,
         error: transport
           ? { code: "E_ENGINE_DOWN", he_message: "המנוע אינו זמין. הפעילו אותו מחדש ונסו שוב.", technical: "engine unreachable (send failed)" }
           : { code: err.code, he_message: err.he_message, technical: null },
@@ -260,6 +260,7 @@ export const actions = {
         doneItems: null,
         totalItems: null,
         percent: null,
+        currentTitle: null,
         steps: defaultAutoSetupSteps().map((st, idx) => (idx === 0 ? { ...st, status: "running" as const } : st)),
         done: null,
         error: null,
@@ -282,6 +283,7 @@ export const actions = {
           doneItems: null,
           totalItems: null,
           percent: null,
+          currentTitle: null,
           steps: s.autoSetup.steps.map((st) => (st.status === "running" ? { ...st, status: "error" as const, detail_he: errMsg } : st)),
           error: {
             code: transport ? "E_ENGINE_DOWN" : err.code,

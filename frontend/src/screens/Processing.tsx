@@ -116,7 +116,9 @@ export function Processing() {
           <p className="text-sm">{modelDownload.finished ? "המודל הורד ואומת. אפשר להמשיך." : <>מוריד מודל תמלול… <Bidi mono>{modelDownload.file}</Bidi></>}</p>
           <Progress percent={modelDownload.total ? (100 * modelDownload.done) / modelDownload.total : 0} />
           <p className="text-xs text-slate-400"><Bidi mono>{formatBytes(modelDownload.done)} / {formatBytes(modelDownload.total)}</Bidi></p>
+          {!modelDownload.finished && modelDownload.status && <p data-testid="model-download-status" className="text-xs text-amber-300">{modelDownload.status}</p>}
           {!modelDownload.finished && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול ההורדה</Button>}
+          {modelDownload.finished && job.status === "idle" && <Button onClick={() => void actions.resume()}>התחל עיבוד עכשיו</Button>}
         </Card>
       )}
       {job.status === "cancelled" && (

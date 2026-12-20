@@ -353,7 +353,7 @@ def _tiktok_meta_map(fetch: Callable[[str], str]) -> dict[str, dict]:
 
 
 def backfill_metadata(*, force: bool = False, cancel: CancelToken | None = None, on_progress: Callable[[str, int, int], None] | None = None, runner: Callable = run,
-                      fetch: Callable[[str], str] = _http_get, transcribe: Callable | None = None, sleep: Callable[[float], None] = time.sleep,
+                      on_title: Callable[[str], None] | None = None, fetch: Callable[[str], str] = _http_get, transcribe: Callable | None = None, sleep: Callable[[float], None] = time.sleep,
                       download_image: Callable[[str], bytes] | None = None) -> int:
     """Complete / refresh the metadata of EXISTING catalog items (views, likes, comments, dates, duration, thumbnail, top comments). `force` = every item,
     otherwise only those scraped before `META_VERSION` or TikTok items missing a local cached thumbnail. TikTok items whose transcript is empty also get it now. Transcripts that exist, `editor_*` and
@@ -381,6 +381,8 @@ def backfill_metadata(*, force: bool = False, cancel: CancelToken | None = None,
     for n, (plat, it) in enumerate(todo, 1):
         if cancel:
             cancel.check("intelligence")
+        if on_title:
+            on_title(str(it.get("title") or it.get("id") or ""))
         if on_progress:
             on_progress(f"מרענן נתוני סרטונים {n}/{len(todo)} ({round((n - 1) * 100 / len(todo))}%)...", n - 1, len(todo))
         vid = it["id"]
@@ -436,13 +438,15 @@ def backfill_metadata(*, force: bool = False, cancel: CancelToken | None = None,
         ch.update_catalog_item(plat, vid, fields)
         if plat == "tiktok" and n < len(todo) and "transcript" in fields:
             sleep(random.uniform(*TT_JITTER))
+    if on_title:
+        on_title("")
     if on_progress:
         on_progress(f"רועננו נתוני {len(todo)}/{len(todo)} סרטונים (100%)", len(todo), len(todo))
     return len(todo)
 
 
 def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, int], None] | None = None, runner: Callable = run,
-         transcribe: Callable | None = None, sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None,
+         on_title: Callable[[str], None] | None = None, transcribe: Callable | None = None, sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None,
          fetch: Callable[[str], str] = _http_get, download_image: Callable[[str], bytes] | None = None) -> dict:
     """-> {up_to_date, new, youtube, tiktok, failed, errors, he_message}. Raises `Cancelled` (state already checkpointed)."""
     from ..workspace import shorts_library as lib
@@ -513,6 +517,8 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
             if cancel:
                 cancel.check("intelligence")
             n += 1
+            if on_title:
+                on_title(str(e.get("title") or e["id"]))          # live title (the video id until its metadata is fetched)
             say(f"מסנכרן סרטון {n}/{total} ({round((n - 1) * 100 / total)}%)...", n - 1, total)
             try:
                 item = _youtube_item(e["id"], cancel, runner, fetch) if plat == "youtube" else _tiktok_item(e, cancel, runner, transcribe, download_image=dl)
@@ -537,11 +543,15 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
             say(f"סונכרנו {n}/{total} סרטונים ({round(n * 100 / total)}%)...", n, total)
             if plat == "tiktok" and n < total:
                 sleep(rng.uniform(*TT_JITTER))
+    if on_title:
+        on_title("")
     added = done["youtube"] + done["tiktok"]
-    if added == 0 and failed > 0:
+    if added == 0 and failed > 0 and listing_failed == 0:           # only individual videos skipped/blocked, every playlist was read: a warning, not a failure
+        msg = f"הושלם · 0 חדשים, {failed} דולג" + ("ו" if failed > 1 else "")
+    elif added == 0 and failed > 0:
         msg = f"הסנכרון נכשל — נוספו 0 סרטונים ({failed} שגיאות)"
     elif failed > 0:
         msg = f"נוספו {added} סרטונים (YouTube: {done['youtube']} · TikTok: {done['tiktok']} · נכשלו: {failed})"
     else:
         msg = f"נוספו {added} סרטונים (YouTube: {done['youtube']} · TikTok: {done['tiktok']})"
-    return {"up_to_date": False, "new": added, **done, "failed": failed, "errors": errors, "he_message": msg}
+    return {"up_to_date": False, "new": added, **done, "failed": failed, "listing_failed": listing_failed, "errors": errors, "he_message": msg}

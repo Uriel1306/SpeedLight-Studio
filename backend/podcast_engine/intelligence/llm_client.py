@@ -30,9 +30,10 @@ MODEL_ID_RE = re.compile(r"^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
 QUICK_SWITCH_AFTER = 2
 MAX_RETRIES = 5
 BASE_DELAY = 1.0
+OVERLOAD_BASE_DELAY = 2.0                   # 503/504: Google demand spike, give it 2s, 4s... (+ jitter) before retrying / failing over
 MAX_DELAY = 60.0
-HTTP_TIMEOUT_SEC = 120
-HARD_CALL_SEC = HTTP_TIMEOUT_SEC + 30       # watchdog above the socket timeout: a hung socket can never keep one call alive longer than this
+HTTP_TIMEOUT_SEC = 45
+HARD_CALL_SEC = HTTP_TIMEOUT_SEC + 15       # watchdog above the socket timeout: a hung socket can never keep one call alive longer than this
 LONG_RETRY_SEC = 30.0                       # a 429 asking to wait longer than this is a quota, not a blip: switch model now
 
 
@@ -218,7 +219,7 @@ class LlmClient(ABC):
                 if attempt >= self.max_retries:
                     code = "E_API_RATE_LIMIT" if e.status == 429 else "E_API_OVERLOADED" if e.status else "E_API_NETWORK"
                     raise EngineError(code, he_message=_he_with_type(code, raw, e.status), details={**det, "attempts": attempt + 1}) from None
-                delay = min(MAX_DELAY, e.retry_after) if e.retry_after is not None else min(MAX_DELAY, BASE_DELAY * 2 ** attempt)
+                delay = min(MAX_DELAY, e.retry_after) if e.retry_after is not None else min(MAX_DELAY, (OVERLOAD_BASE_DELAY if e.status in (503, 504) else BASE_DELAY) * 2 ** attempt)
                 wait_sec = delay + self._rng.random() * 0.25 * delay
                 if self.on_wait:
                     secs = max(1, round(wait_sec))
@@ -543,6 +544,7 @@ class FreeAutoClient:
         self._sleep: Callable[[float], None] = time.sleep
         self.model = seed_model or ""
         self.calls = 0
+        self._announced: str | None = None
         self.on_wait: Callable[[str], None] | None = None
 
     def set_sleep(self, fn: Callable[[float], None]) -> None:
@@ -589,6 +591,11 @@ class FreeAutoClient:
             if model != self.model:
                 log("llm", "free-auto switching model", model=model, previous=self.model)
                 self.model = model
+            if model != self._announced:                        # every request start / rotation / fallback announces the exact live model once
+                self._announced = model
+                from . import budget
+
+                budget.set_active_model(model)
                 if self._on_model:
                     self._on_model(model)
             try:

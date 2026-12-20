@@ -637,8 +637,16 @@ class Engine:
                 raise EngineError("E_BUSY", details={"reason": "model_download"})
             token = CancelToken()
 
+            from ..intelligence import budget
+
+            cur_title = {"v": ""}
+
+            def on_title(t: str) -> None:
+                cur_title["v"] = t
+
             def progress(text: str, i: int = 0, n: int = 0) -> None:
-                self.emit("intelligence_progress", re=c.id, text_he=text, index=i, total=n)
+                self.emit("intelligence_progress", re=c.id, text_he=text, index=i, total=n, current_title=cur_title["v"] or None,
+                          model=budget.active_model())
 
             ch.ci_dir()                                     # auto-create `profiles/channel_intelligence/` before the sync touches it
 
@@ -648,13 +656,13 @@ class Engine:
                 warns: list[str] = []
                 try:
                     if c.force_refresh_metadata:
-                        n = channel_scrape.backfill_metadata(force=True, cancel=token, on_progress=progress)
+                        n = channel_scrape.backfill_metadata(force=True, cancel=token, on_progress=progress, on_title=on_title)
                         self._emit_catalog(c)
                         self.emit("intelligence_done", re=c.id, he_message=f"רועננו נתוני {n} סרטונים", up_to_date=False, new=0, failed=0, written=[], warnings=[], errors=[])
                         return
                     if not c.insights_only:
-                        res = channel_scrape.sync(cancel=token, on_progress=progress)
-                        channel_scrape.backfill_metadata(cancel=token, on_progress=progress)      # completes items scraped before the current metadata version
+                        res = channel_scrape.sync(cancel=token, on_progress=progress, on_title=on_title)
+                        channel_scrape.backfill_metadata(cancel=token, on_progress=progress, on_title=on_title)      # completes items scraped before the current metadata version
                     if c.insights_only or res["new"] > 0:
                         client = self._intel_client()
                         if client is None:
@@ -664,6 +672,9 @@ class Engine:
                                 client.set_sleep(token.sleep)
                             if hasattr(client, "on_wait"):
                                 client.on_wait = lambda t: progress(t)
+                            budget.set_active_model(getattr(client, "model", None) or None)
+                            if hasattr(client, "on_switch"):
+                                client.on_switch = lambda mdl: (budget.set_active_model(mdl), progress(f"עובר למודל {mdl}"))
                             try:
                                 written = channel_style.synthesize(client, lambda t: progress(t), cancel=token)
                             except Cancelled:
@@ -714,10 +725,14 @@ class Engine:
                 return [dict(s) for s in steps]
 
             def emit_step(sid: str, idx: int, text_he: str, done_bytes: int | None = None, total_bytes: int | None = None,
-                          done_items: int | None = None, total_items: int | None = None, percent: int | None = None) -> None:
+                          done_items: int | None = None, total_items: int | None = None, percent: int | None = None,
+                          current_title: str | None = None) -> None:
+                from ..intelligence import budget as _budget
+
                 self.emit("auto_setup_progress", re=c.id, step=sid, step_index=idx, total_steps=len(steps),
                           text_he=text_he, done_bytes=done_bytes, total_bytes=total_bytes,
-                          done_items=done_items, total_items=total_items, percent=percent, steps=snap())
+                          done_items=done_items, total_items=total_items, percent=percent, current_title=current_title or None,
+                          model=_budget.active_model() if sid == "insights" else None, steps=snap())
 
             ch.ci_dir()
 
@@ -743,7 +758,12 @@ class Engine:
                     s1 = step_ref("cleanup")
                     s1["status"] = "running"
                     emit_step("cleanup", 1, "מנקה קבצים חלקיים ומאפס שגיאות סנכרון ישנות…")
-                    cleaned_parts, _ = md.clean_incomplete_parts(paths.app_dirs().models)
+                    keep_man = keep_dest = None
+                    _mp = paths.bundled_profiles_dir() / "asr_model_manifest.json"
+                    if _mp.is_file():                                # a valid partial download of the active model survives: a re-run resumes
+                        keep_man = md.load_manifest(_mp)
+                        keep_dest = paths.app_dirs().models / keep_man.name.replace("/", "--")
+                    cleaned_parts, _ = md.clean_incomplete_parts(paths.app_dirs().models, keep_man, keep_dest)
                     ch.ci_dir()
                     reset_failures = ch.reset_failed_counts()
                     s1["status"] = "done"
@@ -782,7 +802,11 @@ class Engine:
                                     self.emit("model_download", re=c.id, done_bytes=done_b, total_bytes=total_b, file=fname)
                                     emit_step("model", 2, f"מוריד מודל תמלול ({pct}%)…", done_bytes=done_b, total_bytes=total_b)
 
-                            md.download_model(man, dest, progress=prog, cancel=token)
+                            def note(t: str) -> None:        # retry notice ("החיבור נקטע...") until bytes flow again
+                                if t:
+                                    emit_step("model", 2, t)
+
+                            md.download_model(man, dest, progress=prog, cancel=token, status=note)
                             self.emit("model_download", re=c.id, done_bytes=man.total_bytes, total_bytes=man.total_bytes, file="", finished=True)
                             model_downloaded = True
                             s2["status"] = "done"
@@ -807,21 +831,29 @@ class Engine:
                         s3["detail_he"] = "לא הוגדרו פלייליסטים לסנכרון"
                         emit_step("sync", 3, s3["detail_he"])
                     else:
+                        sync_title = {"v": ""}
+
+                        def on_sync_title(t: str) -> None:
+                            sync_title["v"] = t
+
                         def on_sync_prog(t: str, i: int = 0, n: int = 0) -> None:
                             pct = min(100, max(0, round(i * 100 / n))) if n > 0 else 0
                             s3["detail_he"] = t
-                            emit_step("sync", 3, t, done_items=i if n > 0 else None, total_items=n if n > 0 else None, percent=pct)
+                            emit_step("sync", 3, t, done_items=i if n > 0 else None, total_items=n if n > 0 else None, percent=pct, current_title=sync_title["v"])
 
                         try:
-                            sync_res = channel_scrape.sync(cancel=token, on_progress=on_sync_prog)
-                            channel_scrape.backfill_metadata(cancel=token, on_progress=on_sync_prog)
+                            sync_res = channel_scrape.sync(cancel=token, on_progress=on_sync_prog, on_title=on_sync_title)
+                            channel_scrape.backfill_metadata(cancel=token, on_progress=on_sync_prog, on_title=on_sync_title)
                             synced_new = int(sync_res.get("new", 0))
                             synced_youtube = int(sync_res.get("youtube", 0))
                             synced_tiktok = int(sync_res.get("tiktok", 0))
                             synced_failed = int(sync_res.get("failed", 0))
                             errors.extend(list(sync_res.get("errors") or []))
                             s3["detail_he"] = str(sync_res.get("he_message") or "")
-                            s3["status"] = "error" if (synced_failed > 0 and synced_new == 0) else "done"
+                            fatal = int(sync_res.get("listing_failed", synced_failed))       # unreadable playlists are failures; skipped/blocked videos only warn
+                            s3["status"] = "error" if (fatal > 0 and synced_new == 0) else "done"
+                            if synced_failed > fatal and synced_new == 0:
+                                warns.append("W_SYNC_SKIPPED")
                         except Cancelled:
                             raise
                         except EngineError as e:
@@ -857,6 +889,11 @@ class Engine:
                             client.set_sleep(token.sleep)
                         if hasattr(client, "on_wait"):
                             client.on_wait = lambda t: emit_step("insights", 4, t)
+                        from ..intelligence import budget as _bd
+
+                        _bd.set_active_model(getattr(client, "model", None) or None)
+                        if hasattr(client, "on_switch"):
+                            client.on_switch = lambda mdl: (_bd.set_active_model(mdl), emit_step("insights", 4, f"עובר למודל {mdl}"))
                         try:
                             written = channel_style.synthesize(client, lambda t: emit_step("insights", 4, t), cancel=token)
                         except Cancelled:
@@ -1142,12 +1179,18 @@ class Engine:
 
             def work() -> None:
                 last = [0.0]
+                cur: list = [0, 0, ""]           # last (done, total, file): a status-only event must not reset the progress bar
 
                 def prog(done: int, total: int, f: str) -> None:
+                    cur[:] = [done, total, f]
                     if time.monotonic() - last[0] > 0.25 or done >= total:
                         last[0] = time.monotonic()
                         self.emit("model_download", re=c.id, done_bytes=done, total_bytes=total, file=f)
-                md.download_model(man, dest, progress=prog, cancel=token)
+
+                def note(t: str) -> None:        # retry notice ("החיבור נקטע...") until bytes flow again; "" clears it
+                    self.emit("model_download", re=c.id, done_bytes=cur[0], total_bytes=cur[1], file=cur[2], status=t or "")
+
+                md.download_model(man, dest, progress=prog, cancel=token, status=note)
                 self.emit("model_download", re=c.id, done_bytes=man.total_bytes, total_bytes=man.total_bytes, file="", finished=True)
             work.cmd_id = c.id                                                          # type: ignore[attr-defined]
             t = threading.Thread(target=lambda: self._run_guarded(work), name="model-download", daemon=True)

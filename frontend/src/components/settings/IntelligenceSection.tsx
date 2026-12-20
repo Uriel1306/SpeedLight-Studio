@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { actions, intelligence, useApp } from "../../stores/app";
 import { ErrorBanner } from "../common/ErrorBanner";
-import { Badge, Bidi, Button, Card } from "../common/ui";
+import { Badge, Bidi, Button, Card, SyncLive } from "../common/ui";
 
 const TABS = [
   { id: "youtube_style_guide", label: "מדריך סגנון יוטיוב" },
@@ -18,7 +18,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("he-IL"
 
 /** Settings: the learned channel style. Playlists -> incremental sync -> three read-only guides + the scraped items. */
 export function IntelligenceSection() {
-  const { intel, autoSetup, engine } = useApp();
+  const { intel, autoSetup, engine, budget } = useApp();
   const busy = intel.running || autoSetup.running;
   const [url, setUrl] = useState("");
   const [tab, setTab] = useState<(typeof TABS)[number]["id"] | null>(null);
@@ -76,9 +76,12 @@ export function IntelligenceSection() {
         <Button variant="ghost" onClick={() => void intelligence.openFolder()} title={st?.dir || undefined}>פתח תיקיית תובנות</Button>
         {intel.running && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>}
         <span role="status" data-testid="intel-progress" className="text-[12px] text-slate-300">
-          {intel.running ? (intel.text || "בודק פלייליסטים...") : intel.done ? intel.done.he_message : ""}
+          {intel.running ? (intel.text || "בודק פלייליסטים...") + (budget?.active_model && !intel.text.includes(budget.active_model) ? ` · ${budget.active_model}` : "") : intel.done ? intel.done.he_message : ""}
         </span>
       </div>
+      {intel.running && intel.currentTitle && (intel.total ?? 0) > 0 && (
+        <SyncLive testId="intel-sync-live" current={Math.min(intel.total ?? 0, (intel.index ?? 0) + 1)} total={intel.total ?? 0} title={intel.currentTitle} />
+      )}
       {intel.error && !intel.running && <ErrorBanner testId="intel-error" code={intel.error.code} message={intel.error.he_message} technical={intel.error.technical} onRetry={() => void intelligence.sync(false)} />}
       {intel.done && intel.done.failed > 0 && intel.done.new === 0 && !intel.running && (
         <ErrorBanner testId="intel-sync-failed" message={intel.done.he_message} technical={intel.done.errors?.length ? intel.done.errors.join("\n") : null} onRetry={() => void intelligence.sync(false)} />

@@ -143,7 +143,7 @@ def test_full_auto_setup_downloads_missing_model_and_emits_progress(isolated_hom
     ch.save_sources(["https://www.youtube.com/playlist?list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I"])
     monkeypatch.setattr(paths, "resolve_asr_model", lambda name=paths.MODEL_NAME: None)
 
-    def fake_download(man, dest, *, progress=None, cancel=None):
+    def fake_download(man, dest, *, progress=None, cancel=None, status=None):
         progress(man.total_bytes // 2, man.total_bytes, "model.bin")
         progress(man.total_bytes, man.total_bytes, "model.bin")
         return dest
@@ -200,7 +200,7 @@ def test_full_auto_setup_locking_cancellation_and_heartbeat(isolated_home, monke
     gate = threading.Event()
     monkeypatch.setattr(paths, "resolve_asr_model", lambda name=paths.MODEL_NAME: None)
 
-    def blocking_download(man, dest, *, progress=None, cancel=None):
+    def blocking_download(man, dest, *, progress=None, cancel=None, status=None):
         started.set()
         while not gate.wait(0.02):
             cancel.check("model_download")
@@ -247,7 +247,7 @@ def test_partial_external_model_dir_triggers_download_and_synthesize_honours_can
     monkeypatch.setattr(paths, "resolve_asr_model", lambda name=paths.MODEL_NAME: ext)
 
     dl_calls: list[Path] = []
-    monkeypatch.setattr(md, "download_model", lambda m_, d, progress=None, cancel=None: dl_calls.append(d) or d)
+    monkeypatch.setattr(md, "download_model", lambda m_, d, progress=None, cancel=None, status=None: dl_calls.append(d) or d)
     ch.save_sources([])
     out: list[dict] = []
     eng = Engine(out.append)
@@ -366,3 +366,46 @@ def test_channel_protocol_error_includes_technical_detail_and_auto_setup_emits_s
     sync_evs = [e for e in out if e.get("type") == "auto_setup_progress" and e.get("step") == "sync"]
     assert any(e.get("percent") == 40 and e.get("done_items") == 2 and e.get("total_items") == 5 for e in sync_evs)
     assert any(e.get("percent") == 100 for e in sync_evs)
+
+
+def test_cleanup_keeps_a_valid_partial_of_the_active_model_but_drops_empty_oversized_and_foreign_parts(tmp_path):
+    man = md.Manifest("a/b", "r", "https://x/", (md.FileSpec("model.bin", 100, "0" * 64), md.FileSpec("config.json", 5, "1" * 64)))
+    root = tmp_path / "models"
+    dest = root / "a--b"
+    dest.mkdir(parents=True)
+    good, empty, big, foreign = dest / "model.bin.part", dest / "config.json.part", root / "old--model" / "model.bin.part", dest / "other.bin.part"
+    big.parent.mkdir()
+    good.write_bytes(b"x" * 40)
+    empty.write_bytes(b"")
+    big.write_bytes(b"y" * 10)
+    foreign.write_bytes(b"z" * 3)
+    count, _ = md.clean_incomplete_parts(root, man, dest)
+    assert count == 3 and good.read_bytes() == b"x" * 40 and not empty.exists() and not big.exists() and not foreign.exists()
+    good.write_bytes(b"x" * 101)                                                           # bigger than the file: corrupt
+    assert md.clean_incomplete_parts(root, man, dest)[0] == 1 and not good.exists()
+
+
+def test_manual_download_emits_retry_status_then_clears(monkeypatch):
+    """on_download_model passes a status= callback: the Hebrew retry notice is emitted (keeping the progress bytes), then cleared."""
+    out: list[dict] = []
+    eng = Engine(out.append)
+    retry = "החיבור נקטע, ממשיך הורדה (ניסיון 2/5)..."
+
+    def fake_download(man, dest, *, progress=None, cancel=None, status=None):
+        assert status is not None
+        progress(10, 100, "model.bin")
+        status(retry)
+        status("")
+        progress(100, 100, "model.bin")
+        return dest
+
+    monkeypatch.setattr(md, "download_model", fake_download)
+    eng.on_download_model(m.DownloadModel(id="dl-retry"))
+    _wait(out, "model_download", n=1)
+    end = time.time() + 5
+    while time.time() < end and not any(x.get("finished") for x in out if x.get("type") == "model_download"):
+        time.sleep(0.01)
+    evs = [x for x in out if x.get("type") == "model_download"]
+    notices = [x for x in evs if x.get("status") == retry]
+    assert len(notices) == 1 and notices[0]["done_bytes"] == 10 and notices[0]["total_bytes"] == 100
+    assert evs[-1]["finished"] is True and not evs[-1].get("status")

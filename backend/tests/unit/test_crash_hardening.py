@@ -105,3 +105,17 @@ def test_disk_full_during_render_becomes_disk_space_error(monkeypatch):
     with pytest.raises(EngineError) as ei:
         procs.run_ffmpeg(["-i", "a", "b"], stage="export")
     assert ei.value.code == "E_DISK_SPACE"
+
+
+def test_cpu_headroom_cap_leaves_two_logical_cpus(monkeypatch):
+    from podcast_engine.pipeline import asr_worker
+
+    monkeypatch.setattr("os.cpu_count", lambda: 8)
+    assert hardware.headroom_threads() == 6
+    assert hardware.ffmpeg_threads_for(hardware.tier_plan(32.0, 16)) == 6           # HIGH tier: 16 cores capped to 6
+    assert asr_worker.cpu_threads_for("cpu", 16) == 6 and asr_worker.cpu_threads_for("cpu", 3) == 3
+    assert asr_worker.cpu_threads_for("cuda", 16) == 16                              # GPU mode untouched
+    monkeypatch.setattr("os.cpu_count", lambda: 2)
+    assert hardware.headroom_threads() == 1 and asr_worker.cpu_threads_for("cpu", 4) == 1
+    monkeypatch.setattr("os.cpu_count", lambda: None)
+    assert hardware.headroom_threads() == 1

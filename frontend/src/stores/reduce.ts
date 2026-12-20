@@ -62,6 +62,8 @@ export interface AutoSetupView {
   doneItems: number | null;
   totalItems: number | null;
   percent: number | null;
+  model?: string | null;                                  // live Gemini model during the AI step
+  currentTitle?: string | null;                           // sync step: title of the video being synced (cleared on done / error / cancel)
   steps: AutoSetupStep[];
   done: EventOf<"auto_setup_done"> | null;
   error: { code: string; he_message: string; technical: string | null } | null;
@@ -85,7 +87,7 @@ export interface AppData {
   lastCleaned: { dir: string; freed: number } | null;
   diag: { path: string; inWorkspace: boolean } | null;                  // the last sanitized log export
   previewCleaned: { freed: number; projects: number } | null;           // the last "clean preview files" result
-  modelDownload: { done: number; total: number; file: string; finished: boolean } | null;
+  modelDownload: { done: number; total: number; file: string; finished: boolean; status?: string } | null;
   startReqId: string | null;                 // the start_job command id: an error answering it fails the job instead of hanging "starting"
   viewer: { path: string; content: string } | null;
   persona: EventOf<"persona"> | null;
@@ -93,7 +95,7 @@ export interface AppData {
   libImport: { running: boolean; text: string; done: EventOf<"short_import_done"> | null };
   budget: EventOf<"budget_status"> | null;
   learning: EventOf<"learning_catalog"> | null;
-  intel: { re: string | null; status: EventOf<"intelligence_status"> | null; running: boolean; text: string; done: EventOf<"intelligence_done"> | null; file: EventOf<"intelligence_file"> | null; error: { code: string; he_message: string; technical: string | null } | null };
+  intel: { re: string | null; status: EventOf<"intelligence_status"> | null; running: boolean; text: string; currentTitle?: string | null; index?: number; total?: number; done: EventOf<"intelligence_done"> | null; file: EventOf<"intelligence_file"> | null; error: { code: string; he_message: string; technical: string | null } | null };
   autoSetup: AutoSetupView;
   moreShorts: { re: string; dir: string; running: boolean; percent: number; text: string; shorts: Record<string, any>[] | null; rendered: boolean } | null;      // eslint-disable-line @typescript-eslint/no-explicit-any
   inputCopy: { re: string; name: string; copied: number; total: number; phase: "copy" | "download" } | null;      // the raw video being copied/downloaded into <project>/input/
@@ -214,9 +216,10 @@ export function reduce(s: AppData, e: Event): AppData {
     case "intelligence_status":
       return { ...d, intel: { ...d.intel, status: e, running: e.busy ? d.intel.running : false, re: e.busy ? d.intel.re : null } };
     case "intelligence_progress":
-      return { ...d, intel: { ...d.intel, re: e.re ?? d.intel.re, running: true, text: e.text_he, done: null, error: null } };
+      return { ...d, intel: { ...d.intel, re: e.re ?? d.intel.re, running: true, text: e.text_he, currentTitle: e.current_title ?? null, index: e.index, total: e.total, done: null, error: null },
+        budget: e.model && d.budget ? { ...d.budget, active_model: e.model } : d.budget };
     case "intelligence_done":
-      return { ...d, intel: { ...d.intel, re: null, running: false, text: "", done: e, error: null } };
+      return { ...d, intel: { ...d.intel, re: null, running: false, text: "", currentTitle: null, done: e, error: null } };
     case "learning_catalog":
       return { ...d, learning: e };
     case "budget_status":
@@ -229,16 +232,17 @@ export function reduce(s: AppData, e: Event): AppData {
         autoSetup: {
           re: e.re ?? d.autoSetup.re, running: true, step: e.step, stepIndex: e.step_index, text: e.text_he,
           doneBytes: e.done_bytes ?? null, totalBytes: e.total_bytes ?? null,
-          doneItems: e.done_items ?? null, totalItems: e.total_items ?? null, percent: e.percent ?? null,
+          doneItems: e.done_items ?? null, totalItems: e.total_items ?? null, percent: e.percent ?? null, currentTitle: e.current_title ?? null, model: e.model ?? null,
           steps: e.steps, done: null, error: null,
         },
+        budget: e.model && d.budget ? { ...d.budget, active_model: e.model } : d.budget,
       };
     case "auto_setup_done":
       return {
         ...d,
         autoSetup: {
           re: null, running: false, step: null, stepIndex: e.steps.length, text: "",
-          doneBytes: null, totalBytes: null, doneItems: null, totalItems: null, percent: null,
+          doneBytes: null, totalBytes: null, doneItems: null, totalItems: null, percent: null, currentTitle: null,
           steps: e.steps, done: e, error: null,
         },
       };
@@ -249,8 +253,14 @@ export function reduce(s: AppData, e: Event): AppData {
     case "persona_saved":
     case "assets_map_saved":
       return { ...d, editor: { ...d.editor, saved: e.path } };
-    case "model_download":
-      return { ...d, modelDownload: { done: e.done_bytes, total: e.total_bytes, file: e.file, finished: e.finished } };
+    case "model_download": {
+      const modelDownload = { done: e.done_bytes, total: e.total_bytes, file: e.file, finished: e.finished, status: e.status };
+      // The download resolves E_MODEL_MISSING: drop the stale banner (the card then offers "start processing").
+      if (e.finished && d.job.status === "failed" && d.job.error?.code === "E_MODEL_MISSING") {
+        return { ...d, modelDownload, job: { ...d.job, status: "idle" as JobStatus, error: null } };
+      }
+      return { ...d, modelDownload };
+    }
     case "review_data":
       return { ...d, review: e };
     case "preview_ready":
@@ -297,9 +307,10 @@ export function reduce(s: AppData, e: Event): AppData {
       if (e.type === "warning" && !fix) job.warnings = [...job.warnings, { code, args }];
       if (e.type === "warning" || fix) job.feed = pushFeed(job, `${fix ? "תיקון אוטומטי" : "אזהרה"}: ${codeText(code)}`).feed;
       if (code === "I_AUTO_MODEL" && typeof args["model"] === "string") job.autoModel = args["model"] as string;
+      const liveModel = code === "I_AUTO_MODEL" && typeof args["model"] === "string" ? (args["model"] as string) : null;
       if (code === "I_REPORT_DRIFT" && typeof args["drift_sec"] === "number") job.driftSec = args["drift_sec"] as number;
       if (code === "W_TIER_CHANGED" && typeof args["tier"] === "string") job.memoryTier = args["tier"] as string;
-      return { ...d, job };
+      return { ...d, job, budget: liveModel && d.budget ? { ...d.budget, active_model: liveModel } : d.budget };
     }
     case "artifact":
       return d;
@@ -327,7 +338,7 @@ export function reduce(s: AppData, e: Event): AppData {
       const moreShorts = d.moreShorts && d.moreShorts.running && e.re === d.moreShorts.re ? { ...d.moreShorts, running: false, text: "" } : d.moreShorts;        // a refused/cancelled copy never leaves the progress bar stuck
       const forIntel = e.re ? d.intel.re === e.re : d.intel.running && !d.intel.re;
       const intel = forIntel
-        ? { ...d.intel, re: null, running: false, text: "", error: e.code === "E_CANCELLED" ? null : { code: e.code, he_message: e.he_message, technical } }
+        ? { ...d.intel, re: null, running: false, text: "", currentTitle: null, error: e.code === "E_CANCELLED" ? null : { code: e.code, he_message: e.he_message, technical } }
         : d.intel;
       const forAutoSetup = e.re ? d.autoSetup.re === e.re : d.autoSetup.running && !d.autoSetup.re;
       const autoSetup: AutoSetupView = forAutoSetup
@@ -341,6 +352,7 @@ export function reduce(s: AppData, e: Event): AppData {
             doneItems: null,
             totalItems: null,
             percent: null,
+            currentTitle: null,
             steps: d.autoSetup.steps.map((st) => (st.status === "running"
               ? { ...st, status: (e.code === "E_CANCELLED" ? "pending" : "error") as AutoSetupStep["status"], detail_he: e.code === "E_CANCELLED" ? "" : e.he_message }
               : st)),
@@ -362,11 +374,11 @@ export function engineDown(s: AppData, reason: string, logPath: string | null): 
   const modelsLoading = Object.fromEntries(Object.keys(s.modelsLoading).map((k) => [k, false]));
   const modelTest = Object.fromEntries(Object.entries(s.modelTest).map(([k, v]) => [k, v === "pending" ? null : v]));
   const intel = s.intel.running
-    ? { ...s.intel, re: null, running: false, text: "", error: { code: "E_ENGINE_DOWN", he_message: "המנוע נעצר באמצע הסנכרון. אפשר לנסות שוב.", technical: `engine ${reason}` } }
+    ? { ...s.intel, re: null, running: false, text: "", currentTitle: null, error: { code: "E_ENGINE_DOWN", he_message: "המנוע נעצר באמצע הסנכרון. אפשר לנסות שוב.", technical: `engine ${reason}` } }
     : s.intel;
   const autoSetup: AutoSetupView = s.autoSetup.running
     ? {
-        ...s.autoSetup, re: null, running: false, text: "", doneBytes: null, totalBytes: null, doneItems: null, totalItems: null, percent: null,
+        ...s.autoSetup, re: null, running: false, text: "", doneBytes: null, totalBytes: null, doneItems: null, totalItems: null, percent: null, currentTitle: null,
         steps: s.autoSetup.steps.map((st) => (st.status === "running" ? { ...st, status: "error", detail_he: "המנוע נעצר" } : st)),
         error: { code: "E_ENGINE_DOWN", he_message: "המנוע נעצר באמצע ההגדרה האוטומטית. אפשר לנסות שוב.", technical: `engine ${reason}` },
       }

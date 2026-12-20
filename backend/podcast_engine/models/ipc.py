@@ -483,6 +483,7 @@ class ModelDownloadEv(Ev):
     total_bytes: int
     file: str
     finished: bool = False
+    status: str = ""                         # Hebrew retry notice while the connection is re-established; "" once bytes flow again
 
 
 class WordOpt(Model):
@@ -715,6 +716,8 @@ class IntelligenceProgress(Ev):
     text_he: str
     index: int = 0
     total: int = 0
+    current_title: str | None = None    # title of the video being synced (video id until its metadata is fetched)
+    model: str | None = None            # the Gemini model in use right now (live)
 
 
 class IntelligenceDone(Ev):
@@ -757,6 +760,8 @@ class AutoSetupProgress(Ev):
     done_items: int | None = None
     total_items: int | None = None
     percent: int | None = None
+    current_title: str | None = None    # sync step: title of the video being synced
+    model: str | None = None            # the Gemini model in use right now (live, AI step)
     steps: list[AutoSetupStepView]
 
 

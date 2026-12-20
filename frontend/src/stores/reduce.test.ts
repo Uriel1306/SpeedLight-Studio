@@ -142,3 +142,13 @@ describe("live thoughts and the auto model", () => {
     expect(reduce(standalone, ev({ type: "error", job: null, re: null, code: "E_CANCELLED", he_message: "בוטל", retryable: false, details: {} })).modelDownload).toBeNull();
   });
 });
+
+describe("live active model", () => {
+  it("intelligence_progress and I_AUTO_MODEL update the budget's active model at once", () => {
+    const base = { ...initialData(), budget: { cap_ils: 0, spent_ils: 0, usd_to_ils: 3.7, calls: 0, active_model: "gemini-3.8-flash" } } as never;
+    const a = reduce(base, { type: "intelligence_progress", text_he: "x", index: 0, total: 0, model: "gemini-4-hydrogen" } as never);
+    expect(a.budget?.active_model).toBe("gemini-4-hydrogen");
+    const b = reduce(a, { type: "log", level: "info", code: "I_AUTO_MODEL", args: { model: "gemini-3.7-flash" } } as never);
+    expect(b.budget?.active_model).toBe("gemini-3.7-flash");
+  });
+});

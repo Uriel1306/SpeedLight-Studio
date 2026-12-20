@@ -74,8 +74,7 @@ def test_retry_with_exponential_backoff_then_success():
     c = Fake([TransportError(429), TransportError(503), TransportError(None, network=True), '{"n":7}'])
     assert c.generate("s", "u", Out).n == 7
     assert c.calls == 4 and len(c.sleeps) == 3
-    assert [round(s) for s in c.sleeps] == [1, 2, 4] or all(b > a for a, b in zip(c.sleeps, c.sleeps[1:]))
-    assert c.sleeps[0] >= 1.0 and c.sleeps[2] >= 4.0
+    assert c.sleeps[0] >= 1.0 and c.sleeps[1] >= 4.0 and c.sleeps[2] >= 4.0          # 429 starts at 1s; the 503 (2nd attempt) already waits 2*2s
 
 
 def test_retry_after_header_is_honoured():
@@ -631,3 +630,39 @@ def test_free_auto_rotates_immediately_on_long_retry_delay_without_sleeping():
     assert auto.generate("s", "u", Out, cache=False).n == 7
     assert gen_calls == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
     assert slept == [] and waits == []
+
+
+def test_overload_backoff_is_slower_than_a_plain_retry_and_the_per_call_watchdog_is_short():
+    from podcast_engine.intelligence import llm_client as lc
+
+    c = Fake([TransportError(503), '{"n":1}'])
+    c.generate("s", "u", Out)
+    assert 2.0 <= c.sleeps[0] <= 2.5 + 1e-9                                  # 503 starts at 2s (+ up to 25% jitter), not 1s
+    assert lc.HARD_CALL_SEC <= 60 and lc.HTTP_TIMEOUT_SEC <= 45
+
+
+def test_free_auto_announces_the_live_model_on_start_and_on_rotation():
+    from podcast_engine.intelligence import budget
+
+    class Inner:
+        def __init__(self, model):
+            self.model, self.calls, self.max_retries = model, 0, 5
+
+        def set_sleep(self, fn):
+            pass
+
+        def list_models(self, force_refresh=False):
+            return _models("gemini-3.8-flash", "gemini-3.7-flash")
+
+        def generate(self, system, user, schema, *, cache=True):
+            if self.model == "gemini-3.8-flash":
+                raise EngineError("E_API_RATE_LIMIT")
+            self.calls = 1
+            return schema(n=1)
+
+    seen: list[tuple[str, str | None]] = []
+    c = lc.FreeAutoClient(lambda m: Inner(m), seed_model="gemini-3.8-flash", on_model=lambda m: seen.append((m, budget.active_model())), pacing_sec=0)
+    c.set_sleep(lambda s: None)
+    assert c.generate("s", "u", Out).n == 1
+    # announced even when the first model equals the seed, and again at once on the fallback; the budget's active model is already the new one
+    assert seen == [("gemini-3.8-flash", "gemini-3.8-flash"), ("gemini-3.7-flash", "gemini-3.7-flash")]

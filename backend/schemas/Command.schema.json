@@ -2198,7 +2198,7 @@
           "title": "Assets Map Sha256"
         },
         "auto_free": {
-          "default": false,
+          "default": true,
           "title": "Auto Free",
           "type": "boolean"
         },

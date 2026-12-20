@@ -83,9 +83,9 @@ function TopBar() {
 }
 
 function StatusBar() {
-  const { workspace, choices, budget } = useApp();
+  const { workspace, choices, budget, job } = useApp();
   const ai = aiModeLabel(choices);
-  const active = budget?.active_model;
+  const active = budget?.active_model ?? job.autoModel;        // the model actually in use right now, not the saved default
   return (
     <footer data-testid="app-footer" className="flex h-7 shrink-0 items-center justify-between gap-4 border-t border-white/[0.05] bg-ink-900 px-4 text-[11px] text-slate-500">
       <span className="flex min-w-0 items-center gap-1.5 truncate" data-testid="status-workspace">
@@ -93,6 +93,7 @@ function StatusBar() {
       </span>
       <span data-testid="status-ai" className="shrink-0">{ai.kind === "model" ? <>מודל: <Bidi mono>{ai.text}</Bidi></> : <>{ai.text}{ai.kind === "free" && active && <> · <Bidi mono>{active}</Bidi></>}</>}</span>
       <span className="shrink-0">{COPYRIGHT}</span>
+      <span data-testid="status-version" dir="ltr" className="shrink-0 font-mono text-[10px] text-slate-600">v{__APP_VERSION__} · {__BUILD_DATE__}</span>
     </footer>
   );
 }

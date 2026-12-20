@@ -73,7 +73,7 @@ describe("KISS-5 inherit settings", () => {
     expect(loadChoices(s, "X").choices).toEqual(DEFAULT_CHOICES);
   });
   it("run settings: shorts off means zero counts; the privacy switch is never sent", () => {
-    const r = toRunSettings({ ...DEFAULT_CHOICES, mode: "auto", shortsOn: false, model: "gemini-3.8-pro" });
+    const r = toRunSettings({ ...DEFAULT_CHOICES, autoFree: false, mode: "auto", shortsOn: false, model: "gemini-3.8-pro" });
     expect(r.shorts).toMatchObject({ min_count: 0, max_count: 0 });
     expect(r.llm).toEqual({ provider: "gemini", model: "gemini-3.8-pro" });
     expect(r).not.toHaveProperty("allow_cloud");
