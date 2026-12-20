@@ -47,7 +47,7 @@ export function AutoSetupCard() {
           <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
             <span role="status" data-testid="auto-setup-progress" className="font-medium text-slate-200">
               {autoSetup.running
-                ? `${autoSetup.stepIndex}/4 · ${autoSetup.text || "מתחיל…"}${autoSetup.step === "insights" && budget?.active_model ? ` · ${budget.active_model}` : ""}`
+                ? `${autoSetup.stepIndex}/4 · ${autoSetup.text || "מתחיל…"}${autoSetup.step === "insights" && (autoSetup.activeModel ?? budget?.active_model) ? ` · ${autoSetup.activeModel ?? budget?.active_model}` : ""}`
                 : done
                   ? done.he_message
                   : autoSetup.error?.he_message ?? ""}
@@ -70,7 +70,7 @@ export function AutoSetupCard() {
           {bytePct != null && <Progress percent={bytePct} tone="info" />}
 
           {autoSetup.running && autoSetup.step === "sync" && autoSetup.currentTitle && autoSetup.totalItems != null && autoSetup.totalItems > 0 && (
-            <SyncLive testId="auto-setup-sync-live" current={Math.min(autoSetup.totalItems, (autoSetup.doneItems ?? 0) + 1)} total={autoSetup.totalItems} title={autoSetup.currentTitle} />
+            <SyncLive testId="auto-setup-sync-live" current={Math.min(autoSetup.totalItems, (autoSetup.doneItems ?? 0) + 1)} total={autoSetup.totalItems} title={autoSetup.currentTitle} stage={autoSetup.itemStage} percent={autoSetup.itemPercent} model={autoSetup.activeModel} />
           )}
 
           <ol data-testid="auto-setup-steps" className="space-y-1.5">
@@ -84,7 +84,7 @@ export function AutoSetupCard() {
                     <span>{st.label_he}</span>
                   </span>
                   <span className="flex items-center gap-2">
-                    {st.detail_he && <span className="text-slate-400">{st.detail_he}</span>}
+                    {st.detail_he && stepLivePct == null && <span className="text-slate-400">{st.detail_he}</span>}{/* a running sync step's live line is already in the header: never twice in one row */}
                     {stepLivePct != null ? <Badge tone="info"><Bidi mono>{`${stepLivePct}%`}</Bidi></Badge> : <Badge tone={m.tone}>{m.label}</Badge>}
                   </span>
                   {stepLivePct != null && (

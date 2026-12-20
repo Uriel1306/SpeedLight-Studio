@@ -640,13 +640,25 @@ class Engine:
             from ..intelligence import budget
 
             cur_title = {"v": ""}
+            live: dict = {"stage": None, "pct": None, "model": None, "last": ("", 0, 0)}
 
             def on_title(t: str) -> None:
                 cur_title["v"] = t
 
             def progress(text: str, i: int = 0, n: int = 0) -> None:
+                live["last"] = (text, i, n)
                 self.emit("intelligence_progress", re=c.id, text_he=text, index=i, total=n, current_title=cur_title["v"] or None,
-                          model=budget.active_model())
+                          model=budget.active_model(), item_stage=live["stage"], item_percent=live["pct"], active_model=live["model"])
+
+            def on_item(stage: str, pct: int, mdl: str | None) -> None:
+                """Per-video sub-stage (separate from the playlist counter); re-emits the last overall line with the live fields."""
+                live.update(stage=stage or None, pct=pct if stage else None, model=mdl)
+                progress(*live["last"])
+
+            def on_ai(t: str) -> None:
+                mdl = budget.active_model()
+                live.update(stage="מנתח סגנון", pct=None, model=mdl)
+                progress(t)
 
             ch.ci_dir()                                     # auto-create `profiles/channel_intelligence/` before the sync touches it
 
@@ -656,13 +668,13 @@ class Engine:
                 warns: list[str] = []
                 try:
                     if c.force_refresh_metadata:
-                        n = channel_scrape.backfill_metadata(force=True, cancel=token, on_progress=progress, on_title=on_title)
+                        n = channel_scrape.backfill_metadata(force=True, cancel=token, on_progress=progress, on_title=on_title, on_item=on_item)
                         self._emit_catalog(c)
                         self.emit("intelligence_done", re=c.id, he_message=f"רועננו נתוני {n} סרטונים", up_to_date=False, new=0, failed=0, written=[], warnings=[], errors=[])
                         return
                     if not c.insights_only:
-                        res = channel_scrape.sync(cancel=token, on_progress=progress, on_title=on_title)
-                        channel_scrape.backfill_metadata(cancel=token, on_progress=progress, on_title=on_title)      # completes items scraped before the current metadata version
+                        res = channel_scrape.sync(cancel=token, on_progress=progress, on_title=on_title, on_item=on_item)
+                        channel_scrape.backfill_metadata(cancel=token, on_progress=progress, on_title=on_title, on_item=on_item)      # completes items scraped before the current metadata version
                     if c.insights_only or res["new"] > 0:
                         client = self._intel_client()
                         if client is None:
@@ -671,12 +683,12 @@ class Engine:
                             if hasattr(client, "set_sleep"):
                                 client.set_sleep(token.sleep)
                             if hasattr(client, "on_wait"):
-                                client.on_wait = lambda t: progress(t)
+                                client.on_wait = lambda t: on_ai(t)
                             budget.set_active_model(getattr(client, "model", None) or None)
                             if hasattr(client, "on_switch"):
                                 client.on_switch = lambda mdl: (budget.set_active_model(mdl), progress(f"עובר למודל {mdl}"))
                             try:
-                                written = channel_style.synthesize(client, lambda t: progress(t), cancel=token)
+                                written = channel_style.synthesize(client, on_ai, cancel=token)
                             except Cancelled:
                                 raise
                             except EngineError as e:                   # the scraped data is safe; only the guides are stale
@@ -689,6 +701,7 @@ class Engine:
                     self.emit("intelligence_done", re=c.id, he_message=msg, up_to_date=bool(res.get("up_to_date")), new=int(res["new"]), failed=int(res["failed"]),
                               written=written, warnings=warns, errors=list(res.get("errors") or []))
                 finally:
+                    live.update(stage=None, pct=None, model=None)
                     self._emit_intelligence(c)
                     self._emit_budget(c)
                     self._emit_catalog(c)
@@ -726,13 +739,15 @@ class Engine:
 
             def emit_step(sid: str, idx: int, text_he: str, done_bytes: int | None = None, total_bytes: int | None = None,
                           done_items: int | None = None, total_items: int | None = None, percent: int | None = None,
-                          current_title: str | None = None) -> None:
+                          current_title: str | None = None, item_stage: str | None = None, item_percent: int | None = None,
+                          active_model: str | None = None) -> None:
                 from ..intelligence import budget as _budget
 
                 self.emit("auto_setup_progress", re=c.id, step=sid, step_index=idx, total_steps=len(steps),
                           text_he=text_he, done_bytes=done_bytes, total_bytes=total_bytes,
                           done_items=done_items, total_items=total_items, percent=percent, current_title=current_title or None,
-                          model=_budget.active_model() if sid == "insights" else None, steps=snap())
+                          model=_budget.active_model() if sid == "insights" else None,
+                          item_stage=item_stage, item_percent=item_percent, active_model=active_model, steps=snap())
 
             ch.ci_dir()
 
@@ -832,18 +847,25 @@ class Engine:
                         emit_step("sync", 3, s3["detail_he"])
                     else:
                         sync_title = {"v": ""}
+                        sync_live: dict = {"stage": None, "pct": None, "model": None, "last": ("", 0, 0)}
 
                         def on_sync_title(t: str) -> None:
                             sync_title["v"] = t
 
                         def on_sync_prog(t: str, i: int = 0, n: int = 0) -> None:
+                            sync_live["last"] = (t, i, n)
                             pct = min(100, max(0, round(i * 100 / n))) if n > 0 else 0
                             s3["detail_he"] = t
-                            emit_step("sync", 3, t, done_items=i if n > 0 else None, total_items=n if n > 0 else None, percent=pct, current_title=sync_title["v"])
+                            emit_step("sync", 3, t, done_items=i if n > 0 else None, total_items=n if n > 0 else None, percent=pct, current_title=sync_title["v"],
+                                      item_stage=sync_live["stage"], item_percent=sync_live["pct"], active_model=sync_live["model"])
+
+                        def on_sync_item(stage: str, pct: int, mdl: str | None) -> None:
+                            sync_live.update(stage=stage or None, pct=pct if stage else None, model=mdl)
+                            on_sync_prog(*sync_live["last"])
 
                         try:
-                            sync_res = channel_scrape.sync(cancel=token, on_progress=on_sync_prog, on_title=on_sync_title)
-                            channel_scrape.backfill_metadata(cancel=token, on_progress=on_sync_prog, on_title=on_sync_title)
+                            sync_res = channel_scrape.sync(cancel=token, on_progress=on_sync_prog, on_title=on_sync_title, on_item=on_sync_item)
+                            channel_scrape.backfill_metadata(cancel=token, on_progress=on_sync_prog, on_title=on_sync_title, on_item=on_sync_item)
                             synced_new = int(sync_res.get("new", 0))
                             synced_youtube = int(sync_res.get("youtube", 0))
                             synced_tiktok = int(sync_res.get("tiktok", 0))
@@ -887,15 +909,19 @@ class Engine:
                         ai_err: EngineError | None = None
                         if hasattr(client, "set_sleep"):
                             client.set_sleep(token.sleep)
-                        if hasattr(client, "on_wait"):
-                            client.on_wait = lambda t: emit_step("insights", 4, t)
                         from ..intelligence import budget as _bd
+
+                        def ai_emit(t: str) -> None:           # every AI line carries the sub-stage + the exact active model id
+                            emit_step("insights", 4, t, item_stage="מנתח סגנון", active_model=_bd.active_model())
+
+                        if hasattr(client, "on_wait"):
+                            client.on_wait = ai_emit
 
                         _bd.set_active_model(getattr(client, "model", None) or None)
                         if hasattr(client, "on_switch"):
-                            client.on_switch = lambda mdl: (_bd.set_active_model(mdl), emit_step("insights", 4, f"עובר למודל {mdl}"))
+                            client.on_switch = lambda mdl: (_bd.set_active_model(mdl), ai_emit(f"עובר למודל {mdl}"))
                         try:
-                            written = channel_style.synthesize(client, lambda t: emit_step("insights", 4, t), cancel=token)
+                            written = channel_style.synthesize(client, ai_emit, cancel=token)
                         except Cancelled:
                             raise
                         except EngineError as e:
@@ -910,7 +936,7 @@ class Engine:
                         if ai_err is None or ai_err.code not in ("E_BUDGET_CAP_REACHED", "E_LOCAL_ONLY", "E_API_KEY_MISSING", "E_API_AUTH", "E_API_DAILY_QUOTA"):
                             token.check("auto_setup")
                             try:
-                                rate_res = channel_style.rate_catalog(client, lambda t: emit_step("insights", 4, t), cancel=token)
+                                rate_res = channel_style.rate_catalog(client, ai_emit, cancel=token)
                                 rated_count = int(rate_res.get("rated", 0))
                             except Cancelled:
                                 raise

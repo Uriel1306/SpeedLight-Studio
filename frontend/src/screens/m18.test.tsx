@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../App";
+import { SyncLive } from "../components/common/ui";
 import { bootSettled, SPLASH_FADE_MS, SPLASH_MAX_MS, SPLASH_MIN_MS } from "../components/common/Splash";
 import { actions, nav, useApp } from "../stores/app";
 import { DEFAULT_CHOICES } from "../stores/setup";
@@ -1225,5 +1226,17 @@ describe("live model badges + prices", () => {
     expect(screen.getByText("כתוביות פתיח טיזר (SRT)")).toBeInTheDocument();
     expect(screen.getByText("כתוביות מעוצבות לפתיח")).toBeInTheDocument();
     expect(screen.getByText("CustomNotes.txt")).toBeInTheDocument();
+  });
+});
+
+describe("SyncLive", () => {
+  it("is one pulsing line (no skeleton bars) with stage, percent and model, and drops them when absent", () => {
+    const { container, rerender } = render(<SyncLive current={1} total={19} title="סרטון" stage="מנתח עם AI" percent={65} model="gemini-3.8-flash" />);
+    expect(container.querySelector(".skeleton")).toBeNull();
+    const line = screen.getByTestId("sync-live-title");
+    expect(line.className).toContain("animate-pulse");
+    expect(line.textContent).toBe('מסנכרן (1/19): "סרטון" — מנתח עם AI (65%) · gemini-3.8-flash');
+    rerender(<SyncLive current={1} total={19} title="סרטון" />);
+    expect(screen.getByTestId("sync-live-title").textContent).toBe('מסנכרן (1/19): "סרטון"');
   });
 });

@@ -457,3 +457,28 @@ def test_guides_are_weighted_by_rating_and_ideas_get_the_playbook_editor_prompt_
     sty.generate_ideas(Spy(), p, NS(sentences=[NS(text="משפט")] * 3), Decisions(keeps=[], shorts=[], chapters=[]))
     u = seen["user"]
     assert "הוק חזק" in u and "הנחיה אישית של העורכת" in u and "איך לחשוב כעורך" in u
+
+
+def test_sync_emits_item_stage_percent_and_the_asr_model_id_per_video(monkeypatch):
+    from podcast_engine.core import paths
+
+    ch.save_sources([TT])
+    events: list[tuple[str, int, str | None]] = []
+
+    def runner(cmd, **kw):
+        folder = __import__("pathlib").Path(cmd[cmd.index("-o") + 1]).parent
+        if "--write-subs" in cmd:
+            return res(json.dumps({"title": "כותרת", "view_count": 9, "duration": 20, "webpage_url": cmd[-1]}))    # no subtitles -> audio + whisper tier
+        (folder / "audio.m4a").write_bytes(b"x")
+        return res("")
+
+    listing = json.dumps({"itemList": [{"id": "1", "author": {"uniqueId": "a"}}], "hasMore": False})
+    monkeypatch.setattr(paths, "resolve_asr_model", lambda name=paths.MODEL_NAME: __import__("pathlib").Path("."))
+    cs.sync(runner=runner, transcribe=lambda a, w, c, b: ([{"text": "טקסט"}], 1.0), sleep=lambda s: None, fetch=lambda u: listing,
+            on_item=lambda stage, pct, mdl: events.append((stage, pct, mdl)))
+    stages = [e[0] for e in events]
+    assert [s for s in stages if s] == ["שולף רשימת סרטונים", "שולף מטא-דאטה", "מוריד אודיו", "מתמלל", "שומר"]
+    assert all(0 <= p <= 100 for _, p, _m in events)
+    assert [e for e in events if e[0] == "מתמלל"][0][2] == paths.MODEL_NAME          # the exact local model id
+    assert all(m is None for s, _p, m in events if s != "מתמלל")
+    assert events[-1] == ("", 0, None)                                              # cleared when the run finishes

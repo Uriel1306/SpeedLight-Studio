@@ -409,3 +409,38 @@ def test_manual_download_emits_retry_status_then_clears(monkeypatch):
     notices = [x for x in evs if x.get("status") == retry]
     assert len(notices) == 1 and notices[0]["done_bytes"] == 10 and notices[0]["total_bytes"] == 100
     assert evs[-1]["finished"] is True and not evs[-1].get("status")
+
+
+def test_auto_setup_sync_step_forwards_item_stage_percent_model_and_clears_them(isolated_home, monkeypatch):
+    man = md.load_manifest(paths.bundled_profiles_dir() / "asr_model_manifest.json")
+    dest = paths.app_dirs().models / man.name.replace("/", "--")
+    dest.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(paths, "resolve_asr_model", lambda name=paths.MODEL_NAME: dest)
+    monkeypatch.setattr(md, "is_complete", lambda *a, **k: True)
+    ch.save_sources(["https://www.youtube.com/playlist?list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I"])
+
+    def fake_sync(*, cancel=None, on_progress=None, on_item=None, **kw):
+        on_progress("מסנכרן סרטון 1/2 (0%)...", 0, 2)
+        on_item("מתמלל", 65, "whisper-test-model")
+        on_item("", 0, None)
+        return {"up_to_date": False, "new": 2, "youtube": 2, "tiktok": 0, "failed": 0, "errors": [], "he_message": "נוספו 2"}
+
+    monkeypatch.setattr(cs, "sync", fake_sync)
+    monkeypatch.setattr(cs, "backfill_metadata", lambda **kw: 0)
+    out: list[dict] = []
+    eng = Engine(out.append)
+    eng.keys["gemini"] = None
+    eng.handle(m.FullAutoSetup(id="auto-item"))
+    _wait(out, "auto_setup_done")
+    sync_evs = [e for e in out if e.get("type") == "auto_setup_progress" and e.get("step") == "sync"]
+    live = [e for e in sync_evs if e.get("item_stage") == "מתמלל"]
+    assert live and live[0]["item_percent"] == 65 and live[0]["active_model"] == "whisper-test-model"
+    after = sync_evs[sync_evs.index(live[-1]) + 1:]
+    assert after and all(e.get("item_stage") is None and e.get("active_model") is None for e in after)      # cleared with the next event
+
+
+def test_new_progress_fields_are_optional_for_existing_callers():
+    e1 = m.IntelligenceProgress(text_he="x")
+    e2 = m.AutoSetupProgress(step="sync", step_index=3, text_he="x", steps=[])
+    for e in (e1, e2):
+        assert e.item_stage is None and e.item_percent is None and e.active_model is None

@@ -150,17 +150,13 @@ export function Skeleton({ className = "", lines = 0, testId }: { className?: st
   return <div aria-hidden="true" data-testid={testId} className={`skeleton rounded-md ${className}`} />;
 }
 
-/** Live playlist-sync status: counter + current video title (truncated) and 1-3 pulsing placeholder rows (the shared `.skeleton` shimmer). */
-export function SyncLive({ current, total, title, testId = "sync-live" }: { current: number; total: number; title: string; testId?: string }) {
-  const rows = Math.max(1, Math.min(3, total - current + 1));
+/** Live playlist-sync status: one pulsing line — counter, current video title, live sub-stage + its 0-100 %, and the exact active model id. */
+export function SyncLive({ current, total, title, stage, percent, model, testId = "sync-live" }: { current: number; total: number; title: string; stage?: string | null; percent?: number | null; model?: string | null; testId?: string }) {
+  const live = stage ? ` — ${stage}${percent != null ? ` (${percent}%)` : ""}` : "";
+  const text = `מסנכרן (${current}/${total}): "${title}"${live}${model ? ` · ${model}` : ""}`;
   return (
-    <div data-testid={testId} className="space-y-2">
-      <p data-testid={`${testId}-title`} className="truncate text-[12px] text-slate-300" title={title}>
-        {`מסנכרן (${current}/${total}): "${title}"`}
-      </p>
-      <div aria-hidden="true" data-testid={`${testId}-skeleton`} className="space-y-1.5">
-        {Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton h-8 w-full rounded-md" />)}
-      </div>
+    <div data-testid={testId}>
+      <p data-testid={`${testId}-title`} className="animate-pulse truncate text-[12px] text-slate-300" title={text}>{text}</p>
     </div>
   );
 }

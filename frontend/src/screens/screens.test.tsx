@@ -1268,14 +1268,30 @@ describe("More Shorts for a finished episode (M17)", () => {
       const syncRow = within(card).getByTestId("auto-setup-step-sync");
       expect(syncRow.textContent).toContain("40%");
       expect(within(syncRow).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
-      // live title + skeleton rows only while syncing
+      // live title (pulsing text, no skeleton bars) only while syncing
       await emit({
         type: "auto_setup_progress", re: reqId, step: "sync", step_index: 3, total_steps: 4,
         text_he: "מסנכרן סרטון 3/5 (40%)...", done_items: 2, total_items: 5, percent: 40, current_title: "כותרת הסרטון",
         steps: [{ id: "sync", label_he: "סנכרון פלייליסטים מ-YouTube ו-TikTok", status: "running", detail_he: "" }],
       });
       expect(within(card).getByTestId("auto-setup-sync-live-title").textContent).toBe('מסנכרן (3/5): "כותרת הסרטון"');
-      expect(within(card).getByTestId("auto-setup-sync-live-skeleton").querySelectorAll(".skeleton").length).toBeGreaterThan(0);
+      expect(card.querySelector(".skeleton")).toBeNull();
+      expect(within(card).getByTestId("auto-setup-sync-live-title").className).toContain("animate-pulse");
+      // live sub-stage + per-video % + exact active model on the same line; the sync row never repeats the header text
+      await emit({
+        type: "auto_setup_progress", re: reqId, step: "sync", step_index: 3, total_steps: 4,
+        text_he: "מסנכרן סרטון 3/5 (40%)...", done_items: 2, total_items: 5, percent: 40, current_title: "כותרת הסרטון",
+        item_stage: "מתמלל", item_percent: 65, active_model: "ivrit-ai/whisper-large-v3-turbo-ct2",
+        steps: [{ id: "sync", label_he: "סנכרון פלייליסטים מ-YouTube ו-TikTok", status: "running", detail_he: "מסנכרן סרטון 3/5 (40%)..." }],
+      });
+      expect(within(card).getByTestId("auto-setup-sync-live-title").textContent).toBe('מסנכרן (3/5): "כותרת הסרטון" — מתמלל (65%) · ivrit-ai/whisper-large-v3-turbo-ct2');
+      expect(within(within(card).getByTestId("auto-setup-step-sync")).queryByText("מסנכרן סרטון 3/5 (40%)...")).toBeNull();
+      await emit({
+        type: "auto_setup_progress", re: reqId, step: "sync", step_index: 3, total_steps: 4,
+        text_he: "מסנכרן סרטון 3/5 (40%)...", done_items: 2, total_items: 5, percent: 40, current_title: "כותרת הסרטון",
+        steps: [{ id: "sync", label_he: "סנכרון פלייליסטים מ-YouTube ו-TikTok", status: "running", detail_he: "" }],
+      });
+      expect(within(card).getByTestId("auto-setup-sync-live-title").textContent).toBe('מסנכרן (3/5): "כותרת הסרטון"');   // live fields cleared with the next event
 
       // 2) E_PROTOCOL with technical_detail=null still exposes details in ErrorBanner and copies it
       await emit({

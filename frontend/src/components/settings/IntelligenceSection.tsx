@@ -80,7 +80,7 @@ export function IntelligenceSection() {
         </span>
       </div>
       {intel.running && intel.currentTitle && (intel.total ?? 0) > 0 && (
-        <SyncLive testId="intel-sync-live" current={Math.min(intel.total ?? 0, (intel.index ?? 0) + 1)} total={intel.total ?? 0} title={intel.currentTitle} />
+        <SyncLive testId="intel-sync-live" current={Math.min(intel.total ?? 0, (intel.index ?? 0) + 1)} total={intel.total ?? 0} title={intel.currentTitle} stage={intel.itemStage} percent={intel.itemPercent} model={intel.activeModel} />
       )}
       {intel.error && !intel.running && <ErrorBanner testId="intel-error" code={intel.error.code} message={intel.error.he_message} technical={intel.error.technical} onRetry={() => void intelligence.sync(false)} />}
       {intel.done && intel.done.failed > 0 && intel.done.new === 0 && !intel.running && (

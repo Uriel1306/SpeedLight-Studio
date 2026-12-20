@@ -543,9 +543,12 @@ export type Ts35 = string | null;
 export type Type35 = "budget_status";
 export type UsdToIls = number;
 export type V35 = number;
+export type ActiveModel1 = string | null;
 export type CurrentTitle = string | null;
 export type Id39 = string | null;
 export type Index1 = number;
+export type ItemPercent = number | null;
+export type ItemStage = string | null;
 export type Job36 = string | null;
 export type Model = string | null;
 export type Re36 = string | null;
@@ -578,10 +581,13 @@ export type Text2 = string;
 export type Ts38 = string | null;
 export type Type38 = "intelligence_file";
 export type V38 = number;
+export type ActiveModel2 = string | null;
 export type CurrentTitle1 = string | null;
 export type DoneBytes1 = number | null;
 export type DoneItems = number | null;
 export type Id42 = string | null;
+export type ItemPercent1 = number | null;
+export type ItemStage1 = string | null;
 export type Job39 = string | null;
 export type Model1 = string | null;
 export type Percent1 = number | null;
@@ -1326,9 +1332,12 @@ export interface BudgetStatusEv {
   v: V35;
 }
 export interface IntelligenceProgress {
+  active_model: ActiveModel1;
   current_title: CurrentTitle;
   id: Id39;
   index: Index1;
+  item_percent: ItemPercent;
+  item_stage: ItemStage;
   job: Job36;
   model: Model;
   re: Re36;
@@ -1365,10 +1374,13 @@ export interface IntelligenceFileEv {
   v: V38;
 }
 export interface AutoSetupProgress {
+  active_model: ActiveModel2;
   current_title: CurrentTitle1;
   done_bytes: DoneBytes1;
   done_items: DoneItems;
   id: Id42;
+  item_percent: ItemPercent1;
+  item_stage: ItemStage1;
   job: Job39;
   model: Model1;
   percent: Percent1;

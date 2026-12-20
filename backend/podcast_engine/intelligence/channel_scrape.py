@@ -274,7 +274,18 @@ def _fill(primary: dict, fallback: dict) -> dict:
     return {**primary, **{k: v for k, v in fallback.items() if primary.get(k) in (None, [], "") and v not in (None, [], "")}}
 
 
-def _youtube_item(vid: str, cancel, runner, fetch: Callable[[str], str] = _http_get) -> dict:
+ItemCb = Callable[[str, int, "str | None"], None]       # (Hebrew sub-stage, 0-100 percent of the current video, active model id or None)
+
+
+def _asr_model_id() -> str:
+    from ..core import paths
+
+    return paths.MODEL_NAME
+
+
+def _youtube_item(vid: str, cancel, runner, fetch: Callable[[str], str] = _http_get, *, on_item: ItemCb | None = None) -> dict:
+    if on_item:
+        on_item("שולף מטא-דאטה", 10, None)
     cmd = [*_base(), "--skip-download", "--dump-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20",
            *_YT_ARGS, "--", f"https://www.youtube.com/watch?v={vid}"]
     res = runner(cmd, cancel=cancel, timeout=120, check=False, stage="intelligence")
@@ -290,8 +301,10 @@ def _youtube_item(vid: str, cancel, runner, fetch: Callable[[str], str] = _http_
             "url": d.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}"}
 
 
-def _tiktok_item(entry: dict, cancel, runner, transcribe: Callable, download_image: Callable[[str], bytes] | None = None) -> dict:
+def _tiktok_item(entry: dict, cancel, runner, transcribe: Callable, download_image: Callable[[str], bytes] | None = None, on_item: ItemCb | None = None) -> dict:
     vid, url = entry["id"], entry.get("url") or ""
+    step = on_item or (lambda *_: None)
+    step("שולף מטא-דאטה", 10, None)
     tmp = Path(tempfile.mkdtemp(prefix="ci_tt_"))
     try:
         cmd = [*_base(), "--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "he,iw", "--sub-format", "vtt/srt/best",
@@ -312,12 +325,14 @@ def _tiktok_item(entry: dict, cancel, runner, transcribe: Callable, download_ima
             from ..workspace import shorts_library as lib
 
             if transcribe is not lib.transcribe_clip or paths.resolve_asr_model() is not None:
+                step("מוריד אודיו", 40, None)
                 a = [*_base(), *_ffmpeg_args(), "-f", "ba/b", "--no-playlist", "--no-warnings", "--no-config", "--max-filesize", "60M", "--socket-timeout", "20",
                      "-o", str(tmp / "audio.%(ext)s"), "--", url]
                 r2 = runner(a, cancel=cancel, timeout=180, check=False, stage="intelligence")
                 audio = next((p for p in tmp.glob("audio.*") if p.suffix.lower() not in (".part", ".ytdl")), None)
                 if r2.returncode != 0 or audio is None:
                     raise EngineError("E_DOWNLOAD_BLOCKED", details={"technical": r2.stderr.decode("utf-8", "replace")[-300:]})
+                step("מתמלל", 65, _asr_model_id())
                 try:
                     words, _ = transcribe(audio, tmp, cancel, 1)
                     text, src = " ".join(w["text"] for w in words), "whisper"
@@ -354,7 +369,7 @@ def _tiktok_meta_map(fetch: Callable[[str], str]) -> dict[str, dict]:
 
 def backfill_metadata(*, force: bool = False, cancel: CancelToken | None = None, on_progress: Callable[[str, int, int], None] | None = None, runner: Callable = run,
                       on_title: Callable[[str], None] | None = None, fetch: Callable[[str], str] = _http_get, transcribe: Callable | None = None, sleep: Callable[[float], None] = time.sleep,
-                      download_image: Callable[[str], bytes] | None = None) -> int:
+                      download_image: Callable[[str], bytes] | None = None, on_item: ItemCb | None = None) -> int:
     """Complete / refresh the metadata of EXISTING catalog items (views, likes, comments, dates, duration, thumbnail, top comments). `force` = every item,
     otherwise only those scraped before `META_VERSION` or TikTok items missing a local cached thumbnail. TikTok items whose transcript is empty also get it now. Transcripts that exist, `editor_*` and
     `ai_*` fields are never touched. -> items processed."""
@@ -388,11 +403,13 @@ def backfill_metadata(*, force: bool = False, cancel: CancelToken | None = None,
         vid = it["id"]
         url = it.get("url") or (f"https://www.youtube.com/watch?v={vid}" if plat == "youtube" else "")
         fields: dict = {}
+        if on_item:
+            on_item("שולף מטא-דאטה", 10, None)
         try:
             if plat == "tiktok":
                 fields = dict(tt.get(vid) or {})
                 if no_text(plat, it):                           # fill ONLY an empty transcript (subtitles, else local Whisper)
-                    full = _tiktok_item({"id": vid, "url": url, "title": it.get("title") or "", "meta": fields}, cancel, runner, transcribe, download_image=dl)
+                    full = _tiktok_item({"id": vid, "url": url, "title": it.get("title") or "", "meta": fields}, cancel, runner, transcribe, download_image=dl, on_item=on_item)
                     fields = {k: v for k, v in full.items() if k not in ("id", "title", "url")}
                 elif (not fields or (needs_thumb(plat, it) and not fields.get("thumbnail_url"))) and url:
                     res = runner([*_base(), "--skip-download", "--dump-json", "--no-playlist", "--no-warnings", "--no-config", "--socket-timeout", "20",
@@ -435,11 +452,15 @@ def backfill_metadata(*, force: bool = False, cancel: CancelToken | None = None,
             fields["meta_v"] = META_VERSION
         elif it.get("meta_v") != META_VERSION:
             fields["meta_tries"] = (it.get("meta_tries") or 0) + 1
+        if on_item:
+            on_item("שומר", 95, None)
         ch.update_catalog_item(plat, vid, fields)
         if plat == "tiktok" and n < len(todo) and "transcript" in fields:
             sleep(random.uniform(*TT_JITTER))
     if on_title:
         on_title("")
+    if on_item:
+        on_item("", 0, None)
     if on_progress:
         on_progress(f"רועננו נתוני {len(todo)}/{len(todo)} סרטונים (100%)", len(todo), len(todo))
     return len(todo)
@@ -447,7 +468,7 @@ def backfill_metadata(*, force: bool = False, cancel: CancelToken | None = None,
 
 def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, int], None] | None = None, runner: Callable = run,
          on_title: Callable[[str], None] | None = None, transcribe: Callable | None = None, sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None,
-         fetch: Callable[[str], str] = _http_get, download_image: Callable[[str], bytes] | None = None) -> dict:
+         fetch: Callable[[str], str] = _http_get, download_image: Callable[[str], bytes] | None = None, on_item: ItemCb | None = None) -> dict:
     """-> {up_to_date, new, youtube, tiktok, failed, errors, he_message}. Raises `Cancelled` (state already checkpointed)."""
     from ..workspace import shorts_library as lib
 
@@ -479,6 +500,8 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
         if cancel:
             cancel.check("intelligence")
         say(f"סורק {idx}/{num_sources} פלייליסטים ({round((idx - 1) * 100 / num_sources)}%)...", idx - 1, num_sources)
+        if on_item:
+            on_item("שולף רשימת סרטונים", round((idx - 1) * 100 / num_sources), None)
         try:
             plat, url = ch.normalize_url(url)
             entries = list_playlist(url, cancel, runner, fetch)
@@ -521,7 +544,7 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
                 on_title(str(e.get("title") or e["id"]))          # live title (the video id until its metadata is fetched)
             say(f"מסנכרן סרטון {n}/{total} ({round((n - 1) * 100 / total)}%)...", n - 1, total)
             try:
-                item = _youtube_item(e["id"], cancel, runner, fetch) if plat == "youtube" else _tiktok_item(e, cancel, runner, transcribe, download_image=dl)
+                item = _youtube_item(e["id"], cancel, runner, fetch, on_item=on_item) if plat == "youtube" else _tiktok_item(e, cancel, runner, transcribe, download_image=dl, on_item=on_item)
             except Cancelled:
                 raise
             except Exception as ex:                          # noqa: BLE001 — one bad video never aborts the batch
@@ -534,6 +557,8 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
                 ch.write_state(state)
                 say(f"סונכרנו {n}/{total} סרטונים ({round(n * 100 / total)}%)...", n, total)
                 continue
+            if on_item:
+                on_item("שומר", 95, None)
             ch.append_catalog(plat, item)                     # checkpoint: catalog first, then the id -> a crash in between only re-fetches one item
             st["seen_video_ids"] = [*st.get("seen_video_ids", []), e["id"]]
             st.get("failed", {}).pop(e["id"], None)
@@ -545,6 +570,8 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
                 sleep(rng.uniform(*TT_JITTER))
     if on_title:
         on_title("")
+    if on_item:
+        on_item("", 0, None)
     added = done["youtube"] + done["tiktok"]
     if added == 0 and failed > 0 and listing_failed == 0:           # only individual videos skipped/blocked, every playlist was read: a warning, not a failure
         msg = f"הושלם · 0 חדשים, {failed} דולג" + ("ו" if failed > 1 else "")

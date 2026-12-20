@@ -152,3 +152,19 @@ describe("live active model", () => {
     expect(b.budget?.active_model).toBe("gemini-3.7-flash");
   });
 });
+
+describe("live item stage / percent / active model", () => {
+  const steps = [{ id: "sync", label_he: "סנכרון", status: "running", detail_he: "" }];
+  it("is stored from auto_setup_progress and intelligence_progress, then cleared on done / error", () => {
+    const a = reduce(initialData(), { type: "auto_setup_progress", re: "s1", step: "sync", step_index: 3, total_steps: 4, text_he: "x", current_title: "t", item_stage: "מתמלל", item_percent: 65, active_model: "whisper-x", steps } as never);
+    expect([a.autoSetup.itemStage, a.autoSetup.itemPercent, a.autoSetup.activeModel]).toEqual(["מתמלל", 65, "whisper-x"]);
+    const aDone = reduce(a, { type: "auto_setup_done", ok: true, he_message: "ok", steps } as never);
+    expect([aDone.autoSetup.itemStage, aDone.autoSetup.itemPercent, aDone.autoSetup.activeModel]).toEqual([null, null, null]);
+    const aErr = reduce(a, { type: "error", job: null, re: "s1", code: "E_CANCELLED", he_message: "בוטל", retryable: false, details: {} } as never);
+    expect([aErr.autoSetup.itemStage, aErr.autoSetup.itemPercent, aErr.autoSetup.activeModel]).toEqual([null, null, null]);
+    const i = reduce(initialData(), { type: "intelligence_progress", text_he: "x", index: 1, total: 3, item_stage: "מנתח סגנון", item_percent: 40, active_model: "gemini-3.8-flash" } as never);
+    expect([i.intel.itemStage, i.intel.itemPercent, i.intel.activeModel]).toEqual(["מנתח סגנון", 40, "gemini-3.8-flash"]);
+    const iDone = reduce(i, { type: "intelligence_done", he_message: "ok", up_to_date: false, new: 0, failed: 0, written: [], warnings: [], errors: [] } as never);
+    expect([iDone.intel.itemStage, iDone.intel.itemPercent, iDone.intel.activeModel]).toEqual([null, null, null]);
+  });
+});

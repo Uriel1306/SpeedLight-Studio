@@ -493,6 +493,18 @@
     "AutoSetupProgress": {
       "additionalProperties": false,
       "properties": {
+        "active_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Model"
+        },
         "current_title": {
           "anyOf": [
             {
@@ -540,6 +552,30 @@
           ],
           "default": null,
           "title": "Id"
+        },
+        "item_percent": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item Percent"
+        },
+        "item_stage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item Stage"
         },
         "job": {
           "anyOf": [
@@ -2139,6 +2175,18 @@
     "IntelligenceProgress": {
       "additionalProperties": false,
       "properties": {
+        "active_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Model"
+        },
         "current_title": {
           "anyOf": [
             {
@@ -2167,6 +2215,30 @@
           "default": 0,
           "title": "Index",
           "type": "integer"
+        },
+        "item_percent": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item Percent"
+        },
+        "item_stage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item Stage"
         },
         "job": {
           "anyOf": [

@@ -718,6 +718,9 @@ class IntelligenceProgress(Ev):
     total: int = 0
     current_title: str | None = None    # title of the video being synced (video id until its metadata is fetched)
     model: str | None = None            # the Gemini model in use right now (live)
+    item_stage: str | None = None       # Hebrew sub-stage of the current video / step (live, cleared when idle)
+    item_percent: int | None = None     # 0-100 progress of the CURRENT video (separate from index/total)
+    active_model: str | None = None     # exact model id (local ASR or Gemini) used by the running sub-stage
 
 
 class IntelligenceDone(Ev):
@@ -762,6 +765,9 @@ class AutoSetupProgress(Ev):
     percent: int | None = None
     current_title: str | None = None    # sync step: title of the video being synced
     model: str | None = None            # the Gemini model in use right now (live, AI step)
+    item_stage: str | None = None       # Hebrew sub-stage of the current video (live)
+    item_percent: int | None = None     # 0-100 progress of the CURRENT video
+    active_model: str | None = None     # exact model id (local ASR or Gemini) used by the running sub-stage
     steps: list[AutoSetupStepView]
 
 
