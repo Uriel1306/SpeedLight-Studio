@@ -486,11 +486,17 @@ describe("Settings loading states", () => {
   });
 });
 
+
+/** Free-only routing is derived now: a paid Gemini key + a cap above ₪0 is what opens the manual model picker / paid routing. */
+const PAID_KEY_STATUS = { gemini: true, anthropic: false, gemini_keys: [{ id: "p", tier: "paid" as const, label: "", last4: "9999" }] };
+const withPaidRouting = (cap: number | null = 50) => act(async () => { useApp.setState((s) => ({ ...s, keys: PAID_KEY_STATUS, budget: { ...(s.budget ?? {}), cap_ils: cap } as never })); });
+
 describe("Processing: top error banner, active model pill, live telemetry", () => {
   async function run(over: Record<string, unknown> = {}) {
     await boot([summary()]);
     await act(async () => { await nav.open(DIR); });
-    await act(async () => { (await import("../stores/app")).actions.setChoices({ autoFree: false, model: "gemini-2.5-flash", ...over }); });
+    await act(async () => { (await import("../stores/app")).actions.setChoices({ model: "gemini-2.5-flash", ...over }); });
+    await withPaidRouting();
     await act(async () => { await (await import("../stores/app")).actions.start(); });
     await emit({ type: "job_accepted", job: "j", stages: [], memory_tier: "standard", warnings: [] });
   }
@@ -515,7 +521,7 @@ describe("Processing: top error banner, active model pill, live telemetry", () =
   it("shows the active model and follows an auto-fallback switch live", async () => {
     await run();
     expect(screen.getByTestId("model-pill").textContent).toBe("מודל פעיל: gemini-2.5-flash");
-    await act(async () => { (await import("../stores/app")).actions.setChoices({ autoFree: true }); });
+    await withPaidRouting(0);                      // a ₪0 cap derives free-only routing even with a paid key
     await emit({ type: "log", job: "j", level: "info", code: "I_AUTO_MODEL", args: { model: "gemini-2.5-flash-lite" } });
     expect(screen.getByTestId("model-pill").textContent).toBe("AI חינמי אוטומטי · gemini-2.5-flash-lite");
   });
@@ -712,6 +718,21 @@ describe("Channel Style Intelligence: Settings + Review", () => {
     expect(screen.getByTestId("intel-catalog").textContent).toContain("תמלול לדוגמה");
   });
 
+  it("each guide preview shows a DD/MM/YYYY HH:MM last-updated line and a copy button that flips to \"הועתק ✓\"", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await settings();
+    fireEvent.click(screen.getByRole("tab", { name: "מדריך סגנון יוטיוב" }));
+    await flush();
+    const sec = new Date(2026, 11, 22, 21, 45).getTime() / 1000;
+    await emit({ type: "intelligence_file", name: "youtube_style_guide", text: "# תמצית", items: [], mtime: sec });
+    expect(screen.getByTestId("intel-preview-updated").textContent).toBe("עודכן: 22/12/2026 21:45");
+    fireEvent.click(screen.getByTestId("intel-preview-copy"));
+    await flush();
+    expect(writeText).toHaveBeenCalledWith("# תמצית");
+    expect(screen.getByTestId("intel-preview-copy").textContent).toBe("הועתק ✓");
+  });
+
   it("the title-ideas counts are numeric steppers next to the Shorts count (default 5 and 2)", async () => {
     await boot([]);
     fireEvent.click(screen.getByRole("button", { name: "+ פתיחת פרויקט חדש" }));
@@ -854,20 +875,16 @@ describe("GPU pending pill, edit-sheet card button, ready tabs", () => {
 });
 
 describe("budget cap card + intelligence folder button", () => {
-  it("shows spent/cap with a progress bar, saves the cap, resets the counter and opens the folder", async () => {
+  it("shows spent/cap with a progress bar, shows the read-only summary, resets the counter and opens the folder", async () => {
     await boot();
     await act(async () => { nav.go("settings"); });
     await emit({ type: "budget_status", cap_ils: 35, spent_ils: 4.2, usd_to_ils: 3.7, calls: 3 });
     await flush();
     expect(screen.getByTestId("budget-text").textContent).toContain("נוצלו ₪4.20 מתוך ₪35.00");
     expect(within(screen.getByTestId("budget-card")).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("12");
-    fireEvent.change(screen.getByLabelText("תקרת מקסימום בשקלים"), { target: { value: "50" } });
-    fireEvent.click(screen.getByRole("button", { name: "שמור תקרה" }));
-    await flush();
-    expect(bridge.commands("set_budget").at(-1)).toMatchObject({ cap_ils: 50 });
-    fireEvent.click(screen.getByRole("button", { name: "אפס מונה הוצאות" }));
-    await flush();
-    expect(bridge.commands("set_budget").at(-1)).toMatchObject({ reset: true });
+    expect(screen.queryByLabelText("תקרת מקסימום בשקלים")).toBeNull();
+    expect(screen.getByTestId("budget-caps-summary").textContent).toContain("סה״כ הוצאה: ₪4.20");
+    expect(screen.queryByRole("button", { name: "אפס מונה הוצאות" })).toBeNull();          // merged into the single "אפס עלויות שנצברו"
     fireEvent.click(screen.getByRole("button", { name: "פתח תיקיית תובנות" }));
     await flush();
     expect(bridge.commands("open_intelligence_folder")).toHaveLength(1);
@@ -879,6 +896,108 @@ describe("budget cap card + intelligence folder button", () => {
     await emit({ type: "intelligence_done", he_message: "התובנות לא עודכנו", up_to_date: false, new: 2, failed: 0, written: [], warnings: ["E_BUDGET_CAP_REACHED"] });
     await flush();
     expect(screen.getByTestId("intel-budget").textContent).toContain("הגעת לתקרת התקציב");
+  });
+});
+
+describe("reset AI insights (confirm popup)", () => {
+  it("opens a popup without sending, closes on ביטול/Escape/backdrop with zero IPC, and sends reset_ai_insights once on confirm", async () => {
+    await boot();
+    await act(async () => { nav.go("settings"); });
+    await flush();
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "אפס תובנות ודירוגי AI" }));
+    open();
+    const dlg = screen.getByRole("dialog");
+    expect(dlg).toHaveAttribute("aria-modal", "true");
+    expect(within(dlg).getByRole("button", { name: "ביטול" })).toHaveFocus();
+    expect(dlg.textContent).toContain("מה יימחק"); expect(dlg.textContent).toContain("מה יישמר");
+    expect(dlg.textContent).toContain("כותרות, צפיות, קישורים"); expect(dlg.textContent).toContain("cap_ils");
+    expect(bridge.commands("reset_ai_insights")).toHaveLength(0);
+    fireEvent.click(within(dlg).getByRole("button", { name: "ביטול" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    open(); fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    open(); fireEvent.click(screen.getByRole("dialog"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bridge.commands("reset_ai_insights")).toHaveLength(0);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "אישור איפוס" }));
+    await flush();
+    expect(bridge.commands("reset_ai_insights")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bridge.commands("reset_budget_spend")).toHaveLength(0);                                  // keys, caps and the ledger are never touched
+    expect(bridge.commands("set_budget")).toHaveLength(0);
+  });
+
+  it("after the reset the catalog shows 0 rated and דרג ונתח עם AI is enabled again", async () => {
+    await boot();
+    fireEvent.click(screen.getByRole("button", { name: "מאגר למידה" }));
+    await flush();
+    const row = (o = {}) => ({ id: "v1", platform: "youtube", url: "u", title: "ט", thumbnail_url: null, upload_date: "20260105", duration_sec: 60, view_count: 5, like_count: 1, comment_count: 1, engagement_rate: 0.1, ai_rating: 4, ai_explanation: "x", editor_rating: null, editor_note: null, ...o });
+    await emit({ type: "learning_catalog", total: 1, tiktok: 0, youtube: 1, rated: 1, items: [row()] });
+    expect(screen.getByTestId("ai-rate")).toBeDisabled();
+    await emit({ type: "learning_catalog", total: 1, tiktok: 0, youtube: 1, rated: 0, items: [row({ ai_rating: null, ai_explanation: null })] });
+    expect(screen.getByTestId("ai-rate")).toBeEnabled();
+  });
+});
+
+describe("spend-only reset (two-step, no window.confirm)", () => {
+  it("asks first, cancel sends nothing, confirm sends reset_budget_spend, then spend and the pill show ₪0 with the cap kept", async () => {
+    await boot();
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "budget_status", cap_ils: 35, spent_ils: 4.2, usd_to_ils: 3.7, calls: 3 });
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "אפס עלויות שנצברו" }));
+    expect(screen.getByTestId("budget-reset-spend").textContent).toContain("cap_ils");
+    fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+    await flush();
+    expect(bridge.commands("reset_budget_spend")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "אפס עלויות שנצברו" }));
+    fireEvent.click(screen.getByRole("button", { name: "אישור איפוס" }));
+    await flush();
+    expect(bridge.commands("reset_budget_spend")).toHaveLength(1);
+    expect(bridge.commands("set_budget")).toHaveLength(0);
+    await emit({ type: "budget_status", cap_ils: 35, spent_ils: 0, usd_to_ils: 3.7, calls: 0 });
+    await flush();
+    expect(screen.getByTestId("budget-reset-done").textContent).toContain("אופסו");
+    expect(screen.getByTestId("budget-text").textContent).toContain("נוצלו ₪0.00 מתוך ₪35.00");
+    expect(screen.getByTestId("budget-pill").textContent).toContain("₪0.00 / ₪35");
+  });
+});
+
+describe("effective total cap over several paid keys", () => {
+  const twoPaid = [{ id: "a", tier: "paid", label: "", last4: "UEEg", cap_ils: 10 }, { id: "b", tier: "paid", label: "שני", last4: "9999", cap_ils: 14 }, { id: "c", tier: "free", label: "", last4: "TfDQ", cap_ils: 0 }];
+  it("shows / ₪24 (not ₪10) in the pill and the card, with a per-key popover on hover and focus", async () => {
+    await boot();
+    useApp.setState({ keys: { gemini: true, anthropic: false, gemini_keys: twoPaid as never } });
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "budget_status", cap_ils: 10, spent_ils: 1.93, usd_to_ils: 3.7, calls: 2, active_model: "gemini-4-helium" });
+    await flush();
+    const pill = screen.getByTestId("budget-pill");
+    expect(pill.textContent).toContain("₪1.93 / ₪24");
+    expect(pill.textContent).not.toContain("₪10");
+    expect(screen.getByTestId("budget-text").textContent).toContain("נוצלו ₪1.93 מתוך ₪24.00");
+    expect(within(screen.getByTestId("budget-card")).getByRole("progressbar").getAttribute("aria-valuenow")).toBe(String(Math.round((1.93 / 24) * 100)));
+    expect(screen.getByTestId("budget-key-lines").textContent).toContain("מפתח ••••UEEg: עד ₪10.00");
+    expect(screen.queryByTestId("budget-popover")).toBeNull();
+    fireEvent.mouseEnter(pill.parentElement!);
+    const lines = screen.getAllByTestId("budget-popover-key").map((l) => l.textContent);
+    expect(lines).toEqual(["••••UEEg (בתשלום): עד ₪10.00", "שני (בתשלום): עד ₪14.00", "••••TfDQ (חינמי): ₪0"]);
+    expect(screen.getByTestId("budget-popover-total").textContent).toBe("סה״כ: ₪1.93 / ₪24.00 · gemini-4-helium");
+    fireEvent.mouseLeave(pill.parentElement!);
+    expect(screen.queryByTestId("budget-popover")).toBeNull();
+    fireEvent.focus(pill);
+    expect(screen.getAllByTestId("budget-popover-key")).toHaveLength(3);
+  });
+
+  it("an unlimited paid key shows ללא הגבלה with no NaN and no stale ₪10", async () => {
+    await boot();
+    useApp.setState({ keys: { gemini: true, anthropic: false, gemini_keys: [twoPaid[0], { id: "u", tier: "paid", label: "", last4: "1234", cap_ils: null }] as never } });
+    await act(async () => { nav.go("settings"); });
+    await emit({ type: "budget_status", cap_ils: 10, spent_ils: 2, usd_to_ils: 3.7, calls: 2 });
+    await flush();
+    expect(screen.getByTestId("budget-pill").textContent).toContain("ללא הגבלה");
+    expect(screen.getByTestId("budget-text").textContent).toContain("ללא הגבלה");
+    for (const id of ["budget-pill", "budget-text"]) { expect(screen.getByTestId(id).textContent).not.toContain("NaN"); expect(screen.getByTestId(id).textContent).not.toContain("₪10"); }
   });
 });
 
@@ -894,7 +1013,7 @@ describe("top-bar budget pill", () => {
     await emit({ type: "budget_status", cap_ils: 35, spent_ils: 35.5, usd_to_ils: 3.7, calls: 3 });
     expect(screen.getByTestId("budget-pill").className).toContain("red");
     await emit({ type: "budget_status", cap_ils: null, spent_ils: 35.5, usd_to_ils: 3.7, calls: 3 });
-    expect(screen.getByTestId("budget-pill").textContent).toBe("💸 AI: ₪35.50");          // cap unset/0: the spend only
+    expect(screen.getByTestId("budget-pill").textContent).toBe("💸 AI: ₪35.50 / ללא הגבלה");
   });
 });
 
@@ -952,6 +1071,18 @@ describe("single-item Shorts add + מאגר למידה", () => {
     expect(bridge.commands("rate_catalog_videos")).toHaveLength(1);
     await emit({ type: "error", re: "x", code: "E_BUDGET_CAP_REACHED", he_message: "הגעת לתקרת התקציב שהגדרת (₪35.00 מתוך ₪35.00).", retryable: false, details: {} });
     expect(screen.getByTestId("learning-budget").textContent).toContain("הגעת לתקרת התקציב");
+  });
+
+  it("the AI-rate button is disabled with an explanation when every unrated video is under 7 days old", async () => {
+    await boot();
+    fireEvent.click(screen.getByRole("button", { name: "מאגר למידה" }));
+    await flush();
+    await emit({ type: "learning_catalog", total: 2, tiktok: 1, youtube: 1, rated: 1, items: [cat(), cat({ id: "n1", ai_rating: null, is_new: true })] });
+    const btn = screen.getByTestId("ai-rate") as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.title).toContain("7 ימים");
+    await emit({ type: "learning_catalog", total: 2, tiktok: 1, youtube: 1, rated: 1, items: [cat(), cat({ id: "o1", ai_rating: null, is_new: false })] });
+    expect((screen.getByTestId("ai-rate") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("plots views/likes over upload date, follows the platform filter and can be hidden", async () => {
@@ -1031,7 +1162,7 @@ describe("live model badges + prices", () => {
     bridge.natives["api_key_status"] = () => ({ gemini: true, anthropic: false });
     await boot();
     await act(async () => { nav.go("settings"); });
-    await act(async () => { (await import("../stores/app")).actions.setChoices({ autoFree: false }); });
+    await withPaidRouting();
     await emit({ type: "models", provider: "gemini", items: [
       { id: "gemini-4-hydrogen", display_name: "Gemini 4 Hydrogen", input_token_limit: 1000000, output_token_limit: 1000000, generation: 4, free_tier: true, input_usd: 1.5, output_usd: 7.5, input_ils: 5.55, output_ils: 27.75 },
       { id: "gemini-4-carbon", display_name: "Gemini 4 Carbon", input_token_limit: 1000000, output_token_limit: 1000000, generation: 4, free_tier: false, input_usd: 4, output_usd: 20, input_ils: 14.8, output_ils: 74 }] });
@@ -1044,7 +1175,7 @@ describe("live model badges + prices", () => {
     fireEvent.change(dd, { target: { value: "gemini-4-carbon" } });
     expect(live().getByTestId("model-tier").textContent).toBe("בתשלום");
     expect(live().getByTestId("model-price").textContent).toContain("₪14.80 / ₪74.00");
-    fireEvent.click(screen.getAllByRole("button", { name: "רענן מודלים ומחירים" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "בדוק זמינות מחדש" })[0]!);
     await flush();
     expect(bridge.invoked.filter((i) => i.cmd === "list_models").pop()?.args).toMatchObject({ forceRefresh: true });
   });

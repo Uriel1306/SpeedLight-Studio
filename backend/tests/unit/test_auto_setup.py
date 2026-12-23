@@ -114,7 +114,7 @@ def test_full_auto_setup_runs_all_four_steps_when_model_present_and_key_set(isol
 
     monkeypatch.setattr(cs, "sync", fake_sync)
     monkeypatch.setattr(cs, "backfill_metadata", lambda **kw: 0)
-    monkeypatch.setattr(eng, "_intel_client", lambda: object())
+    monkeypatch.setattr(eng, "_intel_client", lambda auto_free=True: object())
     monkeypatch.setattr(sty, "synthesize", lambda client, prog=None, **kw: calls.__setitem__("synth", calls["synth"] + 1) or ["youtube_style_guide"])
     monkeypatch.setattr(sty, "rate_catalog", lambda client, prog=None, batch=6, cancel=None: calls.__setitem__("rate", calls["rate"] + 1) or {"rated": 1, "remaining": 0})
 
@@ -287,7 +287,7 @@ def test_rate_catalog_cancel_forwarding_and_partial_quota_error_status(isolated_
 
     out: list[dict] = []
     eng = Engine(out.append)
-    monkeypatch.setattr(eng, "_intel_client", lambda: SleepClient())
+    monkeypatch.setattr(eng, "_intel_client", lambda auto_free=True: SleepClient())
 
     def fake_rate(client, progress=None, *, cancel=None):
         seen_cancel.append(cancel)
@@ -316,7 +316,7 @@ def test_rate_catalog_cancel_forwarding_and_partial_quota_error_status(isolated_
     monkeypatch.setattr(sty, "rate_catalog", quota_rate)
     out2: list[dict] = []
     eng2 = Engine(out2.append)
-    monkeypatch.setattr(eng2, "_intel_client", lambda: SleepClient())
+    monkeypatch.setattr(eng2, "_intel_client", lambda auto_free=True: SleepClient())
     eng2.handle(m.FullAutoSetup(id="auto-partial-q"))
     res = _wait(out2, "auto_setup_done")
     assert res["ok"] is False
@@ -444,3 +444,55 @@ def test_new_progress_fields_are_optional_for_existing_callers():
     e2 = m.AutoSetupProgress(step="sync", step_index=3, text_he="x", steps=[])
     for e in (e1, e2):
         assert e.item_stage is None and e.item_percent is None and e.active_model is None
+
+
+def test_rate_button_end_to_end_runs_the_real_intel_client_on_paid_economy(isolated_home, monkeypatch):
+    """`rate_catalog_videos` -> real `_intel_client` -> `paid_economy` -> a rating is written and `intelligence_done` arrives (no silent failure)."""
+    from podcast_engine.intelligence import budget, llm_client as lc
+    from tests.unit.test_budget import seed_pricing
+
+    seed_pricing({"gemini-4-hydrogen": (1.5, 7.5, True), "gemini-4-neon": (3, 15, False), "gemini-4-carbon": (4, 20, False)})
+    lc.invalidate_model_cache()
+    budget.set_cap(None)
+    models: list[tuple[str, str]] = []
+    monkeypatch.setattr(lc.GeminiClient, "_list_raw", lambda self: [{"id": f"models/{i}", "actions": ["generateContent"]} for i in ("gemini-4-neon", "gemini-4-helium", "gemini-4-hydrogen", "gemini-4-carbon")])
+
+    def call(self, system, user, schema):
+        models.append((self._key, self.model))
+        return '{"items": [{"id": "v1", "ai_rating": 4, "ai_explanation": "טוב"}]}'
+
+    monkeypatch.setattr(lc.GeminiClient, "_call", call)
+    ch.append_catalog("youtube", {"id": "v1", "title": "פרק", "description": "d"})
+    out: list[dict] = []
+    eng = Engine(out.append)
+    eng.keys.update({"gemini_free": "KEY-f", "gemini_paid": "KEY-p"})
+    eng.gemini_entries = [{"id": "p", "key": "KEY-p", "tier": "paid", "label": ""}, {"id": "f", "key": "KEY-f", "tier": "free", "label": ""}]
+    eng.handle(m.RateCatalogVideos(id="rate-e2e", auto_free=False))
+    done = _wait(out, "intelligence_done")
+    assert done["re"] == "rate-e2e" and done["new"] == 1 and not [e for e in out if e.get("type") == "error"]
+    assert models == [("KEY-p", "gemini-4-helium")]
+
+
+def test_rate_button_with_only_new_videos_says_why_nothing_was_rated(isolated_home, monkeypatch):
+    """Regression: every unrated video is < 7 days old -> `unrated()` skips it -> the click used to end with a silent «דורגו 0 סרטונים»."""
+    from datetime import datetime, timedelta
+
+    day = (datetime.now() - timedelta(days=2)).strftime("%Y%m%d")
+    ch.append_catalog("youtube", {"id": "n1", "title": "חדש", "upload_date": day})
+    assert sty.unrated() == []
+    calls: list[str] = []
+
+    class C:
+        def set_tier(self, t):
+            calls.append(t)
+
+        def generate(self, *a, **k):
+            raise AssertionError("no model call when nothing is rateable")
+
+    assert sty.rate_catalog(C()) == {"rated": 0, "remaining": 0, "waiting": 1} and calls == []
+    out: list[dict] = []
+    eng = Engine(out.append)
+    monkeypatch.setattr(eng, "_intel_client", lambda auto_free=True: C())
+    eng.handle(m.RateCatalogVideos(id="rate-new"))
+    done = _wait(out, "intelligence_done")
+    assert "חדשים" in done["he_message"] and "7 ימים" in done["he_message"] and done["new"] == 0

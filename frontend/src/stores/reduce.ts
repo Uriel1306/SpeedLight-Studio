@@ -1,5 +1,6 @@
 // Pure event reducers: engine events in, UI state out. No React, no I/O (unit-tested in reduce.test.ts).
 import { codeText, STAGE_HE } from "../i18n/he";
+import type { GeminiKeyStatus } from "./geminiKeys";
 import { STAGES, type EpisodeMetrics, type Event, type EventOf, type ProjectSummary, type StageName } from "../types/protocol";
 
 export type StageStatus = "pending" | "running" | "done" | "cached" | "failed";
@@ -86,7 +87,7 @@ export interface AppData {
   models: Record<string, EventOf<"models">["items"]>;
   modelsLoading: Record<string, boolean>;
   modelTest: Record<string, EventOf<"model_test"> | "pending" | null>;
-  keys: { gemini: boolean; anthropic: boolean };
+  keys: { gemini: boolean; anthropic: boolean; gemini_keys?: GeminiKeyStatus[] };
   lastCleaned: { dir: string; freed: number } | null;
   diag: { path: string; inWorkspace: boolean } | null;                  // the last sanitized log export
   previewCleaned: { freed: number; projects: number } | null;           // the last "clean preview files" result
@@ -198,6 +199,8 @@ export function reduce(s: AppData, e: Event): AppData {
                moreShorts: { re: d.moreShorts?.re ?? "", dir: e.project_dir, running: false, percent: 100, text: "", shorts: e.shorts, rendered: e.rendered } };
     case "cache_cleaned":
       return { ...d, projects: upsertProject(d.projects, e.summary), lastCleaned: { dir: e.summary.dir, freed: e.freed_bytes } };
+    case "project_deleted":
+      return { ...d, projects: d.projects.filter((p) => p.dir !== e.project_dir), lastCleaned: null };
     case "diagnostics_exported":
       return { ...d, diag: { path: e.path, inWorkspace: e.in_workspace } };
     case "preview_cache_cleaned":
@@ -220,7 +223,7 @@ export function reduce(s: AppData, e: Event): AppData {
       return { ...d, intel: { ...d.intel, status: e, running: e.busy ? d.intel.running : false, re: e.busy ? d.intel.re : null } };
     case "intelligence_progress":
       return { ...d, intel: { ...d.intel, re: e.re ?? d.intel.re, running: true, text: e.text_he, currentTitle: e.current_title ?? null, itemStage: e.item_stage ?? null, itemPercent: e.item_percent ?? null, activeModel: e.active_model ?? null, index: e.index, total: e.total, done: null, error: null },
-        budget: e.model && d.budget ? { ...d.budget, active_model: e.model } : d.budget };
+        budget: e.model && d.budget ? { ...d.budget, active_model: e.model, active_key_tier: e.active_key_tier ?? null, active_key_label: e.active_key_label ?? null } : d.budget };
     case "intelligence_done":
       return { ...d, intel: { ...d.intel, re: null, running: false, text: "", currentTitle: null, itemStage: null, itemPercent: null, activeModel: null, done: e, error: null } };
     case "learning_catalog":
@@ -239,7 +242,7 @@ export function reduce(s: AppData, e: Event): AppData {
           itemStage: e.item_stage ?? null, itemPercent: e.item_percent ?? null, activeModel: e.active_model ?? null,
           steps: e.steps, done: null, error: null,
         },
-        budget: e.model && d.budget ? { ...d.budget, active_model: e.model } : d.budget,
+        budget: e.model && d.budget ? { ...d.budget, active_model: e.model, active_key_tier: e.active_key_tier ?? null, active_key_label: e.active_key_label ?? null } : d.budget,
       };
     case "auto_setup_done":
       return {
@@ -314,7 +317,7 @@ export function reduce(s: AppData, e: Event): AppData {
       const liveModel = code === "I_AUTO_MODEL" && typeof args["model"] === "string" ? (args["model"] as string) : null;
       if (code === "I_REPORT_DRIFT" && typeof args["drift_sec"] === "number") job.driftSec = args["drift_sec"] as number;
       if (code === "W_TIER_CHANGED" && typeof args["tier"] === "string") job.memoryTier = args["tier"] as string;
-      return { ...d, job, budget: liveModel && d.budget ? { ...d.budget, active_model: liveModel } : d.budget };
+      return { ...d, job, budget: liveModel && d.budget ? { ...d.budget, active_model: liveModel, active_key_tier: (args["active_key_tier"] as "free" | "paid" | null | undefined) ?? null, active_key_label: (args["active_key_label"] as string | null | undefined) ?? null } : d.budget };
     }
     case "artifact":
       return d;

@@ -1,10 +1,19 @@
 import { create } from "zustand";
+import { deriveAutoFree, toPayload, validateRows, type GeminiKeyRow, type GeminiKeyStatus } from "./geminiKeys";
 
 import * as engine from "../engine";
 import type { CommandInput, RunSettings } from "../types/protocol";
 import { blankJob, defaultAutoSetupSteps, engineDown, initialData, reduce, type AppData } from "./reduce";
 import { loadSession, saveSession } from "./session";
 import { DEFAULT_CHOICES, loadChoices, loadPrefs, saveChoices, savePrefs, toRunSettings, type SetupChoices, type StorageLike } from "./setup";
+
+export type KeyCheckResult = { ok: true; count: number } | { ok: false; why: string };
+
+/** The choices with the DERIVED free-only flag: no "paid" Gemini key or a ₪0 cap = free-only (no user-facing switch). */
+export const resolveChoices = (c: SetupChoices): SetupChoices => {
+  const s = useApp.getState();
+  return { ...c, autoFree: deriveAutoFree(c.provider, s.keys, s.budget?.cap_ils) };
+};
 
 export type Screen = "hub" | "new" | "setup" | "processing" | "review" | "settings" | "learning";
 
@@ -137,7 +146,7 @@ async function sendIntel(cmd: Record<string, unknown>): Promise<void> {
   const id = engine.nextId("intel");
   useApp.setState((s) => ({ intel: { ...s.intel, re: id, running: true, text: "מתחיל…", currentTitle: null, itemStage: null, itemPercent: null, activeModel: null, done: null, error: null } }));
   try {
-    await engine.send({ ...cmd, id } as never);
+    await engine.send({ ...cmd, id, auto_free: resolveChoices(get().choices).autoFree } as never);
   } catch (e) {
     const err = lastErrorOf(e);
     const transport = e instanceof engine.TransportError;
@@ -157,6 +166,11 @@ export const learning = {
   get: () => engine.send({ type: "get_learning_catalog" } as never),
   aiRate: () => sendIntel({ type: "rate_catalog_videos" }),
   resetAi: (include_editor_overrides = false) => engine.send({ type: "reset_ai_ratings", include_editor_overrides } as never),
+  /** Clears AI ratings + the generated guides (raw metadata, keys, caps and the spend ledger stay); the engine re-emits catalog + intelligence status, the open guide preview is blanked at once. */
+  resetInsights: async () => {
+    await engine.send({ type: "reset_ai_insights" } as never);
+    useApp.setState((s) => ({ intel: { ...s.intel, done: null, file: s.intel.file && s.intel.file.name !== "catalog" ? { ...s.intel.file, text: "", mtime: null } : s.intel.file } }));
+  },
   rate: (platform: string, video_id: string, f: { editor_rating?: number; editor_note?: string }) => engine.send({ type: "save_catalog_rating", platform, video_id, ...f } as never),
 };
 
@@ -164,6 +178,14 @@ export const budget = {
   get: () => engine.send({ type: "get_budget" } as never),
   set: (cap_ils: number | null) => engine.send({ type: "set_budget", cap_ils } as never),
   reset: () => engine.send({ type: "set_budget", cap_ils: useApp.getState().budget?.cap_ils ?? 0, reset: true } as never),
+  /** Spend-only reset (all keys, or one fingerprint): caps and saved keys stay; a stale "budget reached" error is dropped once it succeeds. */
+  resetSpend: async (key?: string) => {
+    await engine.send({ type: "reset_budget_spend", ...(key ? { key } : {}) } as never);
+    useApp.setState((s) => ({
+      lastError: s.lastError?.code === "E_BUDGET_CAP_REACHED" ? null : s.lastError,
+      intel: s.intel.error?.code === "E_BUDGET_CAP_REACHED" ? { ...s.intel, error: null } : s.intel,
+    }));
+  },
 };
 
 export const intelligence = {
@@ -184,6 +206,16 @@ export function cleanWorkspacePath(raw: string): string {
     s = s.slice(1, -1).replace(BIDI_MARKS, "").trim();
   }
   return s;
+}
+
+const KEY_ERRORS = new Set(["E_API_KEY_MISSING", "E_API_AUTH", "E_API_DAILY_QUOTA", "E_API_RATE_LIMIT"]);
+/** A fresh key makes the old key-related errors stale. */
+function clearStaleKeyErrors(): void {
+  useApp.setState((s) => ({
+    lastError: s.lastError && KEY_ERRORS.has(s.lastError.code) ? null : s.lastError,
+    intel: s.intel.error && KEY_ERRORS.has(s.intel.error.code) ? { ...s.intel, error: null } : s.intel,
+    autoSetup: s.autoSetup.error && KEY_ERRORS.has(s.autoSetup.error.code) ? { ...s.autoSetup, error: null } : s.autoSetup,
+  }));
 }
 
 export const actions = {
@@ -268,7 +300,7 @@ export const actions = {
       },
     }));
     try {
-      await engine.send({ type: "full_auto_setup", id } as never);
+      await engine.send({ type: "full_auto_setup", id, auto_free: resolveChoices(get().choices).autoFree } as never);
     } catch (e) {
       const err = lastErrorOf(e);
       const transport = e instanceof engine.TransportError;
@@ -297,6 +329,7 @@ export const actions = {
       }));
     }
   },
+  deleteProject: (dir: string) => engine.send({ type: "delete_project", project_dir: dir } as never),
   cleanCache: (dir: string) => engine.send({ type: "clean_project_cache", project_dir: dir } as never),
 
   setChoices(patch: Partial<SetupChoices>): void {
@@ -382,7 +415,7 @@ export const actions = {
     }
     useApp.setState({ job: { ...blankJob(), status: "starting" } });
     lastFromStage = fromStage;
-    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: settingsOverride ?? toRunSettings(choices),
+    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: settingsOverride ?? toRunSettings(resolveChoices(choices)),
                     ...(willPause ? { until_stage: "decide" } : {}), ...(fromStage ? { from_stage: fromStage } : {}) });
   },
   cancel: () => engine.send({ type: "cancel" } as never),
@@ -404,7 +437,7 @@ export const actions = {
           startReqId: id, screen: "processing", modelDownload: null });
     useApp.setState({ job: { ...blankJob(), status: "starting" } });
     lastFromStage = "review";
-    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(choices), from_stage: "review" });
+    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(resolveChoices(choices)), from_stage: "review" });
   },
   async resume(): Promise<void> {
     await actions.start(undefined, lastFromStage);
@@ -419,24 +452,35 @@ export const actions = {
   // ---------------------------------------------------------------- AI keys & live models
   async refreshKeys(): Promise<void> {
     try {
-      set({ keys: (await engine.invokeNative<{ gemini: boolean; anthropic: boolean } | null>("api_key_status")) ?? { gemini: false, anthropic: false } });
+      const st = await engine.invokeNative<{ gemini?: boolean; gemini_free?: boolean; gemini_paid?: boolean; anthropic?: boolean; gemini_keys?: GeminiKeyStatus[] } | null>("api_key_status");
+      const list = st?.gemini_keys ?? [];
+      set({ keys: { gemini: !!(st?.gemini || st?.gemini_free || st?.gemini_paid || list.length), anthropic: !!st?.anthropic, ...(list.length ? { gemini_keys: list } : {}) } });   // typed keys leave the legacy `gemini` flag false: any saved key counts
     } catch {
       /* keychain unavailable: leave as is */
     }
   },
-  async saveKey(provider: "gemini" | "anthropic", key: string): Promise<boolean> {
+  async saveKey(provider: "anthropic", key: string): Promise<boolean> {
     try {
       await engine.invokeNative("set_api_key", { provider, key });
     } catch {
       set({ lastError: { code: "E_API_KEY_MISSING", he_message: "שמירת המפתח במחזיק המפתחות של Windows נכשלה", re: null } });
       return false;
     }
-    const clear = new Set(["E_API_KEY_MISSING", "E_API_AUTH", "E_API_DAILY_QUOTA", "E_API_RATE_LIMIT"]);
-    useApp.setState((s) => ({
-      lastError: s.lastError && clear.has(s.lastError.code) ? null : s.lastError,
-      intel: s.intel.error && clear.has(s.intel.error.code) ? { ...s.intel, error: null } : s.intel,
-      autoSetup: s.autoSetup.error && clear.has(s.autoSetup.error.code) ? { ...s.autoSetup, error: null } : s.autoSetup,
-    }));
+    clearStaleKeyErrors();
+    await actions.refreshKeys();
+    return true;
+  },
+  /** Save the whole Gemini key list. `native set_gemini_keys {entries}`: an entry WITHOUT `key` keeps its saved key (the shell merges by id and
+   *  builds `gemini_keys` for `init` / `set_api_keys`). */
+  async saveGeminiKeys(rows: GeminiKeyRow[]): Promise<boolean> {
+    if (Object.keys(validateRows(rows)).length) return false;
+    try {
+      await engine.invokeNative("set_gemini_keys", { entries: toPayload(rows) });
+    } catch {
+      set({ lastError: { code: "E_API_KEY_MISSING", he_message: "שמירת המפתחות נכשלה", re: null } });
+      return false;
+    }
+    clearStaleKeyErrors();
     await actions.refreshKeys();
     return true;
   },
@@ -455,6 +499,18 @@ export const actions = {
     } catch {
       set({ modelsLoading: { ...get().modelsLoading, [provider]: false } });
     }
+  },
+  /** Side-effect-free key check: `list_models` with the typed (unsaved) key, zero generation tokens. Only fixed Hebrew reasons come back, never the engine's raw text or the key. */
+  checkGeminiKey(apiKey: string, timeoutMs = 45_000): Promise<KeyCheckResult> {
+    const requestId = engine.nextId("kc");
+    return new Promise<KeyCheckResult>((resolve) => {
+      let settled = false;
+      const finish = (r: KeyCheckResult) => { if (settled) return; settled = true; clearTimeout(timer); resolve(r); setTimeout(() => keyChecks.delete(requestId), 60_000); };   // keep swallowing the late price refresh
+      const timer = setTimeout(() => finish({ ok: false, why: "הבדיקה לא הסתיימה בזמן" }), timeoutMs);
+      keyChecks.set(requestId, finish);
+      engine.invokeNative("list_models", { requestId, provider: "gemini", forceRefresh: true, apiKey, projectDir: get().currentDir })
+        .catch(() => finish({ ok: false, why: "המנוע לא זמין" }));
+    });
   },
   async testModel(provider: "gemini" | "anthropic", modelId: string, apiKey?: string): Promise<void> {
     set({ modelTest: { ...get().modelTest, [provider]: "pending" } });
@@ -483,7 +539,7 @@ export const actions = {
           modelDownload: null, pausedForReview: true, review: null, preview: null, previewReq: null });
     useApp.setState({ job: { ...blankJob(), status: "starting" } });
     lastFromStage = "decide";
-    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(choices), from_stage: "decide", until_stage: "decide" });
+    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(resolveChoices(choices)), from_stage: "decide", until_stage: "decide" });
   },
   async reconnect(): Promise<boolean> {
     if (get().engine.mode === "tauri") return actions.restartEngine();
@@ -513,6 +569,13 @@ export const actions = {
   },
   dismissError: () => set({ lastError: null }),
   dismissIntelError: () => useApp.setState((s) => ({ intel: { ...s.intel, error: null }, ...(s.lastError?.code === s.intel.error?.code ? { lastError: null } : {}) })),
+};
+
+/** Per-key checks (Settings "בדוק"): their `models` / `error` replies are consumed here and never reach the reducer, so a check cannot repaint the model list or raise a toast. */
+const keyChecks = new Map<string, (r: KeyCheckResult) => void>();
+const KEY_CHECK_WHY: Record<string, string> = {
+  E_API_AUTH: "Google דחתה את המפתח", E_API_KEY_MISSING: "לא הוזן מפתח", E_API_RATE_LIMIT: "המכסה מלאה כרגע", E_API_DAILY_QUOTA: "מכסת היום נוצלה",
+  E_API_NETWORK: "אין חיבור לרשת", E_API_OVERLOADED: "שירות Google עמוס כרגע", E_LOCAL_ONLY: "הענן חסום בפרויקט הזה",
 };
 
 const waiters = new Map<string, { ok: () => void; fail: (e: Error) => void }>();
@@ -635,6 +698,10 @@ export async function bootstrap(): Promise<() => void> {
   useApp.setState((s) => ({ ...s, engine: { ...s.engine, mode: bridgeMode() } }) as Store);
   engine.setTransportErrorHandler(markUnreachable);
   const offE = await engine.onEvent((e) => {
+    if (e.re && keyChecks.has(e.re) && (e.type === "models" || e.type === "error")) {          // a per-key check reply: report it, never reduce it
+      keyChecks.get(e.re)!(e.type === "models" ? { ok: true, count: e.items.length } : { ok: false, why: KEY_CHECK_WHY[e.code] ?? "שגיאה לא צפויה" });
+      return;
+    }
     if (e.re && waiters.has(e.re) && (e.type === "ack" || e.type === "error")) {
       const w = waiters.get(e.re)!;
       waiters.delete(e.re);

@@ -352,8 +352,13 @@ def test_library_ai_resolves_model_without_name_error(home, monkeypatch):
 
     resolved: list[str] = []
 
+    routed: list[bool] = []
+
     class DummyClient:
         model = ""
+
+        def configure_routing(self, paid_allowed):
+            routed.append(paid_allowed)
 
     monkeypatch.setattr(llm_client, "make_client", lambda *a, **k: DummyClient())
     monkeypatch.setattr(llm_client, "resolve_model", lambda model, client: (resolved.append("ok"), "gemini-2.5-flash")[1])
@@ -362,5 +367,5 @@ def test_library_ai_resolves_model_without_name_error(home, monkeypatch):
     eng = Engine(lambda _ev: None)
     eng.keys["gemini"] = "AIza-test-key"
     ai = eng._library_ai(True)
-    assert ai is not None and resolved == ["ok"]
+    assert ai is not None and resolved == ["ok"] and routed == [False]      # Free AI default: the budget gate is wired and says free-only
     assert ai("טקסט", True, "הערה") == {"model": "gemini-2.5-flash", "good": True}

@@ -118,7 +118,7 @@ def test_smartcut_failure_falls_back_to_reencode_and_stays_frame_exact(stamped, 
 
     monkeypatch.setattr(mr, "smartcut_frames", boom)
     out, warns = render(stamped, tmp_path, make_map(RANGES[:3]), name="fb.mp4")
-    assert warns == ["E_SMARTCUT_FALLBACK"]
+    assert warns == ["W_SMARTCUT_FALLBACK"]
     assert read_codes(out) == [f for a, b in RANGES[:3] for f in range(a, b)]
 
 

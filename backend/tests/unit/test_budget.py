@@ -109,7 +109,7 @@ def test_token_to_ils_math_and_pricing_fallbacks():
 
 
 def test_ledger_persists_atomically_accumulates_and_resets():
-    assert budget.status() == {"cap_ils": 0.0, "spent_ils": 0.0, "usd_to_ils": 3.7, "calls": 0, "active_model": None}     # default cap = ₪0
+    assert budget.status() == {"cap_ils": 0.0, "spent_ils": 0.0, "usd_to_ils": 3.7, "calls": 0, "key_spend": {}, "active_model": None, "active_key_tier": None, "active_key_label": None}     # default cap = ₪0
     budget.set_cap(35, 4.0)
     c = budget.record("gemini-2.5-flash", 100_000, 10_000)
     f = paths.app_dirs().profiles / "budget_ledger.json"
@@ -213,3 +213,120 @@ def test_free_auto_and_zero_cap_are_the_defaults_and_saved_values_win():
     assert RunSettings(auto_free=False).auto_free is False            # an explicitly saved choice is kept
     budget.set_cap(35)
     assert budget.status()["cap_ils"] == 35.0                         # a saved cap is never overwritten by the default
+
+
+# ---- implicit-cache billing + pricing-cache refresh/fallback ----------------------------------------------------------------
+
+def _paid(monkeypatch=None):
+    seed_pricing({"gemini-4-carbon": (4.0, 20.0, False)})
+    budget.set_cap(None, 4.0)
+
+
+def test_cached_tokens_bill_at_five_percent_of_the_input_rate():
+    _paid()
+    # 1M input of which 400k cached: 600k*$4 + 400k*$4*5% = $2.4 + $0.08 = $2.48 -> ₪9.92 at 4.0 (no output)
+    assert budget.cost_ils("gemini-4-carbon", 1_000_000, 0, 4.0, cached_tokens=400_000) == pytest.approx(9.92)
+    assert budget.cost_ils("gemini-4-carbon", 1_000_000, 0, 4.0) == pytest.approx(16.0)         # default 0 cached = unchanged
+    c = budget.record("gemini-4-carbon", 1_000_000, 0, cached_tokens=400_000)
+    assert c == pytest.approx(9.92) and budget.read()["calls"][-1]["cached_tokens"] == 400_000
+
+
+def test_cached_tokens_above_input_are_clamped():
+    _paid()
+    # all input counted as cached (clamped at 0 full-rate tokens): 1M * $4 * 5% = $0.2 -> ₪0.80
+    assert budget.cost_ils("gemini-4-carbon", 1_000_000, 0, 4.0, cached_tokens=5_000_000) == pytest.approx(0.8)
+    assert budget.record("gemini-4-carbon", 1_000_000, 0, cached_tokens=5_000_000) == pytest.approx(0.8)
+
+
+def test_old_ledger_entries_without_cached_tokens_still_read():
+    _paid()
+    f = budget._file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"cap_ils": None, "spent_ils": 1.0, "calls": [{"timestamp": "t", "model": "m", "input_tokens": 5, "output_tokens": 1, "cost_ils": 1.0}]}), "utf-8")
+    d = budget.read()
+    assert d["calls"][0].get("cached_tokens", 0) == 0 and d["spent_ils"] == 1.0
+    budget.record("gemini-4-carbon", 10, 1)                                    # appending to an old ledger works; new entry has the field
+    assert budget.read()["calls"][-1]["cached_tokens"] == 0 and len(budget.read()["calls"]) == 2
+
+
+def test_failed_pricing_refresh_logs_a_warning(monkeypatch):
+    seen = []
+    monkeypatch.setattr(budget, "log", lambda *a, **k: seen.append((a, k)))
+
+    def boom():
+        raise OSError("offline")
+
+    assert budget.refresh_live_pricing(force=True, fetch=boom) is False
+    assert seen and seen[0][1]["level"] == "WARN" and "OSError: offline" in seen[0][1]["error"]
+
+
+def test_helium_and_hydrogen_missing_from_the_cache_are_not_billed_as_paid():
+    seed_pricing({"gemini-4-carbon": (4.0, 20.0, False)})                      # helium/hydrogen absent
+    budget.set_cap(None, 4.0)
+    for m in ("gemini-4-helium", "gemini-4-hydrogen"):
+        assert budget.has_free_tier(m) is None and budget.is_free_model(m) is True
+        assert budget.record(m, 1_000_000, 1_000_000, cached_tokens=1000) == 0.0
+    assert budget.record("gemini-4-carbon", 1_000_000, 0) > 0                  # a cached paid model is still billed
+
+
+def _spend_two_keys():
+    budget.set_cap(35, 4.0)
+    budget.record("gemini-2.5-flash", 100_000, 10_000, is_paid_key=True, key_fp="fpA")
+    budget.record("gemini-2.5-flash", 200_000, 20_000, is_paid_key=True, key_fp="fpB")
+    return budget.read()
+
+
+def test_reset_spend_zeroes_total_per_key_and_calls_but_keeps_the_cap():
+    d = _spend_two_keys()
+    assert d["spent_ils"] > 0 and set(d["keys"]) == {"fpA", "fpB"}
+    st = budget.reset_spend()
+    after = budget.read()
+    assert st["spent_ils"] == 0.0 and st["cap_ils"] == 35.0 and after["usd_to_ils"] == 4.0
+    assert after["keys"] == {} and after["calls"] == []
+    budget.check("gemini-2.5-flash", is_paid_key=True, key_fp="fpA", key_cap_ils=0.01)       # stale per-key / global cap state is gone
+
+
+def test_reset_spend_clears_a_reached_cap_state():
+    budget.set_cap(1.0)
+    budget.record("gemini-2.5-flash", 1_000_000, 100_000, is_paid_key=True, key_fp="fpA")      # ≈ ₪2.2 > the ₪1 cap
+    with pytest.raises(EngineError) as ei:
+        budget.check("gemini-2.5-flash", is_paid_key=True)
+    assert ei.value.code == "E_BUDGET_CAP_REACHED"
+    with pytest.raises(EngineError):
+        budget.check("gemini-2.5-flash", is_paid_key=True, key_fp="fpA", key_cap_ils=0.5)
+    budget.reset_spend()
+    budget.check("gemini-2.5-flash", is_paid_key=True, key_fp="fpA", key_cap_ils=0.5)
+    budget.check("gemini-2.5-flash", is_paid_key=True)
+
+
+def test_reset_spend_single_key_only_removes_that_keys_spend():
+    d = _spend_two_keys()
+    budget.reset_spend("fpA")
+    after = budget.read()
+    assert after["keys"] == {"fpB": pytest.approx(d["keys"]["fpB"])}
+    assert after["spent_ils"] == pytest.approx(d["keys"]["fpB"]) and len(after["calls"]) == 2
+    budget.reset_spend("nope")                                                                  # unknown key: harmless
+    assert budget.read()["spent_ils"] == pytest.approx(d["keys"]["fpB"])
+
+
+def test_reset_budget_spend_command_leaves_saved_keys_and_per_key_caps_intact():
+    from podcast_engine.ipc.handlers import Engine
+    from podcast_engine.models import ipc as m
+
+    entries = [{"id": "a", "key": "AIza-free", "tier": "free", "label": "f", "cap_ils": 0.0},
+               {"id": "b", "key": "AIza-paid", "tier": "paid", "label": "p", "cap_ils": 12.5}]
+    before = json.loads(json.dumps(entries))
+    emitted = []
+    eng = NS(gemini_entries=entries, _emit_budget=lambda c=None: emitted.append(budget.status()))
+    _spend_two_keys()
+    Engine.on_reset_budget_spend(eng, m.ResetBudgetSpend(id="r1"))
+    assert eng.gemini_entries == before and [e["cap_ils"] for e in entries] == [0.0, 12.5]
+    assert emitted[-1]["spent_ils"] == 0.0 and budget.read()["keys"] == {}
+    assert m.ResetBudgetSpend(id="r2", key="fpA").key == "fpA"
+
+
+def test_status_key_spend_by_safe_id(tmp_path, monkeypatch):
+    from podcast_engine.intelligence import budget
+    monkeypatch.setattr(budget, "read", lambda: {"cap_ils": 5.0, "spent_ils": 1.5, "usd_to_ils": 3.7, "calls": [], "keys": {"fp1": 1.25}})
+    st = budget.status({"k1": "fp1", "k2": "fp2"})
+    assert st["key_spend"] == {"k1": 1.25, "k2": 0.0}

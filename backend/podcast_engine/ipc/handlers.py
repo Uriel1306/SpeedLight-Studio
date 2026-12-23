@@ -47,7 +47,8 @@ class Engine:
         from ..intelligence import budget as _budget
 
         _budget.set_listener(self._emit_budget)
-        self.keys: dict[str, str | None] = {"gemini": None, "anthropic": None}   # memory only, never persisted/logged
+        self.keys: dict[str, str | None] = {"gemini": None, "gemini_free": None, "gemini_paid": None, "anthropic": None}   # memory only, never persisted/logged
+        self.gemini_entries: list[dict[str, str]] = []                      # typed `gemini_keys` list (empty = legacy slots above are in use)
         self.roots: list[Path] = []
         self.log_dir: Path | None = None                    # the shell's log folder, from `init.app_dirs.logs`
         self.connected: list[Path] = []                     # ONLY workspace_connect adds here: the read-only file viewer is scoped to it
@@ -61,6 +62,7 @@ class Engine:
         self._download: tuple[CancelToken, threading.Thread] | None = None
         self._import: tuple[CancelToken, threading.Thread] | None = None      # Shorts-library import
         self._job: tuple[str, CancelToken, threading.Thread] | None = None
+        self._job_dir: str | None = None                     # project of the run in `_job` (delete_project refuses it)
         self.shutting_down = threading.Event()
 
     # ---------------------------------------------------------------- plumbing
@@ -90,7 +92,7 @@ class Engine:
 
     def _scrub(self, text: str) -> str:
         """Never let a key reach stderr or a UI error: an SDK exception can echo a request that carried one."""
-        for k in self.keys.values():
+        for k in (*self.keys.values(), *(e["key"] for e in self.gemini_entries)):
             if k and len(k) >= 8:
                 text = text.replace(k, "***")
         return text
@@ -123,7 +125,10 @@ class Engine:
         if c.app_dirs and c.app_dirs.logs:
             self.log_dir = Path(c.app_dirs.logs)
         paths.inject_truststore()
-        self.keys.update(gemini=c.gemini_api_key, anthropic=c.anthropic_api_key)
+        self.keys.update(gemini=c.gemini_api_key, gemini_free=c.gemini_free_api_key, gemini_paid=c.gemini_paid_api_key, anthropic=c.anthropic_api_key)
+        if c.gemini_keys:
+            self._set_gemini_entries(self._clean_entries(c.gemini_keys))
+        self._register_secrets()
         paths.app_dirs().ensure()
         prof, plan = hardware.profile(), hardware.current_plan()
         self.emit("hardware", re=c.id, ram_total_gb=prof.ram_total_gb, ram_free_gb=round(plan.ram_free_gb, 2),
@@ -132,8 +137,85 @@ class Engine:
                   warnings=[{"code": w, "args": {"ram_free_gb": round(plan.ram_free_gb, 2)}} for w in plan.warnings])
 
     def on_set_api_keys(self, c: m.SetApiKeys) -> None:
-        self.keys.update(gemini=c.gemini_api_key, anthropic=c.anthropic_api_key)
+        from ..intelligence.llm_client import gemini_keys, invalidate_model_cache
+
+        clean = lambda v: (v or "").strip() or None                  # noqa: E731
+        entries = self._clean_entries(c.gemini_keys)                 # raises on an empty key
+        free, paid = gemini_keys({"gemini": clean(c.gemini_api_key), "gemini_free": clean(c.gemini_free_api_key), "gemini_paid": clean(c.gemini_paid_api_key)})
+        if not entries and not free and not paid and not clean(c.anthropic_api_key):
+            raise EngineError("E_INVALID_ARGUMENT", he_message="יש להזין לפחות מפתח Gemini אחד: חינמי (ללא חיוב) או בתשלום (עם חיוב)",
+                              details={"field": "gemini_free_api_key"})
+        old = {e["key"] for e in self.active_gemini_keys()}
+        if entries:
+            self._set_gemini_entries(entries)
+            self.keys["anthropic"] = c.anthropic_api_key
+        else:
+            self.gemini_entries = []
+            new_typed = clean(c.gemini_free_api_key) or clean(c.gemini_paid_api_key)
+            self.keys.update(gemini=None if new_typed else free, gemini_free=clean(c.gemini_free_api_key), gemini_paid=clean(c.gemini_paid_api_key),
+                             anthropic=c.anthropic_api_key)        # a lone legacy key stays in its own slot (untyped, as before); typed keys retire it
+        self._register_secrets()
+        new = list(dict.fromkeys(e["key"] for e in self.active_gemini_keys()))   # one entry per distinct key fingerprint
+        for o in old - set(new):
+            invalidate_model_cache("gemini", key=o)                 # only the changed key's list: the other keys keep their own 30-minute cache
+        self._discover_models_async([k for k in new if k not in old])
         self.ack(c)
+
+    def _register_secrets(self) -> None:
+        """Every loaded/received key goes into the global log scrubber right away (typed list, legacy slots, anthropic)."""
+        for k in (*(e["key"] for e in self.gemini_entries), *self.keys.values()):
+            register_secret(k)
+
+    @staticmethod
+    def _clean_entries(entries: list[m.GeminiKeyEntry]) -> list[dict[str, str]]:
+        from ..intelligence import budget as _budget
+
+        out = []
+        for i, e in enumerate(entries):
+            if not e.key.strip():
+                raise EngineError("E_INVALID_ARGUMENT", he_message="מפתח Gemini ריק: מלאו את המפתח או הסירו את השורה",
+                                  details={"field": f"gemini_keys[{i}].key"})
+            out.append({"id": e.id, "key": e.key.strip(), "tier": e.tier, "label": e.label,
+                        "cap_ils": _budget.normalize_key_cap(e.tier, e.cap_ils, f"gemini_keys[{i}].cap_ils")})
+        return out
+
+    def _set_gemini_entries(self, entries: list[dict[str, str]]) -> None:
+        """Typed list is the source of truth; the legacy slots mirror the first free / paid entry until runtime rotation uses the list."""
+        self.gemini_entries = entries
+        first = lambda t: next((e["key"] for e in entries if e["tier"] == t), None)     # noqa: E731
+        self.keys.update(gemini=None, gemini_free=first("free"), gemini_paid=first("paid"))
+
+    def active_gemini_keys(self) -> list[dict[str, str]]:
+        """The typed list, else one entry per saved legacy key (`gemini_api_key` stays untyped: `legacy: "1"`, billed by model name as before)."""
+        if self.gemini_entries:
+            return list(self.gemini_entries)
+        out = [{"id": f"legacy-{t}", "key": k, "tier": t, "label": ""} for t, k in (("free", self.keys.get("gemini_free")), ("paid", self.keys.get("gemini_paid"))) if k]
+        if self.keys.get("gemini"):
+            out.append({"id": "legacy", "key": self.keys["gemini"], "tier": "free", "label": "", "legacy": "1"})
+        return out
+
+    def _client_keys(self) -> dict:
+        """A copy of the keys for a client/job: the legacy slots plus the typed `gemini_keys` list (what key rotation walks)."""
+        return {**self.keys, "gemini_keys": list(self.gemini_entries)}
+
+    def gemini_key_status(self) -> list[dict[str, str]]:
+        """Masked metadata only: never the raw key."""
+        return [{"id": e["id"], "tier": e["tier"], "label": e["label"], "last4": e["key"][-4:], "cap_ils": e.get("cap_ils")} for e in self.active_gemini_keys()]
+
+    def _discover_models_async(self, new_keys: list[str]) -> None:
+        """Warm the live model list of each new Gemini key (one list call, no user data); failures are silent: the first real call re-discovers."""
+        if not new_keys:
+            return
+
+        def run() -> None:
+            from ..intelligence.llm_client import make_client
+
+            for key in new_keys:
+                try:
+                    make_client("gemini", "list", allow_cloud=True, keys={"gemini_free": key}, cache_dir=None).list_models()
+                except Exception as e:  # noqa: BLE001
+                    log("ipc", f"background model discovery skipped: {getattr(e, 'code', type(e).__name__)}", level="WARN")
+        threading.Thread(target=run, name="discover_models", daemon=True).start()
 
     def on_ping(self, c: m.Ping) -> None:
         self.emit("pong", re=c.id)
@@ -225,7 +307,7 @@ class Engine:
 
             def work() -> None:
                 try:
-                    ctx = jobs.open_context(pdir, job_id=job_id, emit=lambda t, **kw: self.emit(t, re=c.id, **kw), cancel=token, keys=dict(self.keys))
+                    ctx = jobs.open_context(pdir, job_id=job_id, emit=lambda t, **kw: self.emit(t, re=c.id, **kw), cancel=token, keys=self._client_keys())
                     shorts, rendered = body(ctx)
                     self.emit(event, re=c.id, project_dir=str(pdir), shorts=shorts, rendered=rendered,
                               summary=projects.summarize(pdir).model_dump(mode="json"))
@@ -234,6 +316,7 @@ class Engine:
             work.cmd_id = c.id                              # type: ignore[attr-defined]
             try:
                 self._job = (job_id, token, jobs.run_in_thread(lambda: self._run_guarded(work)))
+                self._job_dir = str(pdir)
             except BaseException:
                 lock.release()                              # the worker never started: it cannot release the lock itself
                 raise
@@ -310,6 +393,35 @@ class Engine:
         work.cmd_id = c.id                                                              # type: ignore[attr-defined]
         self._in_thread("clean_cache", work)
 
+    def on_delete_project(self, c: m.DeleteProject) -> None:
+        """Delete a whole project folder (a direct child of a connected workspace only). Refused while a run or a cache cleanup uses it."""
+        pdir = self._project(c.project_dir)
+        if not any(pdir.parent == r for r in self.roots):
+            raise EngineError("E_WORKSPACE_NOT_FOUND", details={"path": c.project_dir})      # never delete outside a connected workspace
+        key = str(pdir)
+        with self._job_lock:
+            job_alive = self._job is not None and self._job[2].is_alive()
+            if (job_alive and self._job_dir in (None, key)) or key in self._cleaning:
+                raise EngineError("E_BUSY", details={"reason": "project_running", "project_dir": key})
+            if self._import is not None and self._import[1].is_alive():
+                raise EngineError("E_BUSY")                  # an import/copy may be writing into this project
+            lock = jobs.lock_for(pdir)
+            lock.acquire()                                   # another process running it -> E_PROJECT_LOCKED
+            lock.release()                                   # the lock file lives inside the folder about to be removed
+            self._cleaning.add(key)                          # start_job refuses while this is set
+
+        def work() -> None:
+            try:
+                freed = projects.delete_project(pdir)
+            finally:
+                with self._job_lock:
+                    self._cleaning.discard(key)
+            self.emit("project_deleted", re=c.id, project_dir=key, freed_bytes=freed)
+            root = pdir.parent
+            self.emit("projects", re=c.id, root=str(root), items=[s.model_dump(mode="json") for s in projects.list_projects(root)])
+        work.cmd_id = c.id                                                              # type: ignore[attr-defined]
+        self._in_thread("delete_project", work)
+
     def on_export_diagnostics(self, c: m.ExportDiagnostics) -> None:
         """The last ~512 KB of engine.log, scrubbed of every key shape, saved in the workspace (`_diagnostics/`) or the app folder."""
         from ..core.log import scrub
@@ -321,7 +433,7 @@ class Engine:
                 f.seek(0, 2)
                 f.seek(max(0, f.tell() - 512 * 1024))
                 text = f.read().decode("utf-8", errors="replace")
-        text = scrub(text or "(no engine log available)", tuple(self.keys.values()))
+        text = scrub(text or "(no engine log available)", (*self.keys.values(), *(e["key"] for e in self.gemini_entries)))
         in_ws = bool(self.connected)
         out_dir = (self.connected[-1] / "_diagnostics") if in_ws else paths.app_dirs().root / "diagnostics"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -360,7 +472,9 @@ class Engine:
         allow = True
         if project_dir:
             allow = projects.load_meta(self._project(project_dir)).allow_cloud
-        keys = {**self.keys, provider: api_key or self.keys.get(provider)}
+        keys = {**self._client_keys(), provider: api_key or self.keys.get(provider)}
+        if provider == "gemini" and api_key:
+            keys = {"gemini": api_key}                              # a typed (not yet saved) key is tested alone
         return make_client(provider, model, allow_cloud=allow, keys=keys, cache_dir=None)
 
     def _in_thread(self, name: str, fn) -> None:
@@ -499,7 +613,9 @@ class Engine:
     def _emit_budget(self, c=None) -> None:
         from ..intelligence import budget
 
-        self.emit("budget_status", re=getattr(c, "id", None), **budget.status())
+        from ..intelligence.llm_client import key_fingerprint
+
+        self.emit("budget_status", re=getattr(c, "id", None), **budget.status({e["id"]: key_fingerprint(e["key"]) for e in self.active_gemini_keys() if e["tier"] == "paid"}))
 
     CATALOG_KEYS = ("id", "platform", "url", "title", "thumbnail_url", "upload_date", "duration_sec", "view_count", "like_count", "comment_count", "share_count", "engagement_rate",
                     "rel_views", "age_days", "views_per_day", "is_new", "ai_rating", "ai_explanation", "editor_rating", "editor_note")
@@ -528,7 +644,7 @@ class Engine:
         with self._job_lock:
             if (self._job is not None and self._job[2].is_alive()) or (self._import is not None and self._import[1].is_alive()) or self._cleaning:
                 raise EngineError("E_BUSY")
-            client = self._intel_client()
+            client = self._intel_client(c.auto_free)
             if client is None:
                 raise EngineError("E_API_KEY_MISSING", details={"provider": "gemini"})
             token = CancelToken()
@@ -541,7 +657,9 @@ class Engine:
                         client.on_wait = lambda t: self.emit("intelligence_progress", re=c.id, text_he=t, index=0, total=0)
                     res = channel_style.rate_catalog(client, lambda t: self.emit("intelligence_progress", re=c.id, text_he=t, index=0, total=0), cancel=token)
                     self._emit_catalog(c)
-                    self.emit("intelligence_done", re=c.id, he_message=f"דורגו {res['rated']} סרטונים" + (f" ({res['remaining']} נותרו)" if res["remaining"] else ""),
+                    msg = (f"אין סרטונים לדירוג כרגע: {res['waiting']} סרטונים חדשים (פחות מ-7 ימים) ידורגו כשיתבגרו"
+                           if res["rated"] == 0 and not res["remaining"] and res.get("waiting") else f"דורגו {res['rated']} סרטונים" + (f" ({res['remaining']} נותרו)" if res["remaining"] else ""))
+                    self.emit("intelligence_done", re=c.id, he_message=msg,
                               up_to_date=False, new=int(res["rated"]), failed=0, written=[], warnings=[], errors=[])
                 finally:                                        # a budget stop keeps every batch rated so far
                     self._emit_catalog(c)
@@ -564,7 +682,25 @@ class Engine:
         self._emit_catalog(c)
         self.ack(c)
 
+    def on_reset_ai_insights(self, c: m.ResetAiInsights) -> None:
+        from ..intelligence import channel as ch
+
+        with self._job_lock:
+            if (self._job is not None and self._job[2].is_alive()) or (self._import is not None and self._import[1].is_alive()) or self._cleaning:
+                raise EngineError("E_BUSY")
+            res = ch.reset_ai_insights()
+        log("ipc", f"AI insights reset ({res['ratings']} ratings, {res['guides']} guides)")
+        self._emit_catalog(c)
+        self._emit_intelligence(c)
+        self.ack(c)
+
     def on_get_budget(self, c: m.GetBudget) -> None:
+        self._emit_budget(c)
+
+    def on_reset_budget_spend(self, c: m.ResetBudgetSpend) -> None:
+        from ..intelligence import budget
+
+        budget.reset_spend(c.key)                                   # spend only: the cap and every saved key / per-key cap_ils stay as they are
         self._emit_budget(c)
 
     def on_set_budget(self, c: m.SetBudget) -> None:
@@ -574,7 +710,12 @@ class Engine:
             raise EngineError("E_INVALID_ARGUMENT", details={"field": "budget"})
         if c.reset:
             budget.reset()
+        was_free = not budget.paid_allowed(False, self.gemini_entries)
         budget.set_cap(c.cap_ils, c.usd_to_ils)
+        if was_free and budget.paid_allowed(False, self.gemini_entries):
+            from ..intelligence.llm_client import invalidate_model_cache
+
+            invalidate_model_cache("gemini")                        # ₪0 -> paid: rediscover the full (non free-tier) list
         self._emit_budget(c)
 
     def on_open_intelligence_folder(self, c: m.OpenIntelligenceFolder) -> None:
@@ -609,19 +750,23 @@ class Engine:
 
         self.emit("intelligence_file", re=c.id, **ch.read_file(c.name))
 
-    def _intel_client(self):
-        """The Gemini client for the synthesis (None + a warning when no key is set: the catalogs still sync)."""
-        from ..intelligence.llm_client import fallback_chain, make_client, resolve_model
+    def _intel_client(self, auto_free: bool = True):
+        """The Gemini client for the synthesis (None + a warning when no key is set: the catalogs still sync). Paid routing only when `auto_free` is off AND the budget allows paid calls."""
+        from ..intelligence import budget
+        from ..intelligence.llm_client import fallback_chain, gemini_keys, make_client, require_free_key, resolve_model
 
         persona, _ = validate_persona_text(self._read_profile("app", PERSONA_FILE)[0])
         model = persona.llm.gemini.model if persona else ""                       # unset -> the highest-ranked live model (resolve_model)
-        if not self.keys.get("gemini"):
+        if not any(gemini_keys(self.keys)):
             self.emit("warning", code="W_AI_SKIPPED_NO_KEY", args={"provider": "gemini"}, severity="low")
             return None
-        client = make_client("gemini", model, allow_cloud=True, keys=dict(self.keys), cache_dir=None)
+        require_free_key(self.keys, auto_free)                                    # Free AI / ₪0 need gemini_free: a paid-only setup is refused with a clear message
+        client = make_client("gemini", model, allow_cloud=True, keys=self._client_keys(), cache_dir=None, key_slot="free" if auto_free else None, explicit_model=False)      # explicit_model=False: set_tier() may re-pick the key AND the model
+        client.configure_routing(budget.paid_allowed(auto_free, self.gemini_entries))                   # both keys: paid budget -> gemini_paid, else gemini_free
+        paid = client.paid_routing
         try:                                                # the chain comes from the key's LIVE model list (cached per session), never from a fixed list
-            model = client.model = resolve_model(model, client)
-            client.fallback_models = fallback_chain(client.list_models(), model)
+            model = client.model = resolve_model("", client)       # the persona default never overrides the top ranked live model (strongest free-tier one when Free AI is on)
+            client.fallback_models = fallback_chain(client.list_models(), model, paid=paid, tier=client.tier)
         except EngineError as e:
             log("intelligence", f"no live fallback chain: {e.code}", level="WARN")
         return client
@@ -648,7 +793,7 @@ class Engine:
             def progress(text: str, i: int = 0, n: int = 0) -> None:
                 live["last"] = (text, i, n)
                 self.emit("intelligence_progress", re=c.id, text_he=text, index=i, total=n, current_title=cur_title["v"] or None,
-                          model=budget.active_model(), item_stage=live["stage"], item_percent=live["pct"], active_model=live["model"])
+                          model=budget.active_model(), item_stage=live["stage"], item_percent=live["pct"], active_model=live["model"], **budget.active_key_fields())
 
             def on_item(stage: str, pct: int, mdl: str | None) -> None:
                 """Per-video sub-stage (separate from the playlist counter); re-emits the last overall line with the live fields."""
@@ -676,7 +821,7 @@ class Engine:
                         res = channel_scrape.sync(cancel=token, on_progress=progress, on_title=on_title, on_item=on_item)
                         channel_scrape.backfill_metadata(cancel=token, on_progress=progress, on_title=on_title, on_item=on_item)      # completes items scraped before the current metadata version
                     if c.insights_only or res["new"] > 0:
-                        client = self._intel_client()
+                        client = self._intel_client(c.auto_free)
                         if client is None:
                             warns.append("W_AI_SKIPPED_NO_KEY")
                         else:
@@ -747,7 +892,7 @@ class Engine:
                           text_he=text_he, done_bytes=done_bytes, total_bytes=total_bytes,
                           done_items=done_items, total_items=total_items, percent=percent, current_title=current_title or None,
                           model=_budget.active_model() if sid == "insights" else None,
-                          item_stage=item_stage, item_percent=item_percent, active_model=active_model, steps=snap())
+                          item_stage=item_stage, item_percent=item_percent, active_model=active_model, steps=snap(), **(_budget.active_key_fields() if sid == "insights" else {}))
 
             ch.ci_dir()
 
@@ -896,7 +1041,7 @@ class Engine:
                     emit_step("insights", 4, "מפיק תובנות AI ומדרג סרטונים…")
                     channel_style.ensure_playbook()
                     has_catalog = bool(ch.read_catalog("youtube") or ch.read_catalog("tiktok"))
-                    client = self._intel_client()
+                    client = self._intel_client(c.auto_free)
                     if client is None:
                         ai_skipped_no_key = True
                         warns.append("W_AI_SKIPPED_NO_KEY")
@@ -1042,7 +1187,7 @@ class Engine:
         self._sync_library_persona()
         self._emit_library(c)
 
-    def _library_ai(self, want: bool):
+    def _library_ai(self, want: bool, auto_free: bool = True):
         """-> fn(transcript, is_good, note) | None. One structured call per item; skipped (not failed) when no key is set."""
         if not want:
             return None
@@ -1052,10 +1197,16 @@ class Engine:
         persona, _ = validate_persona_text(self._read_profile("app", PERSONA_FILE)[0])
         prov = persona.llm.provider if persona else "gemini"
         model = (persona.llm.gemini.model if prov == "gemini" else persona.llm.anthropic.model) if persona else ""
-        if not self.keys.get(prov):
+        from ..intelligence.llm_client import gemini_keys
+
+        if not (any(gemini_keys(self.keys)) if prov == "gemini" else self.keys.get(prov)):
             self.emit("warning", code="W_AI_SKIPPED_NO_KEY", args={"provider": prov}, severity="low")
             return None
-        client = make_client(prov, model, allow_cloud=True, keys=dict(self.keys), cache_dir=None)
+        client = make_client(prov, model, allow_cloud=True, keys=self._client_keys(), cache_dir=None, key_slot="free", explicit_model=False)      # a light library call: the free key when there is one
+        if prov == "gemini":
+            from ..intelligence import budget
+
+            client.configure_routing(budget.paid_allowed(auto_free, self.gemini_entries))       # same gate as the insights client: Free AI / a ₪0 budget = free key only
         try:
             client.model = resolve_model(model, client)
         except EngineError as e:
@@ -1155,12 +1306,13 @@ class Engine:
             def work() -> None:
                 try:
                     jobs.execute_job(pdir, job_id=job_id, cancel=token, mode=c.mode, settings=c.settings,
-                                     until=c.until_stage, from_stage=c.from_stage, force=c.force, keys=dict(self.keys),
+                                     until=c.until_stage, from_stage=c.from_stage, force=c.force, keys=self._client_keys(),
                                      emit=lambda t, **kw: self.emit(t, job=job_id, re=c.id, **kw))
                 finally:
                     lock.release()
 
             self._job = (job_id, token, jobs.run_in_thread(work))
+            self._job_dir = str(pdir)
         self.emit("ack", re=c.id, job=job_id)
 
     def cancel_active(self) -> bool:

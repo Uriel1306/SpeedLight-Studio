@@ -5,7 +5,7 @@
 import { reportTransportError, TransportError, type Bridge, type EngineStatus } from "../engine";
 
 export type Provider = "gemini" | "anthropic";
-export interface KeyStatus { gemini: boolean; anthropic: boolean }
+export interface KeyStatus { gemini: boolean; anthropic: boolean; gemini_keys?: { id: string; tier: "free" | "paid"; label: string; last4: string; cap_ils?: number | null }[] }
 
 /** Every native command the UI may call, with its argument and result types. */
 export interface NativeCommands {
@@ -14,6 +14,7 @@ export interface NativeCommands {
   engine_status: { args: undefined; result: unknown };
   set_api_key: { args: { provider: Provider; key: string }; result: void };
   delete_api_key: { args: { provider: Provider }; result: void };
+  set_gemini_keys: { args: { entries: { id: string; tier: "free" | "paid"; label: string; key?: string; cap_ils?: number | null }[] }; result: void };
   api_key_status: { args: undefined; result: KeyStatus };
   list_models: { args: { requestId: string; provider: Provider; forceRefresh: boolean; apiKey: string | null; projectDir: string | null }; result: void };
   test_model: { args: { requestId: string; provider: Provider; modelId: string; apiKey: string | null; projectDir: string | null }; result: void };
@@ -28,7 +29,7 @@ export interface NativeCommands {
 export type NativeName = keyof NativeCommands;
 
 export const NATIVE_COMMAND_NAMES: readonly NativeName[] = [
-  "engine_send", "engine_restart", "engine_status", "set_api_key", "delete_api_key", "api_key_status",
+  "engine_send", "engine_restart", "engine_status", "set_api_key", "delete_api_key", "set_gemini_keys", "api_key_status",
   "list_models", "test_model", "pick_folder", "pick_videos", "set_workspace", "allow_shorts_library", "watch_project", "reveal", "open_folder",
 ];
 
@@ -56,6 +57,7 @@ export async function createTauriBridge(): Promise<Bridge> {
 export function createDevBridge(): Bridge {
   const handlers = new Set<(line: string) => void>();
   const keys: KeyStatus = { gemini: false, anthropic: false };
+  const gem = new Map<string, { tier: "free" | "paid"; label: string; key: string; cap_ils: number | null }>();   // typed Gemini rows; the raw key never leaves this closure
   const hello = JSON.stringify({ v: 1, id: null, job: null, re: null, ts: null, type: "hello", engine_version: "dev", protocol: 1, pid: 0, capabilities: {} });
   return {
     send: async () => undefined,
@@ -67,7 +69,21 @@ export function createDevBridge(): Bridge {
     onStatus: async () => () => undefined,
     invoke: async <T,>(cmd: string, args?: Record<string, unknown>) => {
       switch (cmd) {
-        case "api_key_status": return { ...keys } as T;
+        case "api_key_status": return { ...keys, ...(gem.size ? { gemini: true, gemini_keys: [...gem].map(([id, e]) => ({ id, tier: e.tier, label: e.label, last4: e.key.slice(-4), cap_ils: e.cap_ils })) } : {}) } as T;
+        case "set_gemini_keys": {                    // same merge-by-id contract as the shell: no `key` keeps the saved one, omitted ids are deleted
+          const rows = (args?.["entries"] as { id: string; tier: "free" | "paid"; label: string; key?: string; cap_ils?: number | null }[]) ?? [];
+          const next = new Map<string, { tier: "free" | "paid"; label: string; key: string; cap_ils: number | null }>();
+          for (const r of rows) {
+            const key = r.key?.trim() || gem.get(r.id)?.key;
+            if (!key) throw new Error("מפתח Gemini ריק: מלאו את המפתח או הסירו את השורה");
+            const cap = r.tier === "free" ? 0 : r.cap_ils ?? null;
+            if (cap !== null && (typeof cap !== "number" || !Number.isFinite(cap) || cap < 0)) throw new Error("תקרת ההוצאה של מפתח בתשלום חייבת להיות מספר חיובי (₪) או ריקה");
+            next.set(r.id, { tier: r.tier, label: r.label, key, cap_ils: cap });
+          }
+          gem.clear();
+          next.forEach((v, k) => gem.set(k, v));
+          return undefined as T;
+        }
         case "set_api_key": keys[(args?.["provider"] as Provider) ?? "gemini"] = true; return undefined as T;
         case "delete_api_key": keys[(args?.["provider"] as Provider) ?? "gemini"] = false; return undefined as T;
         case "pick_folder": return null as T;

@@ -23,7 +23,7 @@ from ..models.persona import Persona
 from ..models.timeline import Decisions, Keep, Provenance, SponsorBlock
 from ..models.transcript import Transcript
 from ..pipeline.rough_cut.hebrew_norm import collapse
-from . import guardrails, windows
+from . import budget as budget_mod, guardrails, windows
 from .llm_client import LlmClient
 
 
@@ -636,6 +636,7 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
         check()
     head = (persona.editor_prompt.strip()[:1200] + "\n\n") if persona.editor_prompt.strip() else ""
     try:
+        getattr(client, "set_tier", lambda _t: None)("quality")      # coherence pass: explicit, never inherited
         plan = client.generate(BOUNDARY_SYSTEM + ("\n\nהנחיות העורך:\n" + head if head else ""),
                                "חיבורים:\n" + ("\n".join(joins) or "(אין)") + "\n\nבלוקים:\n" + ("\n".join(blocks) or "(אין)")
                                + ("\n\nרגעים חזקים (8-10):\n" + "\n".join(strong) if strong else ""), BoundaryPlan)
@@ -761,6 +762,7 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
             check()
         if thought:
             thought(f"סורק חלון {w.index + 1}/{len(wins)} ({mmss(w.t0)}–{mmss(w.t1)})...")
+        getattr(client, "set_tier", lambda _t: None)("quality")      # multi-window shorts scan: paid keys first (free fallback via W_BUDGET_FALLBACK_FREE when capped)
         plans.append(client.generate(MAP_SYSTEM + ask + "\n\n" + pblock, window_block(tr, w, len(wins)), WindowPlan))
         if thought:
             p = plans[-1]
@@ -834,6 +836,7 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
               for c in pool]
         if check:
             check()
+        getattr(client, "set_tier", lambda _t: None)("quality")      # final heavy decision: strongest model
         g = client.generate(REDUCE_SYSTEM + "\n\n" + pblock,
                             "סיכומי חלונות:\n" + "\n".join(lines) + "\n\nמאגר מועמדים:\n" + ("\n".join(cl) or "(ריק)"), GlobalPlan)
         if progress:
@@ -899,21 +902,23 @@ def effective(persona: Persona, settings) -> Persona:
 
 def client_for(ctx, persona: Persona) -> LlmClient | None:
     """The one place a client is built from a job. `None` = local-only (the project's `allow_cloud` is false)."""
-    from .llm_client import make_client
+    from .llm_client import make_client, require_free_key
 
     if not ctx.state.settings.allow_cloud or not projects.load_meta(ctx.project_dir).allow_cloud:
         return None
     prov = persona.llm.provider
+    if prov == "gemini" and ctx.llm_factory is None:
+        require_free_key(ctx.keys, ctx.state.settings.auto_free)           # Free AI / ₪0 need gemini_free: refuse a paid-only setup up front
     model = persona.llm.gemini.model if prov == "gemini" else persona.llm.anthropic.model
     if ctx.state.settings.auto_free and ctx.llm_factory is None:
         from .llm_client import FreeAutoClient
 
         def one(m: str) -> LlmClient:
             return make_client("gemini", m, allow_cloud=lambda: projects.load_meta(ctx.project_dir).allow_cloud, keys=ctx.keys,
-                               cache_dir=ctx.studio / "llm")
+                               cache_dir=ctx.studio / "llm", key_slot="free")
 
         auto = FreeAutoClient(one, seed_model=persona.llm.gemini.model,
-                              on_model=lambda m: (setattr(ctx, "active_model", m), ctx.emit("log", level="info", code="I_AUTO_MODEL", args={"model": m})))
+                              on_model=lambda m: (setattr(ctx, "active_model", m), ctx.emit("log", level="info", code="I_AUTO_MODEL", args={"model": m, **budget_mod.active_key_fields()})))
         auto.set_sleep(ctx.cancel.sleep)
         return auto
     if ctx.llm_factory is not None:
@@ -922,4 +927,10 @@ def client_for(ctx, persona: Persona) -> LlmClient | None:
     client = make_client(prov, model, allow_cloud=lambda: projects.load_meta(ctx.project_dir).allow_cloud, keys=ctx.keys,
                          cache_dir=ctx.studio / "llm", auto_resolve=(prov == "gemini"), explicit_model=explicit)
     client.set_sleep(ctx.cancel.sleep)
+    if prov == "gemini":
+        from . import budget
+
+        client.configure_routing(budget.paid_allowed(False, (ctx.keys or {}).get("gemini_keys")))   # auto_free is off on this branch: a positive/unlimited cap opens every live model (both keys: tiers pick the key)
+        client.on_switch = lambda m: (setattr(ctx, "active_model", m), ctx.emit("log", level="info", code="I_AUTO_MODEL", args={"model": m, **budget_mod.active_key_fields()}))
+        client.on_notice = lambda text, m: ctx.emit("warning", code="W_BUDGET_FALLBACK_FREE", args={"model": m, "text": text}, severity="low")
     return client

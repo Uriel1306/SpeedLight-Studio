@@ -7,6 +7,7 @@ defensive fallbacks for volumes where something does fail.
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import re
 import shutil
@@ -16,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
+_log = logging.getLogger(__name__)
 MODEL_NAME = "ivrit-ai/whisper-large-v3-turbo-ct2"
 MODEL_REVISION = "72ad623a"
 _JUNK_NAMES = {"thumbs.db", ".ds_store", "desktop.ini"}
@@ -227,8 +229,42 @@ def resolve_asr_model(name: str = MODEL_NAME) -> Path | None:
         p = Path(snapshot_download(name, local_files_only=True))
         if _is_model_dir(p):
             return p
-    except Exception:  # noqa: BLE001 - not cached / hub unavailable
-        pass
+    except ImportError as e:
+        _log.debug("huggingface_hub unavailable for %s: %s", name, e)
+    except Exception as e:  # noqa: BLE001 - not cached / hub error: logged, then try the plain filesystem
+        _log.warning("huggingface_hub cache lookup failed for %s: %s: %s", name, type(e).__name__, e)
+    return _hf_cache_snapshot(name)
+
+
+def _hf_cache_roots() -> list[Path]:
+    roots: list[Path] = []
+    if os.environ.get("HUGGINGFACE_HUB_CACHE"):
+        roots.append(Path(os.environ["HUGGINGFACE_HUB_CACHE"]))
+    if os.environ.get("HF_HOME"):
+        roots.append(Path(os.environ["HF_HOME"]) / "hub")
+    roots.append(Path.home() / ".cache" / "huggingface" / "hub")
+    return roots
+
+
+def _hf_cache_snapshot(name: str) -> Path | None:
+    """Direct HF-cache scan (no huggingface_hub import): refs/main snapshot first, then newest-first."""
+    repo = "models--" + name.replace("/", "--")
+    for root in _hf_cache_roots():
+        try:
+            base = root / repo
+            snaps = base / "snapshots"
+            if not snaps.is_dir():
+                continue
+            cands: list[Path] = []
+            ref = base / "refs" / "main"
+            if ref.is_file():
+                cands.append(snaps / ref.read_text(encoding="utf-8").strip())
+            cands += sorted((d for d in snaps.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
+            for c in cands:
+                if _is_model_dir(c):
+                    return c
+        except OSError as e:
+            _log.warning("HF cache scan failed under %s: %s", root, e)
     return None
 
 

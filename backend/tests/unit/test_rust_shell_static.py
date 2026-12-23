@@ -44,7 +44,13 @@ def test_key_material_is_confined_to_the_keychain_and_the_pipe_modules():
     assert holders <= {"secrets.rs", "sidecar.rs", "commands.rs", "proto.rs"}
     assert "get_password" not in TEXT["commands.rs"] and "get_password" in TEXT["secrets.rs"]
     # the command that reports key state never returns a key
-    assert re.search(r"pub struct KeyStatus\s*\{\s*gemini: bool,\s*anthropic: bool,?\s*\}", TEXT["commands.rs"])
+    # (the only extra field is masked metadata: `GeminiKeyMeta` below must stay free of any raw key)
+    assert re.search(
+        r"pub struct KeyStatus\s*\{\s*gemini: bool,\s*anthropic: bool,\s*(?:///[^\n]*\s*)*gemini_keys: Vec<secrets::GeminiKeyMeta>,?\s*\}",
+        TEXT["commands.rs"],
+    )
+    meta = re.search(r"pub struct GeminiKeyMeta\s*\{([^}]*)\}", TEXT["secrets.rs"])
+    assert meta and not re.search(r"\bkey\b|secret|token", meta.group(1), re.I)
 
 
 def test_ui_cannot_send_secret_carrying_or_lifecycle_commands():

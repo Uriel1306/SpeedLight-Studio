@@ -3,13 +3,13 @@ import { useEffect, useState } from "react";
 import * as engine from "../engine";
 import { ErrorBanner } from "../components/common/ErrorBanner";
 import { PerformanceChart } from "../components/learning/PerformanceChart";
-import { Badge, Bidi, Button, Card, Loading, StarRating } from "../components/common/ui";
+import { Badge, Bidi, Button, Card, ConfirmDialog, Loading, StarRating } from "../components/common/ui";
 import { actions, intelligence, learning, nav, useApp } from "../stores/app";
 
 interface Row {
   id: string; platform: "youtube" | "tiktok"; url: string; title: string; thumbnail_url: string | null; upload_date: string | null;
   duration_sec: number | null; view_count: number | null; like_count: number | null; comment_count: number | null; engagement_rate: number | null;
-  ai_rating: number | null; ai_explanation: string | null; editor_rating: number | null; editor_note: string | null;
+  ai_rating: number | null; ai_explanation: string | null; editor_rating: number | null; editor_note: string | null; is_new?: boolean | null;
 }
 type Filter = "all" | "tiktok" | "youtube";
 type Sort = "date" | "views" | "rating";
@@ -97,6 +97,10 @@ export function LearningHub() {
   useEffect(() => { if (engine.health !== "down") void learning.get().catch(() => undefined); }, [engine.health]);
   const items = ((cat?.items ?? []) as unknown as Row[]).filter((r) => filter === "all" || r.platform === filter);
   const sorted = [...items].sort((a, b) => sort === "views" ? (b.view_count ?? 0) - (a.view_count ?? 0) : sort === "rating" ? eff(b) - eff(a) : String(b.upload_date ?? "").localeCompare(String(a.upload_date ?? "")));
+  const all = (cat?.items ?? []) as unknown as Row[];
+  const unrated = all.filter((r) => r.editor_rating == null && r.ai_rating == null);
+  const waiting = unrated.filter((r) => r.is_new).length;                 // under 7 days old: the engine rates them once they mature
+  const nothingToRate = all.length === (cat?.total ?? 0) && unrated.length > 0 && unrated.length === waiting;
   const FILTERS: [Filter, string][] = [["all", "הכול"], ["tiktok", "TikTok"], ["youtube", "YouTube"]];
   const budgetHit = lastError?.code === "E_BUDGET_CAP_REACHED" || (!intel.running && intel.error?.code === "E_BUDGET_CAP_REACHED");
   const showIntelErr = Boolean(intel.error && !intel.running && intel.error.code !== "E_BUDGET_CAP_REACHED");
@@ -126,15 +130,15 @@ export function LearningHub() {
           <Button variant="ghost" aria-pressed={showChart} onClick={() => setShowChart((v) => !v)}>{showChart ? "הסתר גרף" : "הצג גרף"}</Button>
           <Button variant="ghost" onClick={() => void intelligence.openFolder()}>פתח תיקיית מאגר</Button>
           <Button variant="ghost" disabled={intel.running || (cat?.total ?? 0) === 0} onClick={() => setConfirmReset(true)}>אפס דירוגי <Bidi>AI</Bidi></Button>
-          <Button glow disabled={intel.running || (cat?.total ?? 0) === 0 || (cat?.rated ?? 0) >= (cat?.total ?? 0)} onClick={() => void learning.aiRate()}>דרג ונתח עם <Bidi>AI</Bidi></Button>
+          <Button glow disabled={intel.running || (cat?.total ?? 0) === 0 || (cat?.rated ?? 0) >= (cat?.total ?? 0) || nothingToRate} title={nothingToRate ? `${waiting} סרטונים חדשים (פחות מ-7 ימים) ידורגו כשיתבגרו` : undefined} data-testid="ai-rate" onClick={() => void learning.aiRate()}>דרג ונתח עם <Bidi>AI</Bidi></Button>
         </div>
         {confirmReset && (
-          <div role="alertdialog" aria-label="אישור איפוס דירוגי AI" data-testid="reset-confirm" className="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] text-amber-200 ring-1 ring-inset ring-amber-400/30">
-            <span>למחוק את כל דירוגי וההסברים של ה-<Bidi>AI</Bidi>? המדדים, התמלולים ודירוגי העורך נשמרים.</span>
+          <ConfirmDialog testId="reset-confirm" title="אפס דירוגי AI" confirmLabel="כן, אפס" onCancel={() => { setConfirmReset(false); setAlsoEditor(false); }}
+            onConfirm={() => { void learning.resetAi(alsoEditor); setConfirmReset(false); setAlsoEditor(false); }}
+            erase={<p>כל דירוגי ההסברים של ה-<Bidi>AI</Bidi>{alsoEditor ? ", וגם דירוגי והערות העורך" : ""}.</p>}
+            keep={<p>המדדים, הכותרות, הצפיות, הקישורים והתמלולים{alsoEditor ? "" : ", ודירוגי העורך"}; מפתחות ה-API, התקרות ויומן ההוצאות.</p>}>
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={alsoEditor} onChange={(e) => setAlsoEditor(e.target.checked)} />למחוק גם דירוגי והערות עורך</label>
-            <Button onClick={() => { void learning.resetAi(alsoEditor); setConfirmReset(false); setAlsoEditor(false); }}>כן, אפס</Button>
-            <Button variant="ghost" onClick={() => { setConfirmReset(false); setAlsoEditor(false); }}>ביטול</Button>
-          </div>
+          </ConfirmDialog>
         )}
       </header>
 

@@ -25,6 +25,7 @@ pub fn run() {
             commands::engine_status,
             commands::set_api_key,
             commands::delete_api_key,
+            commands::set_gemini_keys,
             commands::api_key_status,
             commands::list_models,
             commands::test_model,

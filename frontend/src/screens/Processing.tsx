@@ -6,7 +6,7 @@ import { Telemetry } from "../components/common/Telemetry";
 import { Badge, Bidi, Button, Card, Progress } from "../components/common/ui";
 import { aiModeLabel } from "../stores/setup";
 import { codeText, formatBytes, formatDuration, OUTPUT_HE, STAGE_HE } from "../i18n/he";
-import { actions, nav, useApp } from "../stores/app";
+import { actions, nav, resolveChoices, useApp } from "../stores/app";
 import { privacyBadge, stageBadge } from "../stores/xray";
 import { STAGES } from "../types/protocol";
 
@@ -18,7 +18,7 @@ export function Processing() {
   const running = job.status === "running" || job.status === "starting";
   const active = STAGES.find((s) => job.stages[s].status === "running");
   const eta = active ? job.stages[active].etaSec : null;
-  const ai = aiModeLabel(choices);
+  const ai = aiModeLabel(resolveChoices(choices));
   const model = job.autoModel;
   const finished = STAGES.filter((s) => job.stages[s].status === "done" || job.stages[s].status === "cached").length;
   const overall = Math.min(100, ((finished + (active ? job.stages[active].percent / 100 : 0)) / STAGES.length) * 100);

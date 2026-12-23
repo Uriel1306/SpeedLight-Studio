@@ -59,7 +59,6 @@ CATALOG: dict[str, tuple[str, bool]] = {
     "E_STATE_CORRUPT": ("קובץ מצב הפרויקט פגום", False),
     "E_ENCODER_MISSING": ("ל-FFmpeg המצורף אין מקודד H.264 זמין", False),
     "E_RENDER_FAILED": ("יצירת הסרטון נכשלה", True),
-    "E_SMARTCUT_FALLBACK": ("חיתוך חכם לא זמין, נעשה קידוד מלא", True),
     "E_OUTPUT_LOCKED": ("קובץ התוצר נעול על ידי תוכנה אחרת", True),
     "E_CANCELLED": ("העיבוד בוטל", False),
     "E_PERSONA_INVALID": ("קובץ הפרסונה אינו תקין", False),
@@ -75,6 +74,7 @@ CATALOG: dict[str, tuple[str, bool]] = {
 WARNINGS: dict[str, str] = {
     "W_AUDIO_SYNC_LOW": "לא נמצא סנכרון אמין בין האודיו החיצוני לווידאו. הוחל סנכרון אפס. בדקו ידנית שהקול והתמונה תואמים",
     "W_LLM_REMOVAL_CAP": "המודל הציע להסיר יותר ממחצית הפרק, ולכן ההצעה התעלמה. נותרו רק ניקוי מילות מילוי ושתיקות",
+    "W_BUDGET_FALLBACK_FREE": "תקרת התקציב בתשלום נוצלה — ממשיך אוטומטית במודל חינמי",
     "W_AI_SKIPPED_NO_KEY": "לא הוגדר מפתח API, לכן התובנות האוטומטיות דולגו. השורט נשמר בספרייה",
     "W_AI_SKIPPED": "ניסוח התובנות האוטומטי נכשל. השורט נשמר בספרייה בלעדיו",
     "W_PERSONA_SYNC_FAILED": "הספרייה נשמרה, אך עדכון קובץ הפרסונה נכשל. בדקו את הפרסונה בהגדרות",
@@ -99,7 +99,22 @@ WARNINGS: dict[str, str] = {
     "W_LLM_UNKNOWN_ID": "המודל החזיר מזהי משפט לא קיימים; הם התעלמו",
     "W_AUTO_LOCAL_ONLY": "מצב מקומי בלבד: בוצע ניקוי דטרמיניסטי בלבד, ללא הצעות בינה מלאכותית וללא קליפים",
     "W_STAGE_NOT_IMPLEMENTED": "שלבים נוספים טרם מומשו בגרסה זו",
+    "W_SYNC_SKIPPED": "סנכרון האודיו לא בוצע הפעם. הווידאו נשמר ללא סנכרון, ואפשר לבדוק אותו ידנית",
+    "W_SMARTCUT_FALLBACK": "חיתוך חכם לא זמין, נעשה קידוד מלא",
 }
+
+
+def _scrub_deep(v: object) -> object:
+    """Recursively scrub every string inside dicts/lists/tuples (exception text in `details` may echo an API key)."""
+    if isinstance(v, str):
+        return scrub(v)
+    if isinstance(v, dict):
+        return {k: _scrub_deep(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_scrub_deep(x) for x in v]
+    if isinstance(v, tuple):
+        return tuple(_scrub_deep(x) for x in v)
+    return v
 
 
 class EngineError(Exception):
@@ -116,7 +131,7 @@ class EngineError(Exception):
     def to_payload(self) -> dict:
         tech = str(self.details.get("technical") or "") or f"{self.code} {self.details}".strip()
         p = {"code": self.code, "retryable": self.retryable, "he_message": self.he_message,
-             "details": self.details, "error_code": self.code, "message_he": self.he_message,
+             "details": _scrub_deep(self.details), "error_code": self.code, "message_he": self.he_message,
              "technical_detail": scrub(tech)[:900]}
         if self.stage:
             p["stage"] = self.stage

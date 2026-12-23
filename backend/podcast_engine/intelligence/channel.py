@@ -199,6 +199,19 @@ def reset_ai_ratings(include_editor_overrides: bool = False) -> int:
     return n
 
 
+def reset_ai_insights() -> dict:
+    """Clear only derived AI intelligence: AI ratings/explanations on every catalog row (rows + raw metadata + editor ratings stay) and the three
+    generated guides (their mtime goes with them). Keys, caps and the spend ledger live elsewhere and are never touched. -> {ratings, guides}."""
+    ratings = reset_ai_ratings(False)
+    guides = 0
+    for g in GUIDES:
+        f = ci_dir() / f"{g}.md"
+        if f.is_file():
+            f.unlink()
+            guides += 1
+    return {"ratings": ratings, "guides": guides}
+
+
 def update_catalog_item(platform: str, vid: str, fields: dict) -> bool:
     """Read-modify-write one catalog entry in place (rating / metadata updates). -> whether the id exists."""
     items = read_catalog(platform)
@@ -306,7 +319,7 @@ def read_file(name: str) -> dict:
     """The three guides as text; `catalog` = every scraped item (descriptions / transcripts trimmed for the preview)."""
     if name in GUIDES:
         f = ci_dir() / f"{name}.md"
-        return {"name": name, "text": f.read_text(encoding="utf-8") if f.is_file() else "", "items": []}
+        return {"name": name, "text": f.read_text(encoding="utf-8") if f.is_file() else "", "items": [], "mtime": f.stat().st_mtime if f.is_file() else None}
     if name == "catalog":
         items = []
         for plat in ("youtube", "tiktok"):
@@ -314,7 +327,8 @@ def read_file(name: str) -> dict:
                 body = str(i.get("description") or i.get("transcript") or "")
                 items.append({"id": i.get("id", ""), "platform": plat, "title": str(i.get("title") or "")[:200], "url": i.get("url", ""),
                               "preview": body[:400], "source": i.get("text_source", "")})
-        return {"name": name, "text": "", "items": items}
+        stamps = [f.stat().st_mtime for plat in ("youtube", "tiktok") if (f := ci_dir() / f"{plat}_catalog.json").is_file()]
+        return {"name": name, "text": "", "items": items, "mtime": max(stamps) if stamps else None}
     raise EngineError("E_INVALID_ARGUMENT", details={"field": "name"})
 
 

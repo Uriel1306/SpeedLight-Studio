@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import html as _html
+import math
 import re
 import threading
 import time
@@ -72,7 +73,8 @@ def _cache() -> dict:
     f = _cache_file()
     try:
         d = read_json(f) if f.is_file() else {}
-    except EngineError:
+    except EngineError as e:
+        log("pricing", "pricing cache unreadable, using defaults", level="WARN", code=e.code)
         d = {}
     return d if isinstance(d, dict) else {}
 
@@ -147,9 +149,15 @@ def get_all_model_rates(model_ids: list[str] | None = None, usd_to_ils: float | 
     return out
 
 
-def cost_ils(model: str, input_tokens: int, output_tokens: int, usd_to_ils: float = DEFAULT_USD_TO_ILS) -> float:
+CACHED_INPUT_RATE = 0.05          # Gemini implicit caching: cached prompt tokens bill at 5% of the model's input rate
+
+
+def cost_ils(model: str, input_tokens: int, output_tokens: int, usd_to_ils: float = DEFAULT_USD_TO_ILS, cached_tokens: int = 0) -> float:
+    """`input_tokens` includes the cached ones (Gemini's prompt_token_count): full rate for the rest, 5% for `cached_tokens` (clamped to the input)."""
     pin, pout = get_model_pricing(model)
-    return (max(0, input_tokens) * pin + max(0, output_tokens) * pout) / 1_000_000 * usd_to_ils
+    inp = max(0, input_tokens)
+    cached = min(max(0, cached_tokens), inp)
+    return ((inp - cached) * pin + cached * pin * CACHED_INPUT_RATE + max(0, output_tokens) * pout) / 1_000_000 * usd_to_ils
 
 
 def _file():
@@ -160,7 +168,8 @@ def read() -> dict:
     f = _file()
     try:
         d = read_json(f) if f.is_file() else {}
-    except EngineError:
+    except EngineError as e:
+        log("budget", "budget ledger unreadable, using defaults", level="WARN", code=e.code)
         d = {}
     d = d if isinstance(d, dict) else {}
     cap = d["cap_ils"] if "cap_ils" in d else 0.0            # default ₪0: free-tier models only
@@ -168,7 +177,33 @@ def read() -> dict:
     return {"cap_ils": None if cap is None else (max(0.0, float(cap)) if isinstance(cap, (int, float)) and not isinstance(cap, bool) else 0.0),
             "spent_ils": float(d["spent_ils"]) if isinstance(d.get("spent_ils"), (int, float)) else 0.0,
             "usd_to_ils": float(rate) if isinstance(rate, (int, float)) and rate > 0 else DEFAULT_USD_TO_ILS,
+            "keys": {str(k): float(v) for k, v in (d.get("keys") if isinstance(d.get("keys"), dict) else {}).items()
+                     if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)},     # per-key spend by fingerprint (older ledgers: none)
             "calls": [c for c in d.get("calls", []) if isinstance(c, dict)][-MAX_LOGGED_CALLS:]}
+
+
+def normalize_key_cap(tier: str, cap: object, field: str = "cap_ils") -> float | None:
+    """Per-key cap of a `gemini_keys` entry: free -> always 0.0 (₪0); paid -> None (= use the global cap, legacy) or a finite number >= 0.
+    A negative / non-numeric / NaN / inf value on a paid key is refused with E_INVALID_ARGUMENT (Hebrew)."""
+    if tier == "free":
+        return 0.0
+    if cap is None:
+        return None
+    if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not math.isfinite(cap) or cap < 0:
+        raise EngineError("E_INVALID_ARGUMENT", "תקרת ההוצאה של מפתח בתשלום חייבת להיות מספר חיובי (₪) או ריקה", details={"field": field})
+    return float(cap)
+
+
+def key_cap(entry: dict, global_cap: float | None) -> float | None:
+    """Effective cap of a stored entry: free = 0; paid with its own `cap_ils`; a legacy paid entry without one -> the global cap (None = unlimited)."""
+    if entry.get("tier") == "free":
+        return 0.0
+    c = entry.get("cap_ils")
+    return float(c) if isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) and c >= 0 else global_cap
+
+
+def key_spent(fingerprint: str) -> float:
+    return float(read()["keys"].get(fingerprint, 0.0))
 
 
 def _write(d: dict) -> None:
@@ -176,10 +211,12 @@ def _write(d: dict) -> None:
     write_json_atomic(_file(), d, indent=None)
 
 
-def status() -> dict:
+def status(key_fps: dict[str, str] | None = None) -> dict:
+    """`key_fps` = {safe key id: fingerprint}; `key_spend` is then {id: spent ₪} (never the key itself)."""
     d = read()
-    return {"cap_ils": d["cap_ils"], "spent_ils": round(d["spent_ils"], 4), "usd_to_ils": d["usd_to_ils"], "calls": len(d["calls"]),
-            "active_model": _ACTIVE_MODEL}
+    return {"key_spend": {i: round(float(d["keys"].get(fp, 0.0)), 4) for i, fp in (key_fps or {}).items()},
+            "cap_ils": d["cap_ils"], "spent_ils": round(d["spent_ils"], 4), "usd_to_ils": d["usd_to_ils"], "calls": len(d["calls"]),
+            "active_model": _ACTIVE_MODEL, **active_key_fields()}
 
 
 _ACTIVE_MODEL: str | None = None                     # the model the last Gemini call used (shown live in the footer / pill)
@@ -192,6 +229,19 @@ def set_active_model(model: str | None) -> None:
 
 def active_model() -> str | None:
     return _ACTIVE_MODEL
+
+
+_ACTIVE_KEY: tuple[str | None, str | None] = (None, None)      # (tier, label) of the key the last Gemini call used; never the key itself
+
+
+def set_active_key(tier: str | None, label: str | None = None) -> None:
+    global _ACTIVE_KEY
+    _ACTIVE_KEY = (tier if tier in ("free", "paid") else None, (label or "").strip()[:40] or None)
+
+
+def active_key_fields() -> dict:
+    """Event fields next to `active_model`: whether the running call is on a free (₪0) or a paid (billed) key, plus its optional label."""
+    return {"active_key_tier": _ACTIVE_KEY[0], "active_key_label": _ACTIVE_KEY[1]}
 
 
 def set_cap(cap_ils: float | None, usd_to_ils: float | None = None) -> dict:
@@ -207,36 +257,80 @@ def set_cap(cap_ils: float | None, usd_to_ils: float | None = None) -> dict:
 def reset() -> dict:
     with _LOCK:
         d = read()
-        d["spent_ils"], d["calls"] = 0.0, []
+        d["spent_ils"], d["calls"], d["keys"] = 0.0, [], {}
         _write(d)
     return status()
 
 
-def check(model: str | None = None) -> None:
-    """Before every Gemini call (no network touched): cap None = unlimited; cap 0 = only models with a free tier; else refuse once spent."""
+def reset_spend(key_fp: str | None = None) -> dict:
+    """Spend-only reset (atomic): zeroes accumulated spend, never the cap / saved keys / per-key `cap_ils` (those live elsewhere).
+    `key_fp` None = every key (total, per-key rows, logged calls); else only that key's row, removed from the total as well."""
+    with _LOCK:
+        d = read()
+        if key_fp is None:
+            d["spent_ils"], d["calls"], d["keys"] = 0.0, [], {}
+        else:
+            d["spent_ils"] = max(0.0, d["spent_ils"] - d["keys"].pop(key_fp, 0.0))
+        _write(d)
+    return status()
+
+
+def paid_allowed(auto_free: bool, entries: list[dict] | None = None) -> bool:
+    """Paid routing: only with Free AI off AND a budget that permits paid calls: the global cap (None = unlimited, or > 0) OR at least one typed
+    paid key whose own effective cap leaves room (None = unlimited, or > spent). A global ₪0 with no such key keeps paid calls blocked."""
+    if auto_free:
+        return False
     d = read()
     cap = d["cap_ils"]
-    if cap == 0 and not is_free_model(model or ""):
+    if cap is None or cap > 0:
+        return True
+    from .llm_client import key_fingerprint
+
+    for e in entries or []:
+        if isinstance(e, dict) and e.get("tier") == "paid" and e.get("key"):
+            kc = key_cap(e, cap)
+            if kc is None or kc > d["keys"].get(key_fingerprint(e["key"]), 0.0):
+                return True
+    return False
+
+
+def check(model: str | None = None, is_paid_key: bool | None = None, key_fp: str | None = None, key_cap_ils: float | None = None) -> None:
+    """Before every Gemini call (no network touched): cap None = unlimited; cap 0 = only the free key / free-tier models; else refuse paid spend once spent.
+    `is_paid_key`: the key the call really uses (True = billed, False = ₪0 free key); None = legacy model-name rule.
+    `key_fp` + `key_cap_ils`: a paid key's own cap (None = no per-key cap): refused once that key's accumulated spend reaches it (`details.key_capped`)."""
+    d = read()
+    if is_paid_key and key_fp and key_cap_ils is not None and d["keys"].get(key_fp, 0.0) >= key_cap_ils:
+        raise EngineError("E_BUDGET_CAP_REACHED", f"מפתח Gemini בתשלום הגיע לתקרה שלו (₪{d['keys'].get(key_fp, 0.0):.2f} מתוך ₪{key_cap_ils:.2f}).",
+                          details={"spent_ils": d["keys"].get(key_fp, 0.0), "cap_ils": key_cap_ils, "key_capped": True, "key": key_fp})
+    cap = d["cap_ils"]
+    free_model = is_free_model(model or "")
+    spend = (not free_model) if is_paid_key is None else bool(is_paid_key)        # a paid key bills EVERY model, even a free-tier one
+    if cap == 0 and not (is_paid_key and key_cap_ils) and (spend or not free_model):          # a free key still refuses paid-only models (the free rotation skips them)
         raise EngineError("E_BUDGET_CAP_REACHED", "תקרת התקציב היא ₪0: מותרים רק מודלים חינמיים. בחרו מודל חינמי או הגדילו את התקרה בהגדרות.",
                           details={"spent_ils": d["spent_ils"], "cap_ils": cap, "model": model})
-    if cap is not None and cap > 0 and d["spent_ils"] >= cap:
+    if cap is not None and cap > 0 and d["spent_ils"] >= cap and spend:      # spent: only ₪0 calls (free key / free-tier model) may continue
         raise EngineError("E_BUDGET_CAP_REACHED", f"הגעת לתקרת התקציב שהגדרת (₪{d['spent_ils']:.2f} מתוך ₪{cap:.2f}). ניתן להגדיל או לאפס בהגדרות.",
                           details={"spent_ils": d["spent_ils"], "cap_ils": cap})
 
 
-def record(model: str, input_tokens: int, output_tokens: int) -> float:
-    """After a successful call: the exact cost from the response's usage metadata, appended atomically. -> the call's cost in ₪."""
+def record(model: str, input_tokens: int, output_tokens: int, cached_tokens: int = 0, is_paid_key: bool | None = None, key_fp: str | None = None) -> float:
+    """After a successful call: the exact cost from the response's usage metadata, appended atomically. -> the call's cost in ₪.
+    `is_paid_key`: False = the free key (always ₪0); True = the paid key (always the model's paid rate, 5% for cached tokens); None = legacy model-name rule."""
     with _LOCK:
         d = read()
-        c = 0.0 if has_free_tier(model) is True else cost_ils(model, input_tokens, output_tokens, d["usd_to_ils"])      # free tier = ₪0
+        # free tier = ₪0; a model missing from the cache uses the same name rule as the gate (helium/hydrogen are not paid-by-default)
+        free = is_free_model(model) if is_paid_key is None else not is_paid_key
+        c = 0.0 if free else cost_ils(model, input_tokens, output_tokens, d["usd_to_ils"], cached_tokens)
         d["spent_ils"] += c
+        if key_fp and c > 0:                                     # free keys / free models stay ₪0 and never create a per-key row
+            d["keys"][key_fp] = d["keys"].get(key_fp, 0.0) + c
         d["calls"].append({"timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": model, "input_tokens": int(input_tokens),
-                           "output_tokens": int(output_tokens), "cost_ils": round(c, 6)})
+                           "output_tokens": int(output_tokens), "cached_tokens": max(0, int(cached_tokens or 0)), "cost_ils": round(c, 6)})
         d["calls"] = d["calls"][-MAX_LOGGED_CALLS:]
         _write(d)
     if _listener:
         try:
             _listener()
-        except Exception:                               # noqa: BLE001 — a UI push must never lose a paid reply
-            pass
+        except Exception as e:                          # noqa: BLE001 — a UI push must never lose a paid reply
+            log("budget", "budget listener failed", level="DEBUG", error=f"{type(e).__name__}: {e}"[:200])
     return c

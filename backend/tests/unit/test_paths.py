@@ -65,6 +65,34 @@ def test_model_env_override_wins(monkeypatch, tmp_path):
     assert paths.resolve_asr_model() == m
 
 
+def test_resolve_asr_model_hf_cache_fs_fallback_without_hub(monkeypatch, tmp_path):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *a, **k):
+        if name == "huggingface_hub":
+            raise ImportError("no huggingface_hub")
+        return real_import(name, *a, **k)
+
+    for k in ("PODCASTSTUDIO_ASR_MODEL", "HF_HOME"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("PODCASTSTUDIO_FALLBACK_MODELS", str(tmp_path / "pd"))
+    cache = tmp_path / "hub"
+    monkeypatch.setenv("HUGGINGFACE_HUB_CACHE", str(cache))
+    repo = cache / "models--ivrit-ai--whisper-large-v3-turbo-ct2"
+    bad = repo / "snapshots" / "bad"
+    good = repo / "snapshots" / "good"
+    bad.mkdir(parents=True)
+    good.mkdir(parents=True)
+    (good / "model.bin").write_bytes(b"x")
+    (good / "config.json").write_text("{}")
+    (bad / "config.json").write_text("{}")                   # incomplete: no model.bin
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    assert paths.resolve_asr_model() == good
+
+
 def test_fs_type_and_free_bytes(tmp_path):
     assert paths.free_bytes(tmp_path) > 0
     if sys.platform == "win32":

@@ -31,9 +31,20 @@ class AppDirsPayload(Model):
     logs: str | None = None                  # the shell's log folder (engine.log lives there): only used by the sanitized log export
 
 
+class GeminiKeyEntry(Model):
+    id: str
+    key: str
+    tier: Literal["free", "paid"]
+    label: str = ""
+    cap_ils: float | None = None             # per-key spend cap in ₪: "free" is forced to 0; "paid" None = legacy (falls back to the global cap)
+
+
 class Init(Msg):
     type: Literal["init"] = "init"
-    gemini_api_key: str | None = None
+    gemini_keys: list[GeminiKeyEntry] = []   # dynamic list; empty/absent -> the legacy three fields below are used
+    gemini_api_key: str | None = None        # legacy single key: used as the FREE key only while neither gemini_free_api_key nor gemini_paid_api_key is set
+    gemini_free_api_key: str | None = None   # no billing: always ₪0
+    gemini_paid_api_key: str | None = None   # billing enabled: always the model's paid rate
     anthropic_api_key: str | None = None
     app_dirs: AppDirsPayload | None = None
     locale: str = "he"
@@ -42,7 +53,10 @@ class Init(Msg):
 
 class SetApiKeys(Msg):
     type: Literal["set_api_keys"] = "set_api_keys"
-    gemini_api_key: str | None = None
+    gemini_keys: list[GeminiKeyEntry] = []   # dynamic list; empty/absent -> the legacy three fields below are used
+    gemini_api_key: str | None = None        # legacy single key -> treated as gemini_free when both new fields are empty
+    gemini_free_api_key: str | None = None
+    gemini_paid_api_key: str | None = None
     anthropic_api_key: str | None = None
 
 
@@ -114,6 +128,12 @@ class CleanProjectCache(Msg):
     project_dir: str
 
 
+class DeleteProject(Msg):
+    """Permanently delete one project folder (input, .studio, output) from the workspace. Refused (`E_BUSY`) while a run uses that project."""
+    type: Literal["delete_project"] = "delete_project"
+    project_dir: str
+
+
 class ExportDiagnostics(Msg):
     """Settings -> Diagnostics: a copy of the recent engine log with every API key redacted."""
     type: Literal["export_diagnostics"] = "export_diagnostics"
@@ -138,6 +158,7 @@ class DownloadModel(Msg):
 class FullAutoSetup(Msg):
     """Settings one-click pipeline: cleanup stale state -> ensure ASR model -> sync playlists -> AI insights."""
     type: Literal["full_auto_setup"] = "full_auto_setup"
+    auto_free: bool = True              # Free AI mode as chosen in Settings: False + a budget cap > 0 (or none) lets the insights step use paid models
 
 
 class GenerateTitles(Msg):
@@ -235,6 +256,7 @@ class SavePlaylistSources(Msg):
 class SyncPlaylists(Msg):
     type: Literal["sync_playlists"] = "sync_playlists"
     insights_only: bool = False         # "רענן תובנות": re-run the AI synthesis over the existing catalogs, no scraping
+    auto_free: bool = True
     force_refresh_metadata: bool = False  # "רענן מדדים לכל הסרטונים": re-fetch views/likes/comments/dates/duration/thumbnail/comments of EVERY catalog item (no new scraping, no AI)
 
 
@@ -244,11 +266,16 @@ class GetLearningCatalog(Msg):
 
 class RateCatalogVideos(Msg):
     type: Literal["rate_catalog_videos"] = "rate_catalog_videos"      # AI-rates the videos that have no rating yet (budget-capped)
+    auto_free: bool = True
 
 
 class ResetAiRatings(Msg):
     type: Literal["reset_ai_ratings"] = "reset_ai_ratings"      # clears every ai_rating/ai_explanation; editor ratings stay unless asked
     include_editor_overrides: bool = False
+
+
+class ResetAiInsights(Msg):
+    type: Literal["reset_ai_insights"] = "reset_ai_insights"      # clears AI ratings + the three generated guides; raw video metadata, keys, caps and the spend ledger stay
 
 
 class SaveCatalogRating(Msg):
@@ -265,6 +292,11 @@ class OpenIntelligenceFolder(Msg):
 
 class GetBudget(Msg):
     type: Literal["get_budget"] = "get_budget"
+
+
+class ResetBudgetSpend(Msg):
+    type: Literal["reset_budget_spend"] = "reset_budget_spend"
+    key: str | None = None              # key fingerprint; None = all keys. Caps and saved keys are never touched
 
 
 class SetBudget(Msg):
@@ -336,8 +368,8 @@ class Shutdown(Msg):
 
 
 Command = Annotated[Union[Init, SetApiKeys, WorkspaceConnect, WorkspaceLocate, ListProjects, CreateProject,
-                          ImportInputVideo, GenerateMoreShorts, RenderMoreShorts, GenerateTitles, UpdateProjectMeta, ScanProject, CleanProjectCache, ExportDiagnostics, CleanPreviewCache, GetEpisodeMetrics, GetReview, DownloadModel, FullAutoSetup, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
-                          SavePersona, PatchPersona, GetIntelligenceStatus, SavePlaylistSources, SyncPlaylists, GetLearningCatalog, RateCatalogVideos, ResetAiRatings, SaveCatalogRating, OpenIntelligenceFolder, GetBudget, SetBudget, ReadIntelligenceFile, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
+                          ImportInputVideo, GenerateMoreShorts, RenderMoreShorts, GenerateTitles, UpdateProjectMeta, ScanProject, CleanProjectCache, DeleteProject, ExportDiagnostics, CleanPreviewCache, GetEpisodeMetrics, GetReview, DownloadModel, FullAutoSetup, ListModels, TestModel, SelectInputs, PreviewText, GetPersona, ValidatePersona,
+                          SavePersona, PatchPersona, GetIntelligenceStatus, SavePlaylistSources, SyncPlaylists, GetLearningCatalog, RateCatalogVideos, ResetAiRatings, ResetAiInsights, SaveCatalogRating, OpenIntelligenceFolder, GetBudget, SetBudget, ResetBudgetSpend, ReadIntelligenceFile, ListShortExamples, ImportShortExamples, UpdateShortExample, DeleteShortExample, GetAssetsMap, SaveAssetsMap, StartJob, SubmitReview, Cancel, PreviewRequest,
                           Ping, Shutdown], Field(discriminator="type")]
 COMMAND_ADAPTER: TypeAdapter = TypeAdapter(Command)
 
@@ -462,6 +494,12 @@ class CacheCleaned(Ev):
     type: Literal["cache_cleaned"] = "cache_cleaned"
     freed_bytes: int
     summary: ProjectSummary
+
+
+class ProjectDeleted(Ev):
+    type: Literal["project_deleted"] = "project_deleted"
+    project_dir: str
+    freed_bytes: int
 
 
 class DiagnosticsExported(Ev):
@@ -708,7 +746,10 @@ class BudgetStatusEv(Ev):
     spent_ils: float = 0.0
     usd_to_ils: float = 3.7
     calls: int = 0
+    key_spend: dict[str, float] = {}    # per-key accumulated spend ₪ keyed by the safe key id (never the key)
     active_model: str | None = None     # the model of the last Gemini call (live footer / pill)
+    active_key_tier: Literal["free", "paid"] | None = None     # tier of the key that call used (free = ₪0, paid = billed)
+    active_key_label: str | None = None                        # that key's optional label (never the key)
 
 
 class IntelligenceProgress(Ev):
@@ -721,6 +762,8 @@ class IntelligenceProgress(Ev):
     item_stage: str | None = None       # Hebrew sub-stage of the current video / step (live, cleared when idle)
     item_percent: int | None = None     # 0-100 progress of the CURRENT video (separate from index/total)
     active_model: str | None = None     # exact model id (local ASR or Gemini) used by the running sub-stage
+    active_key_tier: Literal["free", "paid"] | None = None     # key tier of the running Gemini call
+    active_key_label: str | None = None
 
 
 class IntelligenceDone(Ev):
@@ -739,6 +782,7 @@ class IntelligenceFileEv(Ev):
     name: str
     text: str = ""
     items: list[dict] = []              # `catalog`: {id, platform, title, url, preview, source}
+    mtime: float | None = None          # last write of the file (epoch seconds); `catalog` = the newest of the two catalogs
 
 
 AutoSetupStepId = Literal["cleanup", "model", "sync", "insights"]
@@ -768,6 +812,8 @@ class AutoSetupProgress(Ev):
     item_stage: str | None = None       # Hebrew sub-stage of the current video (live)
     item_percent: int | None = None     # 0-100 progress of the CURRENT video
     active_model: str | None = None     # exact model id (local ASR or Gemini) used by the running sub-stage
+    active_key_tier: Literal["free", "paid"] | None = None     # key tier of the running Gemini call
+    active_key_label: str | None = None
     steps: list[AutoSetupStepView]
 
 
@@ -891,7 +937,7 @@ class Heartbeat(Ev):
 
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
-                        ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, DiagnosticsExported, PreviewCacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
+                        ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, ProjectDeleted, DiagnosticsExported, PreviewCacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
                         PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, MoreShortsProgress, MoreShortsReady, TitlesReady, ShortExamplesEv, ShortImportProgress, ShortImportDone, IntelligenceStatusEv, LearningCatalogEv, BudgetStatusEv, IntelligenceProgress, IntelligenceDone, IntelligenceFileEv, AutoSetupProgress, AutoSetupDone, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
                         Progress, LiveThought, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]

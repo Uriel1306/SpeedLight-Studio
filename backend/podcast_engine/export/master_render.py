@@ -109,7 +109,7 @@ def render_video(omap: OffsetMap, project_dir: Path, work: Path, cancel: CancelT
         except Cancelled:
             raise
         except Exception as e:  # noqa: BLE001 - smartcut is a library; any failure falls back to a full re-encode
-            warn("E_SMARTCUT_FALLBACK", reason=f"{type(e).__name__}: {str(e)[:120]}")
+            warn("W_SMARTCUT_FALLBACK", reason=f"{type(e).__name__}: {str(e)[:120]}")
             reencode_frames(src, ranges, out, rate, duration, cancel, prog)
 
     if len(parts) == 1:

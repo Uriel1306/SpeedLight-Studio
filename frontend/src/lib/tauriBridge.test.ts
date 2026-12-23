@@ -21,7 +21,46 @@ describe("tauriBridge contract with src-tauri", () => {
   });
 });
 
+describe("set_gemini_keys parity (Rust shell + dev-server)", () => {
+  const secrets = readFileSync(resolve(__dirname, "../../src-tauri/src/secrets.rs"), "utf-8");
+  const sidecar = readFileSync(resolve(__dirname, "../../src-tauri/src/sidecar.rs"), "utf-8");
+  const dev = readFileSync(resolve(__dirname, "../../../backend/podcast_engine/devserver.py"), "utf-8");
+  it("is a registered Rust command taking `entries`, and the dev-server handles the same command", () => {
+    expect(NATIVE_COMMAND_NAMES).toContain("set_gemini_keys");
+    expect(cmds).toMatch(/pub fn set_gemini_keys\(entries: Vec<secrets::GeminiInput>/);
+    expect(dev).toContain('cmd == "set_gemini_keys"');
+    expect(dev).toContain('args.get("entries")');
+  });
+  it("both sides share the same Hebrew empty-key error and the id/tier/label/key entry shape", () => {
+    const msg = "מפתח Gemini ריק: מלאו את המפתח או הסירו את השורה";
+    expect(secrets).toContain(msg);
+    expect(dev).toContain(msg);
+    for (const f of ["id", "tier", "label", "key"]) expect(secrets).toMatch(new RegExp(`pub ${f}: `));
+  });
+  it("forwards the merged gemini_keys in Init and SetApiKeys through the one shared builder", () => {
+    expect(secrets).toContain('msg["gemini_keys"]');
+    expect(sidecar).toMatch(/keys\.apply\(&mut init\)/);
+    expect(cmds).toMatch(/keys\.apply\(&mut msg\)/);
+  });
+  it("api_key_status exposes masked metadata only", () => {
+    expect(secrets).toMatch(/pub struct GeminiKeyMeta \{[^}]*last4/);
+    expect(secrets.match(/pub struct GeminiKeyMeta \{[^}]*\}/)![0]).not.toMatch(/\bkey\b/);
+    expect(cmds).toContain("gemini_keys: Vec<secrets::GeminiKeyMeta>");
+  });
+});
+
 describe("dev bridge (no Tauri)", () => {
+  it("merges set_gemini_keys by id: keeps an omitted key, deletes removed rows, refuses a new row without a key, status is masked", async () => {
+    const call = native(createDevBridge());
+    await call("set_gemini_keys", { entries: [{ id: "a", tier: "free", label: "א", key: "SECRET-1111" }, { id: "b", tier: "paid", label: "ב", key: "SECRET-2222" }] });
+    await call("set_gemini_keys", { entries: [{ id: "a", tier: "paid", label: "א" }] });         // `b` removed, `a` keeps its key
+    const st = await call("api_key_status");
+    expect(st.gemini_keys).toEqual([{ id: "a", tier: "paid", label: "א", last4: "1111", cap_ils: null }]);
+    expect(JSON.stringify(st)).not.toContain("SECRET");
+    await expect(call("set_gemini_keys", { entries: [{ id: "n", tier: "free", label: "" }] })).rejects.toThrow("מפתח Gemini ריק");
+    expect((await call("api_key_status")).gemini_keys).toHaveLength(1);                           // a refused save changes nothing
+  });
+
   it("is selected outside the shell and keeps key state in memory only", async () => {
     expect(isTauri()).toBe(false);
     const call = native(createDevBridge());

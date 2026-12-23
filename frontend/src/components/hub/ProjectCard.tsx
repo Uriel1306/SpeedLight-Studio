@@ -5,7 +5,7 @@ import { actions, nav, useApp } from "../../stores/app";
 import type { ProjectSummary } from "../../types/protocol";
 import { STAGES } from "../../types/protocol";
 import { inProject, Thumb } from "../common/Thumb";
-import { Badge, Bidi, Button, Progress } from "../common/ui";
+import { Badge, Bidi, Button, ConfirmDialog, Progress } from "../common/ui";
 import { MoreShortsPanel } from "./MoreShortsPanel";
 import type { PlayTarget } from "./OutputPlayer";
 
@@ -24,6 +24,7 @@ export function ProjectCard({ p, onPlay }: { p: ProjectSummary; onPlay?: (t: Pla
   const { job, jobDir } = useApp();
   const [confirm, setConfirm] = useState(false);
   const [more, setMore] = useState(false);
+  const [del, setDel] = useState(false);
   const bg = jobDir === p.dir && (job.status === "running" || job.status === "starting");
   const st = bg ? { text: "בעיבוד", tone: "info" as const } : STAGE_TEXT[p.stage] ?? { text: p.stage, tone: "neutral" as const };
   const rationale = p.outputs.find((o) => o.kind === "shorts_rationale");
@@ -53,6 +54,8 @@ export function ProjectCard({ p, onPlay }: { p: ProjectSummary; onPlay?: (t: Pla
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div className="flex items-start justify-between gap-2">
           <h3 className="line-clamp-2 text-[15px] font-semibold"><Bidi>{p.display_name}</Bidi></h3>
+          <Button variant="quiet" className="!px-2 !py-1 text-[12px] text-red-300" aria-label={`מחיקת ${p.display_name}`} disabled={bg || RUNNING.has(p.stage) || Boolean(p.locked_by)}
+                  title={bg || RUNNING.has(p.stage) ? "אי אפשר למחוק פרויקט בזמן עיבוד" : "מחיקת הפרויקט"} onClick={() => setDel(true)}>🗑 מחק</Button>
         </div>
         {bg ? (
           <div className="space-y-2">
@@ -80,6 +83,12 @@ export function ProjectCard({ p, onPlay }: { p: ProjectSummary; onPlay?: (t: Pla
                 : <Button variant="quiet" disabled title="הדוח נוצר אחרי הייצוא הסופי של הפרויקט" className="!px-2 !py-1 text-[12px]">דוח עריכה (להיכנס/לצאת) · אחרי ייצוא</Button>}
             </div>
           </>
+        )}
+        {del && (
+          <ConfirmDialog testId="delete-project" title={`למחוק את «${p.display_name}»?`} confirmLabel="מחק פרויקט"
+                         erase={<p>הפרויקט <Bidi>{p.display_name}</Bidi> וכל הקבצים שלו במחשב יימחקו לצמיתות — תיקיית הפרויקט: הווידאו שהועתק, התמלול, התוצרים והשורטס (<Bidi mono>{formatBytes(p.total_bytes)}</Bidi>). אי אפשר לשחזר.</p>}
+                         keep={<p>קובץ הווידאו המקורי שנבחר מחוץ לתיקיית העבודה, ושאר הפרויקטים.</p>}
+                         onConfirm={() => { setDel(false); void actions.deleteProject(p.dir); }} onCancel={() => setDel(false)} />
         )}
         {more && <MoreShortsPanel p={p} onClose={() => setMore(false)} />}
         <footer data-testid="storage-footer" className="mt-auto flex flex-wrap items-center gap-2 border-t border-white/[0.05] pt-2.5 text-[11px] text-slate-500">

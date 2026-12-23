@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { Bidi } from "./components/common/ui";
 import { Splash } from "./components/common/Splash";
+import { ActiveTaskPill } from "./components/common/ActiveTaskPill";
 import { BudgetPill } from "./components/common/BudgetPill";
 import { GpuPill } from "./components/common/GpuPill";
 import { ThemeToggle } from "./components/settings/AppearanceCard";
@@ -12,7 +13,7 @@ import { Review } from "./screens/Review";
 import { LearningHub } from "./screens/LearningHub";
 import { Settings } from "./screens/Settings";
 import { Setup } from "./screens/Setup";
-import { actions, bootstrap, nav, useApp, type Screen } from "./stores/app";
+import { actions, bootstrap, nav, resolveChoices, useApp, type Screen } from "./stores/app";
 import { aiModeLabel } from "./stores/setup";
 import { APP_NAME, COPYRIGHT, codeText } from "./i18n/he";
 
@@ -74,6 +75,7 @@ function TopBar() {
         {project && <li className="truncate before:me-1.5 before:text-slate-600 before:content-['‹']"><Bidi>{project.display_name}</Bidi></li>}
         <li className="truncate text-slate-300 before:me-1.5 before:text-slate-600 before:content-['‹']">{SCREEN_HE[screen]}</li>
       </ol>
+      <ActiveTaskPill />
       <ThemeToggle />
       <BudgetPill />
       <GpuPill />
@@ -84,7 +86,7 @@ function TopBar() {
 
 function StatusBar() {
   const { workspace, choices, budget, job } = useApp();
-  const ai = aiModeLabel(choices);
+  const ai = aiModeLabel(resolveChoices(choices));
   const active = budget?.active_model ?? job.autoModel;        // the model actually in use right now, not the saved default
   return (
     <footer data-testid="app-footer" className="flex h-7 shrink-0 items-center justify-between gap-4 border-t border-white/[0.05] bg-ink-900 px-4 text-[11px] text-slate-500">
@@ -93,7 +95,7 @@ function StatusBar() {
       </span>
       <span data-testid="status-ai" className="shrink-0">{ai.kind === "model" ? <>מודל: <Bidi mono>{ai.text}</Bidi></> : <>{ai.text}{ai.kind === "free" && active && <> · <Bidi mono>{active}</Bidi></>}</>}</span>
       <span className="shrink-0">{COPYRIGHT}</span>
-      <span data-testid="status-version" dir="ltr" className="shrink-0 font-mono text-[10px] text-slate-600">v{__APP_VERSION__} · {__BUILD_DATE__}</span>
+      <bdi data-testid="status-version" dir="ltr" className="shrink-0 font-mono text-[10px] text-slate-600">v{__APP_VERSION__} · {__BUILD_DATE__}</bdi>
     </footer>
   );
 }

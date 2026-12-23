@@ -54,7 +54,7 @@ def test_ai_rating_batches_skips_rated_and_never_overwrites_editor_fields():
     assert ch.set_editor_rating("youtube", "y0", 2, "הערה שלי", set_note=True)
     ai = FakeAi()
     out = st.rate_catalog(ai, batch=2)
-    assert ai.calls == 2 and out == {"rated": 4, "remaining": 0}              # y0 is editor-rated: not sent to the AI
+    assert ai.calls == 2 and out == {"rated": 4, "remaining": 0, "waiting": 0}              # y0 is editor-rated: not sent to the AI
     assert "[y0]" not in "".join(ai.prompts)
     by = {i["id"]: i for i in ch.catalog_all()}
     assert by["y1"]["ai_rating"] == 4 and by["y0"].get("ai_rating") is None
@@ -63,7 +63,7 @@ def test_ai_rating_batches_skips_rated_and_never_overwrites_editor_fields():
     ch.append_catalog("youtube", {"id": "y1", "title": "re-scraped", "view_count": 7})   # a re-sync must keep every rating field
     y1 = {i["id"]: i for i in ch.catalog_all()}["y1"]
     assert y1["title"] == "re-scraped" and y1["editor_rating"] == 1 and y1["ai_rating"] == 4 and ch.effective_rating(y1) == 1
-    assert st.rate_catalog(FakeAi()) == {"rated": 0, "remaining": 0}
+    assert st.rate_catalog(FakeAi()) == {"rated": 0, "remaining": 0, "waiting": 0}
 
 
 def test_ai_rating_stops_on_the_budget_cap_and_keeps_the_batches_already_rated(monkeypatch):
@@ -89,8 +89,8 @@ def test_ai_rating_stops_on_the_budget_cap_and_keeps_the_batches_already_rated(m
 
     monkeypatch.setattr(lc.GeminiClient, "_client", lambda self: NS(models=Models()))
     monkeypatch.setattr(lc.GeminiClient, "_config", lambda self, *a: None)
-    budget.set_cap(1.0)                                                      # the first batch alone costs ₪1.11
-    client = lc.GeminiClient(allow_cloud=True, api_key="K", model="gemini-2.5-flash")
+    budget.set_cap(1.0)                                                      # the first batch alone costs ₪1.11   # paid-only model: a free-tier name on an untyped key is ₪0 by design
+    client = lc.GeminiClient(allow_cloud=True, api_key="K", model="gemini-2.5-pro")
     with pytest.raises(EngineError) as ei:
         st.rate_catalog(client, batch=2)
     assert ei.value.code == "E_BUDGET_CAP_REACHED" and calls["n"] == 1
@@ -245,3 +245,37 @@ def test_stalled_job_is_released_with_a_clear_error_and_can_be_retried_at_once()
     assert any(o.get("type") == "error" and o.get("code") == "E_JOB_STALLED" and o.get("re") == "r1" for o in out)
     ch.append_catalog("youtube", {"id": "y", "title": "x"})
     e.on_reset_ai_ratings(m.ResetAiRatings(id="r2"))                   # the lock is free: the user can act immediately
+
+
+def test_reset_ai_insights_clears_ratings_and_guides_but_keeps_metadata_keys_caps_and_ledger():
+    from podcast_engine.ipc.handlers import Engine
+    from podcast_engine.models import ipc as m
+
+    ch.append_catalog("youtube", {"id": "y1", "title": "פרק 3 · א", "url": "https://y/1", "view_count": 100, "duration_sec": 60, "upload_date": "20260101", "transcript": "t"})
+    ch.append_catalog("tiktok", {"id": "t1", "title": "פרק 3 · שורט", "view_count": 50})
+    st.rate_catalog(FakeAi())
+    ch.set_editor_rating("youtube", "y1", 2, "הערה", set_note=True)
+    for g in ch.GUIDES:
+        ch.write_guide(g, "תוכן")
+    ch.write_state({"u": {"last_synced_at": "2026-01-01T00:00:00Z", "seen_video_ids": ["y1"]}})
+    entries = [{"id": "a", "key": "AIza-free", "tier": "free", "label": "f", "cap_ils": 0.0}, {"id": "b", "key": "AIza-paid", "tier": "paid", "label": "p", "cap_ils": 12.5}]
+    before_keys = json.loads(json.dumps(entries))
+    budget.set_cap(35, 4.0)
+    budget.record("gemini-2.5-flash", 100_000, 10_000, is_paid_key=True, key_fp="fpA")
+    ledger_before = budget.read()
+    assert ledger_before["spent_ils"] > 0 and ledger_before["cap_ils"] == 35
+
+    emitted = []
+    eng = NS(gemini_entries=entries, _job_lock=__import__("threading").RLock(), _job=None, _import=None, _cleaning=False,
+             _emit_catalog=lambda c=None: emitted.append("catalog"), _emit_intelligence=lambda c=None: emitted.append("status"), ack=lambda c: emitted.append("ack"))
+    Engine.on_reset_ai_insights(eng, m.ResetAiInsights(id="r1"))
+
+    by = {i["id"]: i for i in ch.catalog_all()}
+    assert set(by) == {"y1", "t1"} and by["y1"]["title"] == "פרק 3 · א" and by["y1"]["url"] == "https://y/1" and by["y1"]["view_count"] == 100
+    assert by["y1"]["duration_sec"] == 60 and by["y1"]["upload_date"] == "20260101" and by["y1"]["editor_rating"] == 2
+    assert all("ai_rating" not in i and "ai_explanation" not in i and "ai_rated_at" not in i for i in by.values())
+    assert all(not f["exists"] and f["mtime"] is None for f in ch.file_status())
+    assert len(st.unrated()) == 1                                         # t1 is eligible for "דרג ונתח עם AI" again
+    assert ch.read_state()["u"]["last_synced_at"] == "2026-01-01T00:00:00Z"
+    assert eng.gemini_entries == before_keys and budget.read() == ledger_before
+    assert emitted == ["catalog", "status", "ack"]

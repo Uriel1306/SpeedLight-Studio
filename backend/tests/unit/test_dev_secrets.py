@@ -33,13 +33,13 @@ def test_a_damaged_file_means_no_keys_not_a_crash():
 
 def test_a_dev_server_restart_remembers_the_key_and_delete_forgets_it():
     app = ds.App(0)
-    assert app.invoke("api_key_status", {}) == {"gemini": False, "anthropic": False}
+    assert app.invoke("api_key_status", {}) == {"gemini": False, "anthropic": False, "gemini_keys": []}
     app.invoke("set_api_key", {"provider": "anthropic", "key": "sk-ant-abc"})
     again = ds.App(0)                                                                   # "restart"
-    assert again.invoke("api_key_status", {}) == {"gemini": False, "anthropic": True}
+    assert again.invoke("api_key_status", {}) == {"gemini": False, "anthropic": True, "gemini_keys": []}
     assert again.engine.keys["anthropic"] == "sk-ant-abc"
     again.invoke("delete_api_key", {"provider": "anthropic"})
-    assert ds.App(0).invoke("api_key_status", {}) == {"gemini": False, "anthropic": False}
+    assert ds.App(0).invoke("api_key_status", {}) == {"gemini": False, "anthropic": False, "gemini_keys": []}
 
 
 def test_a_remembered_key_never_overrides_the_local_only_switch():
@@ -58,3 +58,64 @@ def test_a_refreshed_browser_tab_is_told_the_workspace_the_server_already_has():
     hub.send({"type": "workspace_info", "path": "C:/ws"})
     q = hub.subscribe()                                                                 # a new tab / a refresh
     assert [q.get_nowait()["type"], q.get_nowait()["type"]] == ["hello", "workspace_info"]
+
+
+# ------------------------------------------------------------------ dynamic gemini_keys list
+def _engine(monkeypatch):
+    from podcast_engine.ipc.handlers import Engine
+
+    monkeypatch.setattr(Engine, "_discover_models_async", lambda self, keys: None)
+    return Engine(lambda _x: None)
+
+
+def test_legacy_fields_migrate_to_the_active_list_without_wiping(monkeypatch):
+    from podcast_engine.models import ipc as m
+
+    e = _engine(monkeypatch)
+    e.on_set_api_keys(m.SetApiKeys(gemini_free_api_key="FREE-1234", gemini_paid_api_key="PAID-5678"))
+    assert [(k["id"], k["tier"], k["key"]) for k in e.active_gemini_keys()] == [("legacy-free", "free", "FREE-1234"), ("legacy-paid", "paid", "PAID-5678")]
+    e.on_set_api_keys(m.SetApiKeys(gemini_api_key="OLD-9999"))                           # untyped legacy: flagged, billed by model name as before
+    (k,) = e.active_gemini_keys()
+    assert (k["id"], k["key"], k.get("legacy")) == ("legacy", "OLD-9999", "1") and e.keys["gemini"] == "OLD-9999"
+
+
+def test_gemini_keys_list_wins_and_mirrors_legacy_slots(monkeypatch):
+    from podcast_engine.models import ipc as m
+
+    e = _engine(monkeypatch)
+    e.on_set_api_keys(m.SetApiKeys(gemini_api_key="OLD-9999", gemini_keys=[m.GeminiKeyEntry(id="a", key=" KA-1111 ", tier="free", label="main"),
+                                                                           m.GeminiKeyEntry(id="b", key="KB-2222", tier="paid")]))
+    assert (e.keys["gemini"], e.keys["gemini_free"], e.keys["gemini_paid"]) == (None, "KA-1111", "KB-2222")
+    assert [k["id"] for k in e.active_gemini_keys()] == ["a", "b"]
+
+
+def test_an_empty_key_entry_is_rejected_and_nothing_is_changed(monkeypatch):
+    from podcast_engine.models import ipc as m
+
+    e = _engine(monkeypatch)
+    with pytest.raises(EngineError) as ei:
+        e.on_set_api_keys(m.SetApiKeys(gemini_keys=[m.GeminiKeyEntry(id="a", key="  ", tier="free")]))
+    assert ei.value.code == "E_INVALID_ARGUMENT" and e.active_gemini_keys() == []
+
+
+def test_anthropic_alone_is_a_valid_save(monkeypatch):
+    from podcast_engine.models import ipc as m
+
+    e = _engine(monkeypatch)
+    e.on_set_api_keys(m.SetApiKeys(anthropic_api_key="sk-ant-abc"))
+    assert e.keys["anthropic"] == "sk-ant-abc" and e.active_gemini_keys() == []
+
+
+def test_api_key_status_exposes_masked_metadata_only_and_survives_restart(monkeypatch):
+    from podcast_engine.models import ipc as m
+
+    app = ds.App(0)
+    monkeypatch.setattr(type(app.engine), "_discover_models_async", lambda self, keys: None)
+    app.engine.on_set_api_keys(m.SetApiKeys(gemini_keys=[m.GeminiKeyEntry(id="a", key="AIza-SECRET-1234", tier="paid", label="work")]))
+    app._persist_keys()
+    for a in (app, ds.App(0)):                                                           # live and after a "restart"
+        status = a.invoke("api_key_status", {})
+        assert status["gemini_keys"] == [{"id": "a", "tier": "paid", "label": "work", "last4": "1234", "cap_ils": None}]
+        assert "SECRET" not in json.dumps(status)
+    assert "SECRET" not in dev_secrets.path().read_text(encoding="utf-8") or sys.platform != "win32"
+    dev_secrets.save({})

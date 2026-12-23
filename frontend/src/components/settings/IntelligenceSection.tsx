@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { actions, intelligence, useApp } from "../../stores/app";
+import { keyTierSuffix } from "../../stores/geminiKeys";
 import { ErrorBanner } from "../common/ErrorBanner";
 import { Badge, Bidi, Button, Card, SyncLive } from "../common/ui";
 
@@ -15,6 +16,44 @@ interface Src { url: string; platform: "youtube" | "tiktok"; last_count: number;
 interface Item { id: string; platform: "youtube" | "tiktok"; title: string; url: string; preview: string }
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" }) : "טרם סונכרן");
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** Epoch seconds -> `DD/MM/YYYY HH:MM` (local time). */
+export const stamp = (sec: number | null | undefined) => {
+  if (sec == null) return "";
+  const d = new Date(sec * 1000);
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through to the textarea fallback */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch { return false; }
+}
+
+function PreviewBar({ mtime, text, testId }: { mtime: number | null | undefined; text: string; testId: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const onCopy = async () => {
+    if (!(await copyText(text))) return;
+    setCopied(true);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+      <span data-testid={`${testId}-updated`}>{mtime != null ? `עודכן: ${stamp(mtime)}` : ""}</span>
+      <Button variant="ghost" data-testid={`${testId}-copy`} disabled={!text} onClick={() => void onCopy()}>{copied ? "הועתק ✓" : "העתק"}</Button>
+    </div>
+  );
+}
 
 /** Settings: the learned channel style. Playlists -> incremental sync -> three read-only guides + the scraped items. */
 export function IntelligenceSection() {
@@ -44,6 +83,8 @@ export function IntelligenceSection() {
   }, [statusStamp, busy, tab]);
   const add = () => { if (url.trim()) { void intelligence.save([...urls, url.trim()]); setUrl(""); } };
   const file = intel.file && intel.file.name === tab ? intel.file : null;
+  const fileMtime = (file as unknown as { mtime?: number | null } | null)?.mtime ?? (st?.files.find((f) => (f as unknown as { name: string }).name === tab) as unknown as { mtime?: number | null } | undefined)?.mtime ?? null;
+  const catalogText = items.map((i) => `${i.title || i.id}\n${i.url}`).join("\n\n");
 
   return (
     <Card className="space-y-4" data-testid="intelligence">
@@ -76,7 +117,7 @@ export function IntelligenceSection() {
         <Button variant="ghost" onClick={() => void intelligence.openFolder()} title={st?.dir || undefined}>פתח תיקיית תובנות</Button>
         {intel.running && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>}
         <span role="status" data-testid="intel-progress" className="text-[12px] text-slate-300">
-          {intel.running ? (intel.text || "בודק פלייליסטים...") + (budget?.active_model && !intel.text.includes(budget.active_model) ? ` · ${budget.active_model}` : "") : intel.done ? intel.done.he_message : ""}
+          {intel.running ? (intel.text || "בודק פלייליסטים...") + (budget?.active_model && !intel.text.includes(budget.active_model) ? ` · ${budget.active_model}${keyTierSuffix(budget.active_key_tier, budget.active_key_label)}` : "") : intel.done ? intel.done.he_message : ""}
         </span>
       </div>
       {intel.running && intel.currentTitle && (intel.total ?? 0) > 0 && (
@@ -107,6 +148,7 @@ export function IntelligenceSection() {
                   className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[12px] ${tab === t.id ? "bg-ink-750 text-slate-100 shadow-hair" : "text-slate-400 hover:text-slate-200"}`}>{t.label}{ready(t.id) && <span aria-hidden="true" title="מוכן" data-testid={`ready-${t.id}`} className="h-1.5 w-1.5 rounded-full bg-ok" />}</button>
         ))}
       </div>
+      {tab && <PreviewBar mtime={fileMtime} text={tab === "catalog" ? catalogText : file?.text ?? ""} testId="intel-preview" />}
       {tab && tab !== "catalog" && (
         <pre data-testid="intel-viewer" dir="rtl" tabIndex={0} aria-readonly="true" className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-ink-950 p-3 text-[13px] leading-relaxed text-slate-200 shadow-hair">
           {file ? file.text || "הקובץ ייווצר אחרי הסנכרון הראשון." : "טוען…"}

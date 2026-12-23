@@ -555,6 +555,29 @@ def clean_cache(project_dir: Path) -> int:
     return freed
 
 
+def delete_project(project_dir: Path) -> int:
+    """Remove the whole project folder (a link/junction is unlinked, never followed). Returns the bytes freed."""
+    if _is_link(project_dir):
+        try:
+            os.rmdir(project_dir)
+        except OSError:
+            project_dir.unlink()
+        return 0
+    freed = dir_bytes(project_dir)
+
+    def _writable(func, path, _exc):                         # a read-only file (copied media) must not block the delete
+        try:
+            os.chmod(path, 0o700)
+            func(path)
+        except OSError as e:
+            raise EngineError("E_OUTPUT_LOCKED", details={"path": str(path), "message": str(e)[:200]}) from e
+    try:
+        shutil.rmtree(project_dir, onerror=_writable)
+    except OSError as e:
+        raise EngineError("E_OUTPUT_LOCKED", details={"path": str(project_dir), "message": str(e)[:200]}) from e
+    return freed
+
+
 def clean_preview_cache(project_dir: Path) -> int:
     """Delete `.studio/cache/preview` (the rendered preview clips; they are re-made on demand). Returns the bytes freed; a file in use is skipped."""
     d = cache_dir_of(project_dir) / "preview"

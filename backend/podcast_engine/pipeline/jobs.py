@@ -150,6 +150,16 @@ def _now() -> str:
     return projects.now_iso()
 
 
+def _llm_key_present(keys: dict | None, provider: str) -> bool:
+    """Gemini: any usable key (legacy slot or typed `gemini_keys` list), same logic as the insights client. Other providers: their single key."""
+    keys = keys or {}
+    if provider != "gemini":
+        return bool(keys.get(provider))
+    from ..intelligence.llm_client import gemini_keys
+
+    return any(gemini_keys(keys)) or any((e or {}).get("key") for e in (keys.get("gemini_keys") or []))
+
+
 def _prepare_inputs(ctx: JobContext) -> list[Path]:
     srcs = []
     for s in (*ctx.state.inputs.video, *ctx.state.inputs.audio):
@@ -228,7 +238,7 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
         needs_llm = ctx.state.mode == "auto" and meta.allow_cloud     # no key -> fail BEFORE hours of ASR; local-only auto needs no LLM
         eff_provider = ctx.state.settings.llm.provider if ctx.state.settings.llm else "gemini"
         pre = hardware.preflight(project_dir=project_dir, sources=srcs, duration_sec=duration, needs_llm=needs_llm,
-                                 provider=eff_provider, llm_key_present=bool((keys or {}).get(eff_provider)),
+                                 provider=eff_provider, llm_key_present=_llm_key_present(keys, eff_provider),
                                  allow_cloud=meta.allow_cloud, asr_model=asr_model,
                                  ram_free_gb=ram_probe() if ram_probe else None,
                                  stable_sec=ctx.state.settings.preflight_settle_sec,

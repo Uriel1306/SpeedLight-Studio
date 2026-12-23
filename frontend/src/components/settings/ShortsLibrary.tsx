@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { ErrorBanner } from "../common/ErrorBanner";
-import { Badge, Bidi, Button, Loading, Panel, Skeleton, StarRating } from "../common/ui";
+import { Badge, Bidi, Button, ConfirmDialog, Loading, Panel, Skeleton, StarRating } from "../common/ui";
 import { OutputPlayer } from "../hub/OutputPlayer";
 import { actions, useApp } from "../../stores/app";
 
@@ -16,6 +16,7 @@ const field = "w-full rounded-md border border-ink-700 bg-ink-950 px-2 py-1 text
 interface Row { key: number; source: string; name: string; rating: number; reason: string }
 
 function LibraryCard({ it, dir, onPlay }: { it: Item; dir: string; onPlay: (path: string, label: string) => void }) {
+  const [confirmDel, setConfirmDel] = useState(false);
   const [name, setName] = useState<string>(it.display_name);
   const [reason, setReason] = useState<string>(it.reason ?? "");
   useEffect(() => { setName(it.display_name); setReason(it.reason ?? ""); }, [it]);
@@ -39,7 +40,13 @@ function LibraryCard({ it, dir, onPlay }: { it: Item; dir: string; onPlay: (path
       </label>
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" aria-label={`נגן ${it.id}`} onClick={() => onPlay(`${dir}/${it.id}/video.mp4`.replace(/\\/g, "/"), name)}>▶ תצוגה מקדימה</Button>
-        <Button variant="danger" aria-label={`מחיקה ${it.id}`} onClick={() => { if (window.confirm("למחוק את השורט מהספרייה?")) void actions.send({ type: "delete_short_example", short_id: it.id } as never); }}>מחיקה</Button>
+        <Button variant="danger" aria-label={`מחיקה ${it.id}`} onClick={() => setConfirmDel(true)}>מחיקה</Button>
+        {confirmDel && (
+          <ConfirmDialog testId="delete-short-confirm" title={`מחיקת שורט ${it.id}`} confirmLabel="כן, מחק" onCancel={() => setConfirmDel(false)}
+            onConfirm={() => { setConfirmDel(false); void actions.send({ type: "delete_short_example", short_id: it.id } as never); }}
+            erase={<p>השורט ״{it.display_name}״ (קובץ הווידאו, התמלול והתובנות שלו) יימחק מהספרייה.</p>}
+            keep={<p>שאר השורטס בספרייה, מדריכי הסגנון, מפתחות ה-API, התקרות ויומן ההוצאות.</p>} />
+        )}
       </div>
     </article>
   );

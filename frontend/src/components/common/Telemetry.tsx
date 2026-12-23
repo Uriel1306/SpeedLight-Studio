@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { STAGE_HE, formatDuration } from "../../i18n/he";
 import { aiModeLabel } from "../../stores/setup";
-import { useApp } from "../../stores/app";
+import { resolveChoices, useApp } from "../../stores/app";
 import { autoFixText, driftText } from "../../stores/xray";
 import { STAGES } from "../../types/protocol";
 import { Bidi } from "./ui";
@@ -27,7 +27,7 @@ export function Telemetry() {
   const active = STAGES.find((s) => job.stages[s].status === "running");
   const v = active ? job.stages[active] : null;
   const elapsed = job.startedAt ? Math.max(0, (now - job.startedAt) / 1000) : null;
-  const ai = aiModeLabel(choices);
+  const ai = aiModeLabel(resolveChoices(choices));
   const model = job.autoModel ?? (ai.kind === "model" ? ai.text : null);
   const beam = ((persona as { parsed?: { asr?: { beam_size?: number } } } | null)?.parsed?.asr?.beam_size) ?? null;
   const freeGb = job.freeRamGb ?? hardware?.ram_free_gb ?? null;

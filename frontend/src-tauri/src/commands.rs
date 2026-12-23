@@ -53,6 +53,8 @@ pub fn engine_status(sidecar: State<'_, Arc<Sidecar>>) -> Value {
 pub struct KeyStatus {
     gemini: bool,
     anthropic: bool,
+    /// Masked metadata only (`id`, `tier`, `label`, `last4`): a raw key never leaves the keychain towards the UI.
+    gemini_keys: Vec<secrets::GeminiKeyMeta>,
 }
 
 /// Store a key in the keychain and hand it to the running engine (memory only). The key is never returned to the UI.
@@ -65,15 +67,29 @@ pub fn set_api_key(provider: String, key: String, sidecar: State<'_, Arc<Sidecar
 
 #[tauri::command(async)]
 pub fn delete_api_key(provider: String, sidecar: State<'_, Arc<Sidecar>>) -> Res<()> {
-    secrets::delete(Provider::parse(&provider)?)?;
+    let p = Provider::parse(&provider)?;
+    secrets::delete(p)?;
+    if p == Provider::Gemini {
+        secrets::clear_gemini()?; // "delete the Gemini key" also clears the typed list
+    }
+    push_keys(&sidecar)
+}
+
+/// Save the whole Gemini key list. Merged by `id` in the shell: a row without `key` keeps its saved secret, rows left out are deleted,
+/// a new row without a key is refused (Hebrew message). The merged list reaches the engine via `set_api_keys` (and the next `init`).
+#[tauri::command(async)]
+pub fn set_gemini_keys(entries: Vec<secrets::GeminiInput>, sidecar: State<'_, Arc<Sidecar>>) -> Res<()> {
+    secrets::set_gemini_entries(&entries)?;
     push_keys(&sidecar)
 }
 
 #[tauri::command(async)]
 pub fn api_key_status() -> Res<KeyStatus> {
+    let list = secrets::gemini_status()?;
     Ok(KeyStatus {
-        gemini: secrets::get(Provider::Gemini)?.is_some(),
+        gemini: !list.is_empty(),
         anthropic: secrets::get(Provider::Anthropic)?.is_some(),
+        gemini_keys: list,
     })
 }
 
@@ -81,8 +97,10 @@ fn push_keys(sidecar: &Sidecar) -> Res<()> {
     if !sidecar.is_running() {
         return Ok(()); // the next `init` reads the keychain anyway
     }
-    let (gemini, anthropic) = secrets::both_strict()?;
-    sidecar.send_value(&json!({"v": proto::PROTOCOL, "type": "set_api_keys", "gemini_api_key": gemini, "anthropic_api_key": anthropic}))
+    let keys = secrets::both_strict()?;
+    let mut msg = json!({"v": proto::PROTOCOL, "type": "set_api_keys"});
+    keys.apply(&mut msg);
+    sidecar.send_value(&msg)
 }
 
 // ---------------------------------------------------------------------------------------------- live models

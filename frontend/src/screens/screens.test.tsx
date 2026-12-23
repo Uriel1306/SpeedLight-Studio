@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../App";
 import { TransportError } from "../engine";
@@ -31,6 +31,10 @@ async function mountWithProject(over: Record<string, unknown> = {}) {
   await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
   await emit({ type: "projects", root: "C:/ws", items: [summary(over)] });
 }
+
+/** Free-only routing is derived now: a paid Gemini key + a cap above ₪0 is what opens the manual model picker / paid routing. */
+const PAID_KEY_STATUS = { gemini: true, anthropic: false, gemini_keys: [{ id: "p", tier: "paid" as const, label: "", last4: "9999" }] };
+const withPaidRouting = (cap: number | null = 50) => act(async () => { useApp.setState((s) => ({ ...s, keys: PAID_KEY_STATUS, budget: { ...(s.budget ?? {}), cap_ils: cap } as never })); });
 
 describe("Hub workspace warnings", () => {
   it("warns softly when the workspace is inside a cloud-sync folder without blocking, and persists dismissal per workspace", async () => {
@@ -86,6 +90,51 @@ describe("Hub + KISS-1 cleanup", () => {
     expect(screen.getByRole("status").textContent).toContain("5.8 GB");
     expect(screen.getByTestId("storage-footer").textContent).toContain("8.4 GB");
     expect(within(screen.getByTestId("storage-footer")).getByRole("button", { name: /נקה קובצי ביניים/ })).toBeDisabled();
+  });
+
+  it("gates project deletion behind the in-app confirmation (cancel / Escape / backdrop = no IPC, confirm = once)", async () => {
+    await mountWithProject();
+    const open = () => fireEvent.click(screen.getByRole("button", { name: /מחיקת/ }));
+    open();
+    const dlg = screen.getByRole("dialog");
+    expect(dlg.getAttribute("aria-modal")).toBe("true");
+    expect(dlg.textContent).toContain("פרק 81");
+    expect(bridge.commands("delete_project")).toHaveLength(0);
+    expect(document.activeElement).toBe(within(dlg).getByRole("button", { name: "ביטול" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "ביטול" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    open();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    open();
+    fireEvent.click(screen.getByRole("dialog"));                                        // backdrop
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bridge.commands("delete_project")).toHaveLength(0);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "מחק פרויקט" }));
+    await flush();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bridge.commands("delete_project")).toEqual([expect.objectContaining({ project_dir: "C:/ws/פרק 81" })]);
+    await emit({ type: "project_deleted", project_dir: "C:/ws/פרק 81", freed_bytes: 1 });
+    expect(screen.queryByTestId("project-card")).toBeNull();
+  });
+
+  it("shows the active background task on every screen and stops it from the top bar", async () => {
+    await mountWithProject();
+    expect(screen.queryByTestId("active-task")).toBeNull();
+    await act(async () => { useApp.setState((s) => ({ ...s, intel: { ...s.intel, running: true, text: "מסנכרן", currentTitle: "סרטון א", itemStage: "תמלול", itemPercent: 40, activeModel: "gemini-x" } })); });
+    for (const scr of ["hub", "settings", "learning"] as const) {
+      await act(async () => { nav.go(scr); });
+      const pill = screen.getByTestId("active-task");
+      expect(pill.textContent).toContain("סרטון א");
+      expect(pill.textContent).toContain("40%");
+      expect(pill.textContent).toContain("gemini-x");
+    }
+    fireEvent.click(screen.getByTestId("active-task-cancel"));
+    await flush();
+    expect(bridge.commands("cancel")).toHaveLength(1);
+    await emit({ type: "error", job: null, re: null, code: "E_CANCELLED", he_message: "בוטל", retryable: false, details: {} });
+    expect(screen.queryByTestId("active-task")).toBeNull();
   });
 
   it("does not offer cleanup while a job holds the project", async () => {
@@ -270,7 +319,7 @@ describe("Live model discovery + real verification (UPGRADE-1)", () => {
     await flush();
     await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
     await act(async () => { nav.go("settings"); });
-    await act(async () => { (await import("../stores/app")).actions.setChoices({ autoFree: false }); });      // Free AI is the default: the manual picker needs it off
+    await withPaidRouting();      // the manual picker needs a paid key and a cap above ₪0 (free-only is derived)
     await flush();
     expect(bridge.invoked.find((i) => i.cmd === "list_models")?.args).toMatchObject({ provider: "gemini", forceRefresh: false });
     await emit({ type: "models", provider: "gemini", items: [
@@ -279,7 +328,7 @@ describe("Live model discovery + real verification (UPGRADE-1)", () => {
     const dd = screen.getAllByLabelText("מודל")[0] as HTMLSelectElement;
     expect([...dd.options].map((o) => o.value)).toEqual(["gemini-3.8-flash", "gemini-3.8-pro"]);
     fireEvent.change(dd, { target: { value: "gemini-3.8-pro" } });
-    fireEvent.click(screen.getAllByRole("button", { name: "רענן מודלים ומחירים" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "בדוק זמינות מחדש" })[0]!);
     await flush();
     expect(bridge.invoked.filter((i) => i.cmd === "list_models").pop()?.args).toMatchObject({ forceRefresh: true });
     fireEvent.click(screen.getAllByRole("button", { name: "בדוק מודל נבחר" })[0]!);
@@ -298,7 +347,7 @@ describe("Live model discovery + real verification (UPGRADE-1)", () => {
     await flush();
     await emit({ type: "hello", engine_version: "0.1", pid: 1, protocol: 1, capabilities: {} });
     await act(async () => { nav.go("settings"); });
-    await act(async () => { (await import("../stores/app")).actions.setChoices({ autoFree: false }); });      // Free AI is the default: the manual picker needs it off
+    await withPaidRouting();      // the manual picker needs a paid key and a cap above ₪0 (free-only is derived)
     fireEvent.change(screen.getAllByLabelText("מזהה מודל מותאם")[0]!, { target: { value: "gemini-4-experimental" } });
     fireEvent.change(screen.getAllByLabelText("מפתח API")[0]!, { target: { value: "TYPED-SECRET" } });
     fireEvent.click(screen.getAllByRole("button", { name: "בדוק מודל נבחר" })[0]!);
@@ -431,6 +480,20 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
     expect(useApp.getState().job.status).toBe("running");
   });
 
+  it("the retired gemini-4-argon is neither pre-selected nor offered, unless explicitly saved", async () => {
+    await mountWithProject();
+    await act(async () => { nav.go("settings"); });
+    await withPaidRouting();
+    await flush();
+    await emit({ type: "models", provider: "gemini", items: [{ id: "gemini-4-argon", display_name: "Argon", input_token_limit: 1000, output_token_limit: 100 },
+                                                           { id: "gemini-4-helium", display_name: "Helium", input_token_limit: 1000, output_token_limit: 100 }] });
+    const sel = screen.getAllByTestId("model-select")[0] as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.value)).toEqual(["gemini-4-helium"]);
+    expect(sel.value).not.toBe("gemini-4-argon");
+    await act(async () => { (await import("../stores/app")).actions.setChoices({ model: "gemini-4-argon" }); });
+    expect([...(screen.getAllByTestId("model-select")[0] as HTMLSelectElement).options].map((o) => o.value)).toContain("gemini-4-argon");
+  });
+
   it("a model-test result is shown only for the model it was run on, and failures clear 'pending'", async () => {
     await mountWithProject();
     await emit({ type: "model_test", provider: "gemini", model_id: "gemini-3.8-pro", ok: true, latency_ms: 780, error_code: null, message_he: "המודל זמין ותקין (780ms)" });
@@ -463,16 +526,97 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
     expect(bridge.commands("start_job")[1]!["until_stage"]).toBeUndefined();
   });
 
+  describe("Gemini key list (Settings)", () => {
+    const openSettings = async (status: Record<string, unknown> = { gemini: false, anthropic: false }, cap: number | null = 50) => {
+      bridge.natives["api_key_status"] = () => status;
+      await mountWithProject();
+      await act(async () => { nav.go("settings"); });
+      await act(async () => { useApp.setState((s) => ({ ...s, budget: { ...(s.budget ?? {}), cap_ils: cap } as never })); });
+      await flush();
+    };
+    const add = () => fireEvent.click(screen.getAllByRole("button", { name: "+ הוסף מפתח API" })[0]!);
+    const rows = () => screen.getAllByTestId("gemini-key-row");
+
+    it("adds a free row by default, deletes it, and shows the helper note", async () => {
+      await openSettings();
+      expect(screen.queryAllByTestId("gemini-key-row")).toHaveLength(0);
+      add();
+      expect(rows()).toHaveLength(1);
+      expect((within(rows()[0]!).getByLabelText("סוג מפתח") as HTMLSelectElement).value).toBe("free");
+      expect(screen.getAllByTestId("gemini-keys-note")[0]!.textContent).toContain("כל מפתח חינמי צריך להיות מפרויקט נפרד");
+      fireEvent.click(within(rows()[0]!).getByRole("button", { name: "מחיקת מפתח" }));
+      expect(screen.queryAllByTestId("gemini-key-row")).toHaveLength(0);
+    });
+
+    it("blocks an empty new key and a duplicate key with inline Hebrew errors", async () => {
+      await openSettings();
+      add();
+      fireEvent.change(within(rows()[0]!).getByLabelText("מפתח API"), { target: { value: "  " } });
+      expect(within(rows()[0]!).getByRole("alert").textContent).toBe("הזינו מפתח API או מחקו את השורה");
+      expect((screen.getAllByRole("button", { name: "שמירת מפתחות" })[0] as HTMLButtonElement).disabled).toBe(true);
+      add();
+      fireEvent.change(within(rows()[0]!).getByLabelText("מפתח API"), { target: { value: "AIza-same" } });
+      fireEvent.change(within(rows()[1]!).getByLabelText("מפתח API"), { target: { value: " AIza-same " } });
+      expect(within(rows()[1]!).getByRole("alert").textContent).toBe("המפתח הזה כבר הוזן בשורה אחרת");
+      expect((screen.getAllByRole("button", { name: "שמירת מפתחות" })[0] as HTMLButtonElement).disabled).toBe(true);
+      expect(bridge.invoked.some((i) => i.cmd === "set_gemini_keys")).toBe(false);
+    });
+
+    it("saving with zero Gemini keys (Anthropic alone) is valid", async () => {
+      await openSettings({ gemini: true, anthropic: true, gemini_keys: [{ id: "a", tier: "free", label: "", last4: "1111" }] });
+      fireEvent.click(within(rows()[0]!).getByRole("button", { name: "מחיקת מפתח" }));
+      fireEvent.click(screen.getAllByRole("button", { name: "שמירת מפתחות" })[0]!);
+      await flush();
+      expect(bridge.invoked.find((i) => i.cmd === "set_gemini_keys")?.args).toEqual({ entries: [] });
+    });
+
+    it("keeps saved keys untouched across restart hydration: placeholder ••••last4, and relabel / tier change send no key", async () => {
+      await openSettings({ gemini: false, anthropic: false, gemini_keys: [{ id: "a", tier: "free", label: "א", last4: "1234" }, { id: "b", tier: "paid", label: "ב", last4: "5678" }] });
+      expect(rows()).toHaveLength(2);
+      expect((within(rows()[0]!).getByLabelText("מפתח API") as HTMLInputElement).placeholder).toBe("••••1234");
+      expect((within(rows()[1]!).getByLabelText("מפתח API") as HTMLInputElement).value).toBe("");
+      fireEvent.change(within(rows()[0]!).getByLabelText("תווית למפתח"), { target: { value: "פרויקט א'" } });
+      expect((within(rows()[0]!).getByLabelText("תווית למפתח") as HTMLInputElement).placeholder).toBe("שם לזיהוי (לא חובה)");
+      fireEvent.change(within(rows()[1]!).getByLabelText("סוג מפתח"), { target: { value: "free" } });
+      fireEvent.click(screen.getAllByRole("button", { name: "שמירת מפתחות" })[0]!);
+      await flush();
+      expect(bridge.invoked.find((i) => i.cmd === "set_gemini_keys")?.args).toEqual({ entries: [{ id: "a", tier: "free", label: "פרויקט א'", cap_ils: 0 }, { id: "b", tier: "free", label: "ב", cap_ils: 0 }] });
+    });
+
+    it("paid-only keys show the calm budget note; there is no Free-AI checkbox, warning or switch-off button; the cap field explains the ₪0 rule", async () => {
+      await openSettings({ gemini: false, anthropic: false, gemini_keys: [{ id: "b", tier: "paid", label: "", last4: "5678" }] });
+      expect(screen.getAllByTestId("only-paid-note")[0]!.textContent).toContain("helium/hydrogen");
+      expect(screen.queryByLabelText("מצב AI חינמי אוטומטי")).toBeNull();
+      expect(screen.queryAllByTestId("need-free-key")).toHaveLength(0);
+      expect(screen.queryAllByTestId("free-only-note")).toHaveLength(0);
+      expect(screen.queryByRole("button", { name: "כיבוי המצב החינמי" })).toBeNull();
+      expect(screen.getByTestId("budget-zero-note").textContent).toBe("הגדרת תקרה של ₪0 למפתח בתשלום משביתה אותו ומשאירה את המערכת על מפתחות חינמיים בלבד.");
+      expect(screen.getAllByTestId("model-mode").length).toBeGreaterThan(0);          // a paid key + cap 50 = the manual picker is open (not free-only)
+    });
+
+    it("derives free-only (automatic model, no manual picker) when no paid key is saved", async () => {
+      await openSettings({ gemini: true, anthropic: false, gemini_keys: [{ id: "a", tier: "free", label: "", last4: "1111" }] });
+      expect(screen.queryAllByTestId("model-mode")).toHaveLength(0);
+    });
+
+    it("derives free-only when the cap is ₪0, even with a paid key saved", async () => {
+      await openSettings({ gemini: true, anthropic: false, gemini_keys: [{ id: "b", tier: "paid", label: "", last4: "5678" }] }, 0);
+      expect(screen.queryAllByTestId("model-mode")).toHaveLength(0);
+    });
+  });
+
   it("the typed API key is never written to localStorage", async () => {
     bridge.natives["api_key_status"] = () => ({ gemini: false, anthropic: false });
     await mountWithProject();
     await act(async () => { nav.go("settings"); });
+    fireEvent.click(screen.getAllByRole("button", { name: "+ הוסף מפתח API" })[0]!);
     fireEvent.change(screen.getAllByLabelText("מפתח API")[0]!, { target: { value: "TYPED-SECRET" } });
-    fireEvent.click(screen.getAllByRole("button", { name: "שמירת מפתח" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "שמירת מפתחות" })[0]!);
     await flush();
     expect(JSON.stringify({ ...localStorage })).not.toContain("TYPED-SECRET");
-    expect(bridge.invoked.find((i) => i.cmd === "set_api_key")?.args).toMatchObject({ provider: "gemini", key: "TYPED-SECRET" });
+    expect(bridge.invoked.find((i) => i.cmd === "set_gemini_keys")?.args).toMatchObject({ entries: [{ tier: "free", key: "TYPED-SECRET" }] });
   });
+
 });
 
 describe("Review editing: word nudges, alternatives, Short titles", () => {
@@ -720,14 +864,29 @@ describe("Shorts library (global)", () => {
     fireEvent.click(screen.getByRole("button", { name: "נגן short_001" }));
     await flush();
     expect(screen.getByTestId("output-player")).toBeInTheDocument();
-    const confirm = window.confirm;
-    window.confirm = () => false;
-    fireEvent.click(screen.getByRole("button", { name: "מחיקה short_001" }));
+    const spy = vi.spyOn(window, "confirm");
+    fireEvent.click(screen.getByRole("button", { name: "מחיקה short_001" }));                       // 1. opens the popup, nothing sent yet
+    const dlg = screen.getByRole("dialog", { name: /מחיקת שורט/ });
+    expect(dlg).toHaveAttribute("aria-modal", "true");
+    expect(within(dlg).getByRole("button", { name: "ביטול" })).toHaveFocus();                        // safe default focus
+    expect(dlg.textContent).toContain("מה יימחק"); expect(dlg.textContent).toContain("מה יישמר");
     expect(sent("delete_short_example")).toHaveLength(0);
-    window.confirm = () => true;
+    fireEvent.click(within(dlg).getByRole("button", { name: "ביטול" }));                            // 2a. cancel
+    expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "מחיקה short_001" }));
-    window.confirm = confirm;
+    fireEvent.keyDown(document, { key: "Escape" });                                                 // 2b. Escape
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "מחיקה short_001" }));
+    fireEvent.click(screen.getByRole("dialog"));                                                    // 2c. backdrop
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent("delete_short_example")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "מחיקה short_001" }));
+    fireEvent.click(screen.getByRole("button", { name: "כן, מחק" }));                               // 3. confirm sends once and closes
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
     await flush();
+    expect(sent("delete_short_example")).toHaveLength(1);
     expect(sent("delete_short_example")[0]).toMatchObject({ short_id: "short_001" });
   });
 
@@ -826,14 +985,16 @@ describe("Workstation chrome + honest engine status", () => {
     const bar = screen.getByTestId("app-footer");
     expect(bar.className).toContain("h-7");                                                // 28px status bar
     expect(screen.getByTestId("status-workspace").textContent).toContain("C:/Podcasts");
-    act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, autoFree: false } })));
+    await withPaidRouting();
     expect(screen.getByTestId("status-ai").textContent).toBe("מודל: gemini");
     act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, allowCloud: false } })));
     expect(screen.getByTestId("status-ai").textContent).toBe("אופליין");
     expect(bar.textContent).toContain("© גוגיאל — כל הזכויות שמורות");
-    act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, mode: "auto", allowCloud: true, autoFree: true } })));
+    act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, mode: "auto", allowCloud: true } })));
+    await withPaidRouting(0);
     expect(screen.getByTestId("status-ai").textContent).toBe("AI חינמי אוטומטי");
-    act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, autoFree: false, model: "gemini-3.8-flash" } })));
+    await withPaidRouting();
+    act(() => useApp.setState((s) => ({ ...s, choices: { ...s.choices, model: "gemini-3.8-flash" } })));
     expect(screen.getByTestId("status-ai").textContent).toContain("gemini-3.8-flash");
   });
 
@@ -1224,7 +1385,7 @@ describe("More Shorts for a finished episode (M17)", () => {
         intel: { ...s.intel, error: { code: "E_API_DAILY_QUOTA", he_message: "מכסה", technical: null } },
         autoSetup: { ...s.autoSetup, error: { code: "E_API_DAILY_QUOTA", he_message: "מכסה", technical: null } },
       })));
-      expect(await actions.saveKey("gemini", "AIza-new")).toBe(true);
+      expect(await actions.saveKey("anthropic", "sk-ant-new")).toBe(true);
       expect(useApp.getState().lastError).toBeNull();
       expect(useApp.getState().intel.error).toBeNull();
       expect(useApp.getState().autoSetup.error).toBeNull();

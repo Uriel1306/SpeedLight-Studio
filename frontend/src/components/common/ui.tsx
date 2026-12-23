@@ -138,6 +138,36 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   );
 }
 
+/** In-app destructive-action confirmation (never window.confirm): states exactly what is erased and what stays; focus starts on the safe "ביטול";
+ *  Escape, a backdrop click and "ביטול" close it without running anything. */
+export function ConfirmDialog({ title, erase, keep, confirmLabel = "אישור איפוס", busy = false, testId, children, onConfirm, onCancel }: {
+  title: string; erase: ReactNode; keep: ReactNode; confirmLabel?: string; busy?: boolean; testId?: string; children?: ReactNode; onConfirm: () => void; onCancel: () => void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); prev?.focus?.(); };
+  }, [onCancel]);
+  return (
+    <div role="dialog" aria-modal="true" aria-label={title} dir="rtl" data-testid={testId} onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}
+         className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6 backdrop-blur-[2px]">
+      <div className="anim-in w-full max-w-lg space-y-3 rounded-lg bg-ink-900 p-4 text-[13px] shadow-elev-3">
+        <h2 className="text-[14px] font-semibold">{title}</h2>
+        <div data-testid={testId ? `${testId}-erase` : undefined} className="rounded-md bg-red-500/10 p-2.5 text-red-100"><p className="mb-1 font-semibold">מה יימחק</p>{erase}</div>
+        <div data-testid={testId ? `${testId}-keep` : undefined} className="rounded-md bg-emerald-500/10 p-2.5 text-emerald-100"><p className="mb-1 font-semibold">מה יישמר</p>{keep}</div>
+        {children}
+        <div className="flex gap-2">
+          <Button variant="danger" disabled={busy} onClick={onConfirm}>{confirmLabel}</Button>
+          <button ref={cancelRef} type="button" disabled={busy} onClick={onCancel} className="inline-flex h-8 items-center rounded-md px-3 text-slate-200 hover:bg-white/5">ביטול</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Shimmer placeholder shaped like the content that will replace it (same box = no layout shift). Hidden from screen readers. */
 export function Skeleton({ className = "", lines = 0, testId }: { className?: string; lines?: number; testId?: string }) {
   if (lines > 0) {

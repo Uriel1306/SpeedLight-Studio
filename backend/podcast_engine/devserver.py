@@ -29,7 +29,9 @@ from pydantic import ValidationError
 
 from . import native_dialogs
 from .core import dev_secrets
+from .core.errors import EngineError
 from .core.log import log, register_secret
+from .intelligence.budget import normalize_key_cap
 from .ipc.handlers import Engine
 from .models import ipc as m
 
@@ -131,18 +133,77 @@ class Hub:
                 self.subs.remove(q)
 
 
+class NativeError(ValueError):
+    """A native command the UI may retry after fixing the input: carries a Hebrew message (never a key) the 400 body returns."""
+
+
+def merge_gemini_entries(existing: list[dict[str, str]], entries: list[object]) -> list[dict[str, str]]:
+    """`set_gemini_keys {entries}` -> the full list to store. An entry for a known `id` whose `key` is missing/None/blank KEEPS the stored
+    secret; a NEW `id` needs a key; ids absent from `entries` are dropped. Order and tier/label come from `entries`."""
+    have = {e["id"]: e for e in existing}
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for raw in entries:
+        if not isinstance(raw, dict):
+            raise NativeError("רשימת המפתחות אינה תקינה")
+        eid, tier, label, key = raw.get("id"), raw.get("tier"), raw.get("label") or "", raw.get("key")
+        if not isinstance(eid, str) or not eid.strip() or len(eid) > 64 or eid in seen:
+            raise NativeError("מזהה שורה לא תקין או כפול ברשימת המפתחות")
+        if tier not in ("free", "paid") or not isinstance(label, str) or len(label) > 200:
+            raise NativeError("סוג המפתח או התווית אינם תקינים")
+        key = key.strip() if isinstance(key, str) else ""
+        if not key:
+            if eid not in have:
+                raise NativeError("מפתח Gemini ריק: מלאו את המפתח או הסירו את השורה")
+            key = have[eid]["key"]                               # unchanged saved row: the UI never holds the raw key
+        elif len(key) > 512 or any(ord(c) < 32 or ord(c) == 127 for c in key):
+            raise NativeError("מפתח ה-API אינו תקין")
+        try:
+            cap = normalize_key_cap(tier, raw.get("cap_ils"))        # free -> 0.0; paid: None (global fallback) or a finite number >= 0
+        except EngineError as e:
+            raise NativeError(e.he_message) from None
+        seen.add(eid)
+        out.append({"id": eid, "key": key, "tier": tier, "label": label.strip(), "cap_ils": cap})
+    return out
+
+
 class App:
     def __init__(self, port: int) -> None:
         self.port = port
         self.hub = Hub()
         self.engine = Engine(self.hub.send)
-        self.engine.keys.update({k: v for k, v in dev_secrets.load().items()})      # remembered across dev-server restarts (DPAPI-sealed on Windows, outside the repo)
+        saved = dev_secrets.load()                                                  # remembered across dev-server restarts (DPAPI-sealed on Windows, outside the repo)
+        self.engine.keys.update({k: v for k, v in saved.items() if isinstance(v, str)})
+        if saved.get("gemini_keys"):
+            self.engine._set_gemini_entries(saved["gemini_keys"])
+        self._register_keys()
         self.dispatch = threading.Lock()
         self.engine.hello()
 
+    def _register_keys(self) -> None:
+        """Every loaded/saved secret (typed Gemini rows, legacy slots, Anthropic) is scrubbed from logs."""
+        for k in (*(e["key"] for e in self.engine.gemini_entries), *self.engine.keys.values()):
+            if isinstance(k, str) and k:
+                register_secret(k)
+
+    def _key_field(self, args: dict) -> dict:
+        k = self._typed_key(args)
+        return {"api_key": k} if k else {}
+
+    @staticmethod
+    def _typed_key(args: dict) -> str | None:
+        """An optional key typed in Settings (`apiKey` / `api_key`), forwarded for one call only and never stored (matches Rust `attach`)."""
+        raw = args.get("apiKey", args.get("api_key"))
+        k = raw.strip() if isinstance(raw, str) else ""
+        if not k or len(k) > 512:
+            return None
+        register_secret(k)
+        return k
+
     def _persist_keys(self) -> None:
+        self._register_keys()
         try:
-            dev_secrets.save(self.engine.keys)
+            dev_secrets.save({**self.engine.keys, "gemini_keys": self.engine.gemini_entries})
         except OSError:                                    # an unwritable config folder: the key still works for this session
             pass
 
@@ -155,20 +216,53 @@ class App:
                 register_secret(args["key"])
                 self._persist_keys()
             return None
+        if cmd == "set_gemini_keys":
+            from .intelligence.llm_client import invalidate_model_cache
+
+            entries = args.get("entries")
+            if not isinstance(entries, list):
+                raise NativeError("רשימת המפתחות אינה תקינה")
+            before = {e["key"] for e in self.engine.active_gemini_keys()}
+            merged = merge_gemini_entries(self.engine.active_gemini_keys(), entries)    # raises before anything changes
+            if merged:
+                self.engine._set_gemini_entries(merged)
+            else:                                                                        # every Gemini row removed (Anthropic only)
+                self.engine.gemini_entries = []
+                self.engine.keys.update(gemini=None, gemini_free=None, gemini_paid=None)
+            for e in merged:
+                register_secret(e["key"])
+            for gone in before - {e["key"] for e in merged}:
+                invalidate_model_cache("gemini", key=gone)                               # only the removed key's cached model list
+            self._persist_keys()
+            return None
         if cmd == "delete_api_key":
-            if args.get("provider") in self.engine.keys:
-                self.engine.keys[args["provider"]] = None
+            prov = args.get("provider")
+            if prov == "gemini":                                                         # also clears the typed list (Rust `clear_gemini`)
+                from .intelligence.llm_client import invalidate_model_cache
+
+                gone = {e["key"] for e in self.engine.active_gemini_keys()}
+                self.engine.gemini_entries = []
+                self.engine.keys.update(gemini=None, gemini_free=None, gemini_paid=None)
+                for k in gone:
+                    invalidate_model_cache("gemini", key=k)
+                self._persist_keys()
+            elif prov == "anthropic":
+                self.engine.keys["anthropic"] = None
                 self._persist_keys()
             return None
         if cmd == "api_key_status":
-            return {k: bool(v) for k, v in self.engine.keys.items()}
+            gem = self.engine.gemini_key_status()
+            return {"gemini": bool(gem or any(self.engine.keys.get(k) for k in ("gemini", "gemini_free", "gemini_paid"))),
+                    "anthropic": bool(self.engine.keys.get("anthropic")), "gemini_keys": gem}
         if cmd == "list_models":
             self.command({"type": "list_models", "id": args.get("requestId"), "provider": args.get("provider"),
-                          "force_refresh": bool(args.get("forceRefresh")), "project_dir": args.get("projectDir")})
+                          "force_refresh": bool(args.get("forceRefresh")), "project_dir": args.get("projectDir"),
+                          **self._key_field(args)})
             return None
         if cmd == "test_model":
             self.command({"type": "test_model", "id": args.get("requestId"), "provider": args.get("provider"),
-                          "model_id": args.get("modelId"), "project_dir": args.get("projectDir")})
+                          "model_id": args.get("modelId"), "project_dir": args.get("projectDir"),
+                          **self._key_field(args)})
             return None
         if cmd == "pick_folder":
             return native_dialogs.pick_folder()
@@ -294,6 +388,8 @@ def make_handler(app: App):
             except native_dialogs.DialogUnavailable as e:
                 log("native", "picker unavailable", level="ERROR", exc=e, path=self.path)
                 self._json(501, {"error": "dialog_unavailable"})
+            except NativeError as e:
+                self._json(400, {"error": "invalid command", "message": str(e)})
             except (ValidationError, ValueError) as e:
                 log("http", "invalid command", level="WARN", exc=e, path=self.path)
                 self._json(400, {"error": "invalid command"})

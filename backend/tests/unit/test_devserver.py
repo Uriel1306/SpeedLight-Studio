@@ -97,7 +97,8 @@ def test_keys_stay_in_memory_and_status_is_boolean(srv, tmp_path, capfd):
     r, d = req(app, "POST", "/invoke", {"cmd": "set_api_key", "args": {"provider": "gemini", "key": "AIza-SECRET-123"}})
     assert r.status == 200 and b"SECRET" not in d
     r, d = req(app, "POST", "/invoke", {"cmd": "api_key_status"})
-    assert json.loads(d)["result"] == {"gemini": True, "anthropic": False} and b"SECRET" not in d
+    res = json.loads(d)["result"]
+    assert (res["gemini"], res["anthropic"]) == (True, False) and res["gemini_keys"] == [{"id": "legacy", "tier": "free", "label": "", "last4": "-123", "cap_ils": None}] and b"SECRET" not in d
     out = capfd.readouterr()
     assert "SECRET" not in out.out + out.err
     assert "AIza-SECRET-123" not in "".join(p.read_text(errors="ignore") for p in tmp_path.rglob("*") if p.is_file())
@@ -181,3 +182,113 @@ def test_stalled_sse_client_is_dropped_without_blocking_the_engine():
     assert time.monotonic() - t0 < 5
     assert getattr(slow, "dead", False) and slow not in hub.subs and fast in hub.subs
     hub.unsubscribe(slow)                                             # idempotent when the handler cleans up afterwards
+
+
+# ---- set_gemini_keys: merge by id, delete, reject, masked status, Anthropic-only
+def _invoke(app, cmd, args=None):
+    return req(app, "POST", "/invoke", {"cmd": cmd, "args": args or {}})
+
+
+def _status(app):
+    r, d = _invoke(app, "api_key_status")
+    assert b"SECRET" not in d                                   # never a raw key in the status
+    return json.loads(d)["result"]
+
+
+def test_set_gemini_keys_keeps_an_omitted_key_and_persists_the_merge(srv):
+    from podcast_engine.core import dev_secrets
+
+    _, app, *_ = srv
+    first = [{"id": "a", "tier": "free", "label": "א", "key": "SECRET-AAAA-1111"}, {"id": "b", "tier": "paid", "label": "ב", "key": "SECRET-BBBB-2222"}]
+    assert _invoke(app, "set_gemini_keys", {"entries": first})[0].status == 200
+    for blank in (None, "", "   "):                             # omitted / None / whitespace-only key on a known id: the secret stays
+        row = {"id": "a", "tier": "paid", "label": "חדש"} if blank is None else {"id": "a", "tier": "paid", "label": "חדש", "key": blank}
+        assert _invoke(app, "set_gemini_keys", {"entries": [row, first[1]]})[0].status == 200
+    assert [e["key"] for e in app.engine.gemini_entries] == ["SECRET-AAAA-1111", "SECRET-BBBB-2222"]
+    assert app.engine.gemini_entries[0]["tier"] == "paid" and app.engine.gemini_entries[0]["label"] == "חדש"
+    assert [e["key"] for e in dev_secrets.load()["gemini_keys"]] == ["SECRET-AAAA-1111", "SECRET-BBBB-2222"]      # saved for the next restart
+    assert _status(app)["gemini_keys"] == [{"id": "a", "tier": "paid", "label": "חדש", "last4": "1111", "cap_ils": None}, {"id": "b", "tier": "paid", "label": "ב", "last4": "2222", "cap_ils": None}]
+
+
+def test_set_gemini_keys_deletes_omitted_entries_and_invalidates_their_model_cache(srv):
+    from podcast_engine.core import dev_secrets
+    from podcast_engine.intelligence import llm_client as lc
+
+    _, app, *_ = srv
+    both = [{"id": "a", "tier": "free", "label": "", "key": "SECRET-AAAA-1111"}, {"id": "b", "tier": "free", "label": "", "key": "SECRET-BBBB-2222"}]
+    _invoke(app, "set_gemini_keys", {"entries": both})
+    seen = []
+    orig = lc.invalidate_model_cache
+    lc.invalidate_model_cache = lambda provider=None, key=None: seen.append((provider, key))
+    try:
+        assert _invoke(app, "set_gemini_keys", {"entries": [{"id": "a", "tier": "free", "label": ""}]})[0].status == 200
+    finally:
+        lc.invalidate_model_cache = orig
+    assert seen == [("gemini", "SECRET-BBBB-2222")]            # only the removed key's cached list
+    assert [e["id"] for e in app.engine.gemini_entries] == ["a"]
+    assert [e["id"] for e in dev_secrets.load()["gemini_keys"]] == ["a"]
+    assert _invoke(app, "set_gemini_keys", {"entries": []})[0].status == 200          # every Gemini row removed
+    assert app.engine.gemini_entries == [] and not app.engine.keys.get("gemini_free") and "gemini_keys" not in dev_secrets.load()
+    assert _status(app)["gemini_keys"] == []
+
+
+def test_set_gemini_keys_rejects_a_new_id_without_a_key_in_hebrew_and_changes_nothing(srv):
+    _, app, *_ = srv
+    _invoke(app, "set_gemini_keys", {"entries": [{"id": "a", "tier": "free", "label": "", "key": "SECRET-AAAA-1111"}]})
+    for bad in ({"id": "n", "tier": "free", "label": ""}, {"id": "n", "tier": "free", "label": "", "key": "  "}, {"id": "n", "tier": "free", "label": "", "key": None}):
+        r, d = _invoke(app, "set_gemini_keys", {"entries": [{"id": "a", "tier": "free", "label": ""}, bad]})
+        assert r.status == 400 and "מפתח Gemini ריק" in json.loads(d)["message"]
+    assert [e["id"] for e in app.engine.gemini_entries] == ["a"]
+    assert _invoke(app, "set_gemini_keys", {"entries": [{"id": "x", "tier": "gold", "label": "", "key": "k"}]})[0].status == 400
+    assert _invoke(app, "set_gemini_keys", {"entries": "nope"})[0].status == 400
+
+
+def test_anthropic_only_save_still_works_and_survives_gemini_list_changes(srv):
+    _, app, *_ = srv
+    assert _invoke(app, "set_api_key", {"provider": "anthropic", "key": "sk-ant-SECRET"})[0].status == 200
+    st = _status(app)
+    assert st["anthropic"] is True and st["gemini_keys"] == []
+    _invoke(app, "set_gemini_keys", {"entries": [{"id": "a", "tier": "free", "label": "", "key": "SECRET-AAAA-1111"}]})
+    _invoke(app, "set_gemini_keys", {"entries": []})
+    assert _status(app)["anthropic"] is True and app.engine.keys["anthropic"] == "sk-ant-SECRET"
+
+
+def test_delete_gemini_clears_typed_list_slots_cache_and_persists(srv):
+    from podcast_engine.core import dev_secrets
+    from podcast_engine.intelligence import llm_client as lc
+
+    _, app, *_ = srv
+    _invoke(app, "set_api_key", {"provider": "anthropic", "key": "sk-ant-SECRET"})
+    _invoke(app, "set_gemini_keys", {"entries": [{"id": "a", "tier": "free", "label": "", "key": "SECRET-AAAA-1111"}, {"id": "b", "tier": "paid", "label": "", "key": "SECRET-BBBB-2222"}]})
+    seen = []
+    orig = lc.invalidate_model_cache
+    lc.invalidate_model_cache = lambda provider=None, key=None: seen.append((provider, key))
+    try:
+        assert _invoke(app, "delete_api_key", {"provider": "gemini"})[0].status == 200
+    finally:
+        lc.invalidate_model_cache = orig
+    assert sorted(seen) == [("gemini", "SECRET-AAAA-1111"), ("gemini", "SECRET-BBBB-2222")]
+    assert app.engine.gemini_entries == [] and not any(app.engine.keys.get(k) for k in ("gemini", "gemini_free", "gemini_paid"))
+    saved = dev_secrets.load()
+    assert "gemini_keys" not in saved and saved.get("anthropic") == "sk-ant-SECRET"
+    st = _status(app)
+    assert st == {"gemini": False, "anthropic": True, "gemini_keys": []}
+
+
+def test_set_api_key_rejects_non_gemini_anthropic_providers(srv):
+    _, app, *_ = srv
+    _invoke(app, "set_api_key", {"provider": "gemini_paid", "key": "SECRET-PAID"})
+    assert not app.engine.keys.get("gemini_paid")
+
+
+def test_list_models_and_test_model_forward_a_typed_key_without_storing_it(srv):
+    _, app, *_ = srv
+    sent = []
+    app.command = lambda c: sent.append(c)
+    app.invoke("list_models", {"requestId": "r1", "provider": "gemini", "apiKey": "  typed-1  ", "projectDir": "C:/p"})
+    app.invoke("test_model", {"requestId": "r2", "provider": "gemini", "modelId": "m", "api_key": "typed-2"})
+    app.invoke("list_models", {"requestId": "r3", "provider": "gemini", "apiKey": "   "})
+    app.invoke("test_model", {"requestId": "r4", "provider": "gemini", "modelId": "m", "apiKey": "k" * 513})
+    assert sent[0]["api_key"] == "typed-1" and sent[1]["api_key"] == "typed-2"
+    assert "api_key" not in sent[2] and "api_key" not in sent[3]
+    assert not any(app.engine.keys.get(k) for k in ("gemini", "gemini_free", "gemini_paid")) and app.engine.gemini_entries == []

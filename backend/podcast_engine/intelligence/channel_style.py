@@ -291,6 +291,7 @@ def rate_catalog(client, progress: Callable[[str], None] | None = None, batch: i
 
         am = budget.active_model()
         say(f"מדרג ומנתח עם AI ({done}/{len(todo)})" + (f" · {am}" if am else "") + "...")
+        getattr(client, "set_tier", lambda _t: None)("paid_economy")      # paid key first, cheapest price tier first (free fallback when capped)
         out = client.generate(RATE_SYSTEM, "\n\n".join(_rate_row(i, ctx.get((i["platform"], i["id"]), "")) for i in chunk), RatingBatch)
         by = {(i["platform"], i["id"]) for i in chunk}
         plat_of = {i["id"]: i["platform"] for i in chunk}
@@ -298,7 +299,8 @@ def rate_catalog(client, progress: Callable[[str], None] | None = None, batch: i
             plat = plat_of.get(r.id)
             if plat and (plat, r.id) in by and ch.update_catalog_item(plat, r.id, {"ai_rating": r.ai_rating, "ai_explanation": r.ai_explanation.strip(), "ai_rated_at": ch.now_iso()}):
                 done += 1
-    return {"rated": done, "remaining": len(unrated())}
+    waiting = sum(1 for i in ch.catalog_all() if ch.effective_rating(i) is None and i.get("is_new"))      # under 7 days old: not rateable yet
+    return {"rated": done, "remaining": len(unrated()), "waiting": waiting}
 
 
 # ------------------------------------------------------------------------------------------------ synthesis
@@ -342,17 +344,20 @@ def synthesize(client, progress: Callable[[str], None] | None = None, *, cancel:
         say("מנתח את סגנון היוטיוב...")
         titles = "\n".join(f"- {i.get('title', '')} ({i.get('view_count') or 0} צפיות" + (f", ★{r}" if (r := ch.effective_rating(i)) else "") + ")" for i in _top(yt, 80))
         descs = "\n\n".join(f"### {i.get('title', '')}\n{fix_sub_confirmation(str(i.get('description', ''))[:2200])}" for i in sorted(yt, key=lambda i: str(i.get("upload_date") or ""), reverse=True)[:5])
+        getattr(client, "set_tier", lambda _t: None)("paid_economy")
         step("youtube_style_guide", lambda: fix_sub_confirmation(client.generate(YT_SYSTEM, f"כותרות:\n{titles}\n\nתיאורים לדוגמה:\n{descs}", MdDoc).markdown))
     if tt:
         if cancel:
             cancel.check("intelligence")
         say("מנתח את שורטס הטיקטוק...")
         rows = "\n".join(f"- {str(i.get('title', ''))[:120]} | {_metrics(i)} | {str(i.get('transcript') or i.get('description') or '')[:350]}" for i in _top(tt, 40))
+        getattr(client, "set_tier", lambda _t: None)("paid_economy")      # insights extraction: paid keys first, cheapest price tier first (free fallback via W_BUDGET_FALLBACK_FREE when capped)
         ok = step("tiktok_shorts_insights", lambda: client.generate(TT_SYSTEM, f"סרטונים (כותרת | מדדים | תמלול):\n{rows}", MdDoc).markdown)
         if ok or _read("tiktok_shorts_insights"):
             if cancel:
                 cancel.check("intelligence")
             say("מעדכן את מדריך החשיבה...")
+            getattr(client, "set_tier", lambda _t: None)("paid_economy")
             step("editor_thinking_playbook", lambda: client.generate(PB_SYSTEM, f"מדריך קיים:\n{_read('editor_thinking_playbook')}\n\nתובנות:\n{_read('tiktok_shorts_insights')}", MdDoc).markdown)
     if errors:
         raise errors[0]                                          # the guides that did succeed are already saved
@@ -404,7 +409,7 @@ def top_titles() -> str:
             + ("\nכותרות שהצליחו פחות (להימנע מהסגנון):\n" + "\n".join(bad) if bad else "")) + "\n\n"
 
 
-def generate_ideas(client, persona, tr, dec) -> IdeasOut | None:
+def generate_ideas(client, persona, tr, dec, tier: str = "paid_economy") -> IdeasOut | None:
     n_ep, n_sh = persona.shorts.episode_title_ideas_count, persona.shorts.short_title_ideas_count
     if client is None or (n_ep == 0 and n_sh == 0 and not _read("youtube_style_guide")):
         return None
@@ -417,6 +422,7 @@ def generate_ideas(client, persona, tr, dec) -> IdeasOut | None:
     chapters = "\n".join(f"- {c.get('title_he', '')}" for c in dec.chapters)
     shorts = "\n".join(f"{s.get('id', '')}: {s.get('title_he', '')} | {s.get('hook', '')}" for s in dec.shorts)
     user = f"מדריך סגנון:\n{guide}\n\n{extra}{top_titles()}פרקים:\n{chapters}\n\nשורטס:\n{shorts}\n\nדגימת תמלול (לפי פרקים):\n{digest}"
+    getattr(client, "set_tier", lambda _t: None)(tier)             # default paid_economy; a caller that wants the strongest model passes "quality"
     out = client.generate(IDEAS_SYSTEM.format(n_ep=n_ep, n_sh=n_sh), user, IdeasOut)
     clean = lambda xs, n: list(dict.fromkeys(" ".join(x.split()) for x in xs if x and x.strip()))[:n]  # noqa: E731
     return IdeasOut(episode_title_ideas=clean(out.episode_title_ideas, n_ep),

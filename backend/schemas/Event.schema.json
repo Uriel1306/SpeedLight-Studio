@@ -493,6 +493,34 @@
     "AutoSetupProgress": {
       "additionalProperties": false,
       "properties": {
+        "active_key_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Key Label"
+        },
+        "active_key_tier": {
+          "anyOf": [
+            {
+              "enum": [
+                "free",
+                "paid"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Key Tier"
+        },
         "active_model": {
           "anyOf": [
             {
@@ -757,6 +785,34 @@
     "BudgetStatusEv": {
       "additionalProperties": false,
       "properties": {
+        "active_key_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Key Label"
+        },
+        "active_key_tier": {
+          "anyOf": [
+            {
+              "enum": [
+                "free",
+                "paid"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Key Tier"
+        },
         "active_model": {
           "anyOf": [
             {
@@ -809,6 +865,14 @@
           ],
           "default": null,
           "title": "Job"
+        },
+        "key_spend": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "default": {},
+          "title": "Key Spend",
+          "type": "object"
         },
         "re": {
           "anyOf": [
@@ -2121,6 +2185,18 @@
           "default": null,
           "title": "Job"
         },
+        "mtime": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mtime"
+        },
         "name": {
           "title": "Name",
           "type": "string"
@@ -2175,6 +2251,34 @@
     "IntelligenceProgress": {
       "additionalProperties": false,
       "properties": {
+        "active_key_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Key Label"
+        },
+        "active_key_tier": {
+          "anyOf": [
+            {
+              "enum": [
+                "free",
+                "paid"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Key Tier"
+        },
         "active_model": {
           "anyOf": [
             {
@@ -4274,6 +4378,84 @@
       "title": "ProjectCreated",
       "type": "object"
     },
+    "ProjectDeleted": {
+      "additionalProperties": false,
+      "properties": {
+        "freed_bytes": {
+          "title": "Freed Bytes",
+          "type": "integer"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "project_deleted",
+          "default": "project_deleted",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir",
+        "freed_bytes"
+      ],
+      "title": "ProjectDeleted",
+      "type": "object"
+    },
     "ProjectMeta": {
       "additionalProperties": false,
       "description": "Immutable identity + the one persistent privacy flag. `allow_cloud` lives ONLY here.",
@@ -6278,6 +6460,7 @@
       "preview_ready": "#/$defs/PreviewReady",
       "progress": "#/$defs/Progress",
       "project_created": "#/$defs/ProjectCreated",
+      "project_deleted": "#/$defs/ProjectDeleted",
       "project_meta": "#/$defs/ProjectMetaEv",
       "project_scan": "#/$defs/ProjectScan",
       "projects": "#/$defs/Projects",
@@ -6331,6 +6514,9 @@
     },
     {
       "$ref": "#/$defs/CacheCleaned"
+    },
+    {
+      "$ref": "#/$defs/ProjectDeleted"
     },
     {
       "$ref": "#/$defs/DiagnosticsExported"

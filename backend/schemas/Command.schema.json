@@ -286,6 +286,68 @@
       "title": "CreateProject",
       "type": "object"
     },
+    "DeleteProject": {
+      "additionalProperties": false,
+      "description": "Permanently delete one project folder (input, .studio, output) from the workspace. Refused (`E_BUSY`) while a run uses that project.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "delete_project",
+          "default": "delete_project",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir"
+      ],
+      "title": "DeleteProject",
+      "type": "object"
+    },
     "DeleteShortExample": {
       "additionalProperties": false,
       "properties": {
@@ -461,6 +523,11 @@
       "additionalProperties": false,
       "description": "Settings one-click pipeline: cleanup stale state -> ensure ASR model -> sync playlists -> AI insights.",
       "properties": {
+        "auto_free": {
+          "default": true,
+          "title": "Auto Free",
+          "type": "boolean"
+        },
         "id": {
           "anyOf": [
             {
@@ -510,6 +577,51 @@
         }
       },
       "title": "FullAutoSetup",
+      "type": "object"
+    },
+    "GeminiKeyEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "cap_ils": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cap Ils"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "default": "",
+          "title": "Label",
+          "type": "string"
+        },
+        "tier": {
+          "enum": [
+            "free",
+            "paid"
+          ],
+          "title": "Tier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "key",
+        "tier"
+      ],
+      "title": "GeminiKeyEntry",
       "type": "object"
     },
     "GenerateMoreShorts": {
@@ -1287,6 +1399,38 @@
           "default": null,
           "title": "Gemini Api Key"
         },
+        "gemini_free_api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gemini Free Api Key"
+        },
+        "gemini_keys": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/GeminiKeyEntry"
+          },
+          "title": "Gemini Keys",
+          "type": "array"
+        },
+        "gemini_paid_api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gemini Paid Api Key"
+        },
         "id": {
           "anyOf": [
             {
@@ -1904,6 +2048,11 @@
     "RateCatalogVideos": {
       "additionalProperties": false,
       "properties": {
+        "auto_free": {
+          "default": true,
+          "title": "Auto Free",
+          "type": "boolean"
+        },
         "id": {
           "anyOf": [
             {
@@ -2093,6 +2242,60 @@
       "title": "RenderMoreShorts",
       "type": "object"
     },
+    "ResetAiInsights": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "reset_ai_insights",
+          "default": "reset_ai_insights",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "ResetAiInsights",
+      "type": "object"
+    },
     "ResetAiRatings": {
       "additionalProperties": false,
       "properties": {
@@ -2150,6 +2353,72 @@
         }
       },
       "title": "ResetAiRatings",
+      "type": "object"
+    },
+    "ResetBudgetSpend": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "reset_budget_spend",
+          "default": "reset_budget_spend",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "title": "ResetBudgetSpend",
       "type": "object"
     },
     "RunSettings": {
@@ -2748,6 +3017,38 @@
           "default": null,
           "title": "Gemini Api Key"
         },
+        "gemini_free_api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gemini Free Api Key"
+        },
+        "gemini_keys": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/GeminiKeyEntry"
+          },
+          "title": "Gemini Keys",
+          "type": "array"
+        },
+        "gemini_paid_api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gemini Paid Api Key"
+        },
         "id": {
           "anyOf": [
             {
@@ -3257,6 +3558,11 @@
     "SyncPlaylists": {
       "additionalProperties": false,
       "properties": {
+        "auto_free": {
+          "default": true,
+          "title": "Auto Free",
+          "type": "boolean"
+        },
         "force_refresh_metadata": {
           "default": false,
           "title": "Force Refresh Metadata",
@@ -3801,6 +4107,7 @@
       "clean_preview_cache": "#/$defs/CleanPreviewCache",
       "clean_project_cache": "#/$defs/CleanProjectCache",
       "create_project": "#/$defs/CreateProject",
+      "delete_project": "#/$defs/DeleteProject",
       "delete_short_example": "#/$defs/DeleteShortExample",
       "download_model": "#/$defs/DownloadModel",
       "export_diagnostics": "#/$defs/ExportDiagnostics",
@@ -3828,7 +4135,9 @@
       "rate_catalog_videos": "#/$defs/RateCatalogVideos",
       "read_intelligence_file": "#/$defs/ReadIntelligenceFile",
       "render_more_shorts": "#/$defs/RenderMoreShorts",
+      "reset_ai_insights": "#/$defs/ResetAiInsights",
       "reset_ai_ratings": "#/$defs/ResetAiRatings",
+      "reset_budget_spend": "#/$defs/ResetBudgetSpend",
       "save_assets_map": "#/$defs/SaveAssetsMap",
       "save_catalog_rating": "#/$defs/SaveCatalogRating",
       "save_persona": "#/$defs/SavePersona",
@@ -3891,6 +4200,9 @@
       "$ref": "#/$defs/CleanProjectCache"
     },
     {
+      "$ref": "#/$defs/DeleteProject"
+    },
+    {
       "$ref": "#/$defs/ExportDiagnostics"
     },
     {
@@ -3951,6 +4263,9 @@
       "$ref": "#/$defs/ResetAiRatings"
     },
     {
+      "$ref": "#/$defs/ResetAiInsights"
+    },
+    {
       "$ref": "#/$defs/SaveCatalogRating"
     },
     {
@@ -3961,6 +4276,9 @@
     },
     {
       "$ref": "#/$defs/SetBudget"
+    },
+    {
+      "$ref": "#/$defs/ResetBudgetSpend"
     },
     {
       "$ref": "#/$defs/ReadIntelligenceFile"

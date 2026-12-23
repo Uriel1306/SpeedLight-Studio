@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -18,7 +19,7 @@ from pathlib import Path
 from . import paths
 from .atomic import write_bytes_atomic
 
-PROVIDERS = ("gemini", "anthropic")
+PROVIDERS = ("gemini", "gemini_free", "gemini_paid", "anthropic")      # `gemini` = the legacy single key (read as the free key, never wiped on load)
 FILE = "dev_secrets.json"
 
 
@@ -56,19 +57,37 @@ def _open(kind: str, blob: bytes) -> bytes:
     return blob
 
 
-def load() -> dict[str, str]:
-    """-> {provider: key}. A missing, damaged or foreign (other Windows user) file is simply 'no saved keys'."""
+def _entries(v: object) -> list[dict[str, str]]:
+    """The `gemini_keys` list: only well-formed {id, key, tier, label, cap_ils} entries with a non-empty key survive.
+    `cap_ils`: free = 0.0; paid = its finite number >= 0, else None (a legacy entry without one keeps working: the global cap applies; nothing is wiped)."""
+    out: list[dict[str, object]] = []
+    for e in v if isinstance(v, list) else []:
+        if isinstance(e, dict) and all(isinstance(e.get(f), str) for f in ("id", "key")) and e["key"] and e.get("tier") in ("free", "paid"):
+            cap = e.get("cap_ils")
+            ok = isinstance(cap, (int, float)) and not isinstance(cap, bool) and math.isfinite(cap) and cap >= 0
+            out.append({"id": e["id"], "key": e["key"], "tier": e["tier"], "label": str(e.get("label") or ""),
+                        "cap_ils": 0.0 if e["tier"] == "free" else (float(cap) if ok else None)})
+    return out
+
+
+def load() -> dict[str, object]:
+    """-> {provider: key} (+ `gemini_keys`: list of entries). A missing, damaged or foreign (other Windows user) file is simply 'no saved keys'."""
     try:
         doc = json.loads(path().read_text(encoding="utf-8"))
         raw = _open(str(doc["enc"]), base64.b64decode(doc["data"]))
         data = json.loads(raw.decode("utf-8"))
     except (OSError, ValueError, KeyError, TypeError):
         return {}
-    return {p: v for p, v in data.items() if p in PROVIDERS and isinstance(v, str) and v}
+    out: dict[str, object] = {p: v for p, v in data.items() if p in PROVIDERS and isinstance(v, str) and v}
+    if _entries(data.get("gemini_keys")):
+        out["gemini_keys"] = _entries(data["gemini_keys"])
+    return out
 
 
-def save(keys: dict[str, str | None]) -> None:
-    clean = {p: v for p, v in keys.items() if p in PROVIDERS and isinstance(v, str) and v}
+def save(keys: dict[str, object]) -> None:
+    clean: dict[str, object] = {p: v for p, v in keys.items() if p in PROVIDERS and isinstance(v, str) and v}
+    if _entries(keys.get("gemini_keys")):
+        clean["gemini_keys"] = _entries(keys["gemini_keys"])
     f = path()
     if not clean:
         f.unlink(missing_ok=True)

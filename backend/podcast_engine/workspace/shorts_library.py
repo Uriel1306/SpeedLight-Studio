@@ -258,6 +258,7 @@ DISTILL_SYSTEM = ("אתה עורך שורטס מנוסה. קיבלת תמלול 
 def distill(client, transcript_text: str, is_good: bool, note: str) -> Insight:
     system = DISTILL_SYSTEM.format(kind="טובה" if is_good else "פחות טובה", verb="עבד" if is_good else "לא עבד")
     user = f"תמלול:\n{transcript_text[:6000]}\n\nהערת העורכת: {note or '—'}"
+    getattr(client, "set_tier", lambda _t: None)("economy")        # background distillation: free key first, never a stale tier
     ins = client.generate(system, user, Insight)
     ins.rules = [r.strip()[:160] for r in ins.rules if r.strip()][:5]
     return ins
