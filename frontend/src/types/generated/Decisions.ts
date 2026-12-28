@@ -21,18 +21,21 @@ export type Position = string;
 export type SlotReport = string[] | null;
 export type Inserts = InsertDecision[];
 export type Confidence = "green" | "yellow" | "red";
+export type Glue = boolean;
 export type Id = string;
 export type NeedsReview = boolean;
 export type Lines = number[];
 export type Source = string;
 export type Provenance = Provenance1[];
 export type ReviewLabel = string;
+export type SnapIn = string | null;
+export type SnapOut = string | null;
 export type Tags = string[];
 export type WEnd = number;
 export type WStart = number;
 export type Keeps = Keep[];
 export type AtWord = number | null;
-export type Category = "CAM" | "NOTE" | "SPONSOR" | "BEAT";
+export type Category = "CAM" | "NOTE" | "SPONSOR" | "BEAT" | "JUMP_CUT_CHECK";
 export type Line1 = number | null;
 export type Note = string;
 export type Markers = MarkerDecision[];
@@ -48,6 +51,9 @@ export type ReorderedBlocks = {
   [k: string]: unknown;
 }[];
 export type SchemaVersion = number;
+export type SeamNotes = {
+  [k: string]: unknown;
+}[];
 export type Semantics = string;
 export type Shorts = {
   [k: string]: unknown;
@@ -73,6 +79,18 @@ export type SuggestedOrder = string[];
 export type TeaserOptions = {
   [k: string]: unknown;
 }[];
+export type CutPriority = number;
+export type DropReason = string;
+export type Dropped = boolean;
+export type End = number;
+export type Id1 = string;
+export type IsSponsor = boolean;
+export type Start = number;
+export type Topic = string;
+export type ValueScore = number;
+export type WEnd2 = number;
+export type WStart2 = number;
+export type TopicMap = TopicBlock[];
 export type UnresolvedLines = number[];
 export type YoutubeDescription = string;
 
@@ -93,12 +111,14 @@ export interface Decisions {
   removed_spans: RemovedSpans;
   reordered_blocks: ReorderedBlocks;
   schema_version: SchemaVersion;
+  seam_notes: SeamNotes;
   semantics: Semantics;
   shorts: Shorts;
   snaps: Snaps;
   sponsor_blocks: SponsorBlocks;
   suggested_order: SuggestedOrder;
   teaser_options: TeaserOptions;
+  topic_map: TopicMap;
   unresolved_lines: UnresolvedLines;
   youtube_description: YoutubeDescription;
 }
@@ -119,10 +139,13 @@ export interface InsertDecision {
 }
 export interface Keep {
   confidence: Confidence;
+  glue: Glue;
   id: Id;
   needs_review: NeedsReview;
   provenance: Provenance;
   review_label: ReviewLabel;
+  snap_in: SnapIn;
+  snap_out: SnapOut;
   tags: Tags;
   w_end: WEnd;
   w_start: WStart;
@@ -153,4 +176,17 @@ export interface SponsorBlock {
   lines: Lines1;
   w_end: WEnd1;
   w_start: WStart1;
+}
+export interface TopicBlock {
+  cut_priority: CutPriority;
+  drop_reason: DropReason;
+  dropped: Dropped;
+  end: End;
+  id: Id1;
+  is_sponsor: IsSponsor;
+  start: Start;
+  topic: Topic;
+  value_score: ValueScore;
+  w_end: WEnd2;
+  w_start: WStart2;
 }

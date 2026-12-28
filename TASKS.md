@@ -2,6 +2,13 @@
 
 Legend: `[x]` done and Critic-approved. Workflow: Builder -> Critic -> tests -> tick -> HANDOFF -> commit (see AGENTS.md).
 
+## Multi-Cut Shorts & Episode Compression (SPEC.md)
+- [x] 1. `pipeline/cues.py`: camera cuts, angle tags, loudness peaks in `.studio/` (one FFmpeg pass, never fails ingest).
+- [x] 2. `intelligence/topic_pipeline.py`: topic map -> episode cutter (55-70 min) -> 60-90 s multi-cut reels -> narrative seam check.
+- [x] 3. `intelligence/continuity.py`: seam validator, snap to camera cuts, `JUMP_CUT_CHECK` markers.
+- [x] 4. Playback-order render, per-Short `.xml` / `.fcpxml` / `.edl`, topic list in Review.
+- [ ] 5. Calibrate `persona.continuity` on real footage; import the per-Short timelines into Premiere / Resolve; one run on real paid models.
+
 ## M30 — scored narrative blocks, teaser options, retention order
 - [x] 1. Scored narrative blocks (score 1-10, category, action) in `MAP_SYSTEM` + deterministic `MIN_CUT_SECONDS = 8.0` guard in `auto_edit.py`.
 - [x] 2. `teaser_options` (2-3 cold-open candidates of 12-22 s, default #1, or none) from the coherence/reorder step.

@@ -6,6 +6,12 @@
 - **M7 frontend done**: tsc clean, 118 vitest tests, `vite build` OK. `src/lib/tauriBridge.ts` is the single typed seam (dev bridge outside Tauri).
 - **M6 Rust code-complete, NOT compiled** (no cargo here). Static guarantees are tested by `backend/tests/unit/test_rust_shell_static.py`. M8 packaging scripts written and unit-tested with a mocked PyInstaller.
 
+## Multi-Cut Shorts & Episode Compression (2026-12-28, not committed)
+- Auto episodes over 18 min (`auto_edit.TOPIC_PIPELINE_MIN_SEC`) go through `intelligence/topic_pipeline.py`; whole topics are dropped only above 70 min. Shorter clips and More Shorts keep the window pass.
+- Stage `VERSION`s were not bumped on purpose: ingest would re-transcribe and decide would re-cut old projects. An old project gets the new flow by re-running the AI decisions; missing cue files are made then.
+- Calibration: `persona.continuity` (`scdet_threshold` 10, `same_angle_threshold` 0.12, `snap_window_sec` 1.5), all tested on synthetic video only. Padding = `cleanup.pads`.
+- `quality` means the second-lowest price tier, so it is neon only while hydrogen is not priced above helium.
+
 ## Manual verification items (not blocking autonomous work)
 - SRT in VLC + Windows player: `backend/scripts/make_player_check.py`, `docs/PLAYER_CHECK.md`.
 - Import `Edit_Timeline_Premiere.xml` into Premiere Pro; `.fcpxml` / `.otio` + `Markers_Resolve.edl` into DaVinci Resolve (cuts, handles, inserts, coloured markers). Screenshots to `docs/`.

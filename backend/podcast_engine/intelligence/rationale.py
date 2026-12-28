@@ -1,13 +1,14 @@
 """`output/Shorts_Rationale.md`: plain Hebrew on why each Short was picked, what was trimmed, and what was rejected."""
 from __future__ import annotations
 
-from ..models.timeline import Decisions
+from ..models.timeline import Decisions, short_spans
 from ..models.transcript import Transcript
 
 REJECT_HE = {
     "sponsor_shield": "חופף לחסות מוגנת (Sponsor Shield)",
     "cannot_fit_max_duration": "אי אפשר לקצר אותו לגבולות משפט בתוך המשך המרבי",
     "too_short": "קצר מדי, ואין הקשר סמוך (בלי חסות) שאפשר להרחיב אליו",
+    "reel_segments": "לא נמצאו מספיק קטעים שלמים לרילס (צריך 4 עד 10)",
     "overlap": "חופף לקליפ אחר עם ציון גבוה יותר",
     "below_floor": "מתחת לסף האיכות, ולא נדרש להשלמת המינימום",
     "llm_not_selected": "לא נבחר על ידי המודל מבין המועמדים",
@@ -36,6 +37,8 @@ def render(dec: Decisions, tr: Transcript) -> str:
         r = s.get("rationale", {})
         a, b = tr.words[s["w_start"]].start, tr.words[s["w_end"]].end
         L += [f"## {s['id']} — {s.get('title_he') or 'ללא כותרת'}",
+              (f"- **{len(s['segments'])} קטעים, לפי סדר ההשמעה:** " + ", ".join(f"{_mmss(tr.words[x].start)}–{_mmss(tr.words[y].end)}" for x, y in short_spans(s))
+               + f" ({int(s.get('play_sec', 0))} שניות), ציון ויראליות {s.get('virality', 0)}") if s.get("segments") else
               f"- **טווח:** {_mmss(a)}–{_mmss(b)} ({int(b - a)} שניות), ציון ויראליות {s.get('virality', 0)}",
               f"- **למה נבחר:** {r.get('why_he') or 'נבחר לפי ציון הוויראליות והתאמה לפרסונה'}"
               + (f". הוק: ״{r['hook']}״" if r.get("hook") else ""),

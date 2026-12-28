@@ -26,6 +26,7 @@ MARKER_STYLE = {
     "SPONSOR_END": ("SPONSOR", "Pink"),
     "BEAT": ("BEAT", "Green"),
     "CHAPTER": ("CHAPTER", "Cyan"),
+    "JUMP_CUT_CHECK": ("JUMP_CUT_CHECK", "Purple"),
 }
 
 

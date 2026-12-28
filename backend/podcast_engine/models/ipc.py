@@ -12,6 +12,7 @@ from pydantic import Field, TypeAdapter
 from ..hardware import HardwareProfile
 from .base import Model
 from .state import Mode, ProjectMeta, ProjectSummary, RunSettings, Selection, SummaryStage
+from .timeline import ShortSegment, TopicBlock
 from .transcript import Transcript  # noqa: F401  (re-export for schema bundling)
 
 PROTOCOL = 1
@@ -571,6 +572,13 @@ class ReviewShort(Model):
     w_end: int = 0
     start_opts: list[dict] = []           # {w, t}: words around the start / end the UI may trim to (about +-6 s, so -1 s / +1 s steps always exist)
     end_opts: list[dict] = []
+    segments: list[ShortSegment] = []     # multi-cut Short: its pieces in playback order ([] = one continuous range)
+    play_sec: float = 0.0                 # what really plays (the start-end span of a multi-cut Short is much longer)
+
+
+class ReviewTopic(TopicBlock):
+    keep_ids: list[str] = []              # toggling a topic = dropping these keeps ...
+    gap_ids: list[str] = []               # ... or restoring these removed stretches
 
 
 class ReviewChapter(Model):
@@ -621,6 +629,8 @@ class ReviewDataEv(Ev):
     exported: dict | None = None        # {order: chrono|ai, teaser: id|None}: what the current Full_Podcast_Clean.mp4 was rendered with (None = never exported)
     order_ids: list[str] = []           # the order the human chose (submitted back as review.order_ids); [] = chronological
     ideas_stale: bool = False         # the style guide / ratings changed since the ideas were made: offer "refresh titles", the cut stays cached
+    topic_map: list[ReviewTopic] = []
+    seam_notes: list[dict] = []       # {where, at_sec, note_he}: narrative problems the seam check flagged
     edit_sheet: str = ""              # the Hebrew rough-cut sheet (`Edit_Sheet_HE.txt`) for the keeps that are not dropped
 
 

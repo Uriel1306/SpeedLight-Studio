@@ -984,3 +984,26 @@ def test_job_preflight_key_check_sees_typed_gemini_keys_only():
     with pytest.raises(EngineError) as ei:                          # the gate itself is unchanged
         hardware.preflight(project_dir=None, sources=[], needs_llm=True, llm_key_present=_llm_key_present({}, "gemini"))
     assert ei.value.code == "E_API_KEY_MISSING"
+
+
+def test_topic_pipeline_stages_reach_the_right_paid_models(monkeypatch, tmp_path, _meta):
+    """Topic map + narrative seam check on `paid_economy`; cutter, cleanup and reels on `quality`. Never the free key."""
+    from tests.unit import test_auto_edit as tae
+    from tests.unit import test_topic_pipeline as ttp
+
+    st = _real_env(monkeypatch)
+    budget.set_cap(None)
+    t = tae.long_transcript(80)
+    maps = ttp.topics(t, [0, 15, 30, 45, 60])
+
+    def call(self, system, user, schema):
+        st.calls.append((self._key, self.model, schema.__name__))
+        budget.record(self.model, 1000, 1000, 0, self.is_paid_key)
+        return maps.model_dump_json() if schema.__name__ == "TopicMap" else ttp.reel_plan(user).model_dump_json() if schema.__name__ == "ReelPlan" else "{}"
+    monkeypatch.setattr(lc.GeminiClient, "_call", call)
+    c, _ = _job_client(tmp_path, {"gemini_keys": [_entry("p1", "paid"), _entry("f", "free")]})
+    dec, _ = ae.run(t, tae.persona(), c)
+    assert dec.shorts and all(s["segments"] for s in dec.shorts)
+    by = {n: {(k, m) for k, m, x in st.calls if x == n} for _, _, n in st.calls}
+    assert by["TopicMap"] == by["SeamReport"] == {("KEY-p1", "gemini-4-helium")}
+    assert by["EpisodeCut"] == by["TopicCleanup"] == by["ReelPlan"] == {("KEY-p1", "gemini-4-neon")}

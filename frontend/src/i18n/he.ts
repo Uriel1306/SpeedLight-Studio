@@ -41,9 +41,10 @@ export const OUTPUT_HE: Record<string, string> = {
 
 export const CATEGORY_HE: Record<string, string> = { hook: "הוק חזק", story: "סיפור", banter: "שיא שיחה", tangent: "סטייה", housekeeping: "ניהול שוטף", sponsor: "חסות" };
 export const ARCHETYPE_HE: Record<string, string> = { story: "סיפור מביך", hot_take: "הצהרה חריפה", dilemma: "דילמה", banter: "עקיצה" };
-export const REASON_HE: Record<string, string> = { dry_small_talk: "סמול טוק יבש — הוסר", long_dead_air: "הפסקה ארוכה — הוסרה", major_stutter_retake: "גמגום / טייק חוזר — הוסר", sponsor_mistake: "טעות בחסות — הוסרה" };
+export const REASON_HE: Record<string, string> = { dry_small_talk: "סמול טוק יבש — הוסר", long_dead_air: "הפסקה ארוכה — הוסרה", major_stutter_retake: "גמגום / טייק חוזר — הוסר", sponsor_mistake: "טעות בחסות — הוסרה", topic_drop: "נושא שלם — הוסר" };
 export const TAG_HE: Record<string, string> = { sponsor: "חסות", both_frames: "בשני הפריימים", unpaired: "ללא זוג", restored: "שוחזר" };
-export const MARKER_HE: Record<string, string> = { CAM: "מצלמה", NOTE: "הערה", SPONSOR: "חסות", BEAT: "ביט" };
+export const MARKER_HE: Record<string, string> = { CAM: "מצלמה", NOTE: "הערה", SPONSOR: "חסות", BEAT: "ביט", JUMP_CUT_CHECK: "בדיקת ג׳אמפ-קאט" };
+export const ROLE_HE: Record<string, string> = { hook: "הוק", setup: "רקע", escalation: "הסלמה", punchline: "פאנץ׳" };
 
 export const PROVIDER_HE = { gemini: "Google Gemini", anthropic: "Anthropic Claude" } as const;
 

@@ -132,6 +132,35 @@
       "title": "Cleanup",
       "type": "object"
     },
+    "Continuity": {
+      "additionalProperties": false,
+      "description": "Live-calibration knobs of the seam validator (the word padding `pad_ms` is `cleanup.pads`).",
+      "properties": {
+        "same_angle_threshold": {
+          "default": 0.12,
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Same Angle Threshold",
+          "type": "number"
+        },
+        "scdet_threshold": {
+          "default": 10.0,
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "title": "Scdet Threshold",
+          "type": "number"
+        },
+        "snap_window_sec": {
+          "default": 1.5,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Snap Window Sec",
+          "type": "number"
+        }
+      },
+      "title": "Continuity",
+      "type": "object"
+    },
     "CropBox": {
       "additionalProperties": false,
       "properties": {
@@ -213,6 +242,32 @@
         }
       },
       "title": "EditorProfile",
+      "type": "object"
+    },
+    "Episode": {
+      "additionalProperties": false,
+      "description": "Final length of a long episode (auto mode). A recording already at or under `max_minutes` is never compressed.",
+      "properties": {
+        "max_minutes": {
+          "default": 70,
+          "exclusiveMinimum": 0,
+          "title": "Max Minutes",
+          "type": "number"
+        },
+        "min_minutes": {
+          "default": 55,
+          "exclusiveMinimum": 0,
+          "title": "Min Minutes",
+          "type": "number"
+        },
+        "target_minutes": {
+          "default": 60,
+          "exclusiveMinimum": 0,
+          "title": "Target Minutes",
+          "type": "number"
+        }
+      },
+      "title": "Episode",
       "type": "object"
     },
     "FewShot": {
@@ -721,6 +776,14 @@
         "target_pause_ms": 250
       }
     },
+    "continuity": {
+      "$ref": "#/$defs/Continuity",
+      "default": {
+        "same_angle_threshold": 0.12,
+        "scdet_threshold": 10.0,
+        "snap_window_sec": 1.5
+      }
+    },
     "editor_profile": {
       "$ref": "#/$defs/EditorProfile",
       "default": {
@@ -736,6 +799,14 @@
       "maxLength": 12000,
       "title": "Editor Prompt",
       "type": "string"
+    },
+    "episode": {
+      "$ref": "#/$defs/Episode",
+      "default": {
+        "max_minutes": 70.0,
+        "min_minutes": 55.0,
+        "target_minutes": 60.0
+      }
     },
     "few_shot": {
       "default": [],

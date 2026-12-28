@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from ..core import paths
@@ -10,13 +11,19 @@ from ..core.errors import EngineError
 from ..export import captions_writer as cw
 from ..export import edit_sheet
 from ..intelligence import channel_style
-from ..export import edl_markers, fcpxml_writer, nle_common, otio_writer, xmeml_writer
+from ..export import edl_cuts, edl_markers, fcpxml_writer, nle_common, otio_writer, xmeml_writer
 from ..export.master_render import render_master
 from ..models.timeline import Decisions, OffsetMap
 from . import jobs, review_data
 from .decide import load_transcript
 
 VERSION = "4"
+SHORT_NLE = {".xml": xmeml_writer.write, ".fcpxml": fcpxml_writer.write, ".edl": edl_cuts.write}      # per multi-cut Short
+
+
+def stale_short(p: Path) -> bool:
+    """May a leftover in `Shorts/` be deleted? Timeline files only under our own `Short_NN` names: an editor may save their own project there."""
+    return p.is_file() and (p.suffix in (".mp4", ".srt") or (p.suffix in SHORT_NLE and re.fullmatch(r"Short_\d+", p.stem) is not None))
 
 
 def cache_key(ctx: jobs.JobContext) -> str:
@@ -124,16 +131,25 @@ def write_shorts(ctx: jobs.JobContext, dec: Decisions, tr, persona, omap: Offset
     if dec.shorts:
         info = load_media_info(ctx)
         rate = off.rate_of(omap)
+
+        def sidecars(short: dict, somap: OffsetMap) -> dict[str, Path]:
+            if not (short.get("segments") and persona.shorts.export_nle_per_short):
+                return {}
+            tl = timeline_of(ctx, somap, short["id"])
+            res = {short["id"] + suffix: sdir / (short["id"] + suffix) for suffix in SHORT_NLE}
+            for (suffix, fn), p in zip(SHORT_NLE.items(), res.values()):
+                write_bytes_atomic(p, fn(tl))
+            return res
         made = render_shorts(dec.shorts, tr, persona, rate, video_frames(info, rate), master_video(ctx, info),
                              ctx.state.stages["ingest"].artifacts["audio_48k"], ctx.project_dir, audio, sdir,
                              ctx.cache_dir / "render_shorts", ctx.cancel, lambda code, **kw: ctx.warn(code, **kw),
                              block_sec=ctx.plan.pcm_block_sec, on_progress=lambda f: ctx.progress("export", 90 + 8 * f),
-                             roomtone_rel=omap.roomtone_path)
+                             roomtone_rel=omap.roomtone_path, sidecars=sidecars)
         files.update({f"short:{k}": v for k, v in made.items()})
     if sdir.is_dir():
         keep = {p.name for p in files.values()}
         for stale in sdir.iterdir():
-            if stale.is_file() and stale.name not in keep and stale.suffix in (".mp4", ".srt"):
+            if stale.name not in keep and stale_short(stale):
                 stale.unlink(missing_ok=True)
     if dec.mode != "auto":
         (out_dir / "Shorts_Rationale.md").unlink(missing_ok=True)
@@ -150,12 +166,12 @@ def remove_stale_shorts(out_dir: Path) -> None:
     sdir = out_dir / "Shorts"
     if sdir.is_dir():
         for f in sdir.iterdir():
-            if f.is_file() and f.suffix in (".mp4", ".srt"):
+            if stale_short(f):
                 f.unlink(missing_ok=True)
 
 
-def write_nle(ctx: jobs.JobContext, omap: OffsetMap, out_dir: Path) -> dict[str, Path]:
-    """Premiere xmeml, FCPXML, OTIO and Resolve marker EDL, all from the same offset map (open handles on whole files)."""
+def timeline_of(ctx: jobs.JobContext, omap: OffsetMap, name: str) -> nle_common.Timeline:
+    """The NLE model of one offset map (the episode or one Short), with open handles on the whole source files."""
     import soundfile as sf
 
     from ..core import offsets as off
@@ -171,7 +187,12 @@ def write_nle(ctx: jobs.JobContext, omap: OffsetMap, out_dir: Path) -> dict[str,
             frames["A1"] = -(-f.frames * rate.num // (f.samplerate * rate.den))      # ceil: never shorter than a clip's out
             ch = f.channels
     v = info.video
-    tl = nle_common.build(omap, ctx.project_dir.resolve(), "Full_Podcast_Clean", frames, (v.width, v.height) if v else (1920, 1080), ch)
+    return nle_common.build(omap, ctx.project_dir.resolve(), name, frames, (v.width, v.height) if v else (1920, 1080), ch)
+
+
+def write_nle(ctx: jobs.JobContext, omap: OffsetMap, out_dir: Path) -> dict[str, Path]:
+    """Premiere xmeml, FCPXML, OTIO and Resolve marker EDL, all from the same offset map (open handles on whole files)."""
+    tl = timeline_of(ctx, omap, "Full_Podcast_Clean")
     outs = {"xmeml": ("Edit_Timeline_Premiere.xml", xmeml_writer.write), "fcpxml": ("Edit_Timeline.fcpxml", fcpxml_writer.write),
             "otio": ("Edit_Timeline.otio", otio_writer.write), "edl_markers": ("Markers_Resolve.edl", edl_markers.write)}
     res = {}

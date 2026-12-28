@@ -238,6 +238,12 @@ def run_ingest(ctx: jobs.JobContext) -> dict[str, str]:
     mi = cache / "media_info.json"
     write_json_atomic(mi, json.loads(info.model_dump_json()), keep_bak=False)
     arts["media_info"] = ctx.rel(mi)
+    if info.video is not None:
+        from . import cues
+
+        ctx.progress(stage, 94)
+        if not cues.build(ctx, conformed or video_path, env):
+            notes.append("W_CUES_FAILED")                     # non-fatal: camera cuts, angles, loudness peaks (`.studio/*.json`)
     ctx.state.stages[stage].warnings = notes
     return arts
 

@@ -94,7 +94,17 @@ PRIORITY_RULE = ("<priority_rule>הנחיות העורך (editor_prompt), הפר
                  "הקשר הערוץ הוא השראה סגנונית בלבד: כשיש סתירה, העורך קובע ולא הקשר הערוץ.</priority_rule>")
 
 
-def persona_block(p: Persona, tr: Transcript | None = None, selected: list[str] | None = None) -> str:
+def few_shot_text(ex) -> str:
+    stars = f" (דירוג העורכת: {ex.rating} מתוך 5)" if ex.rating else ""
+    head = f"דוגמה {'טובה' if ex.is_good else 'רעה'}{stars} לקליפ: " + (f'כותרת="{ex.title}" ' if ex.title else "") + f'הוק="{ex.hook}"'
+    if ex.duration_sec:
+        head += f" ({ex.duration_sec} שנ׳)"
+    if ex.transcript_excerpt:
+        head += f"\n  קטע: {ex.transcript_excerpt}"
+    return f"{head}\n  {'למה עבד' if ex.is_good else 'למה נכשל'}: {ex.why_it_worked if ex.is_good else ex.why_it_failed}"
+
+
+def persona_block(p: Persona, tr: Transcript | None = None, selected: list[str] | None = None, *, channel: bool = True) -> str:
     if p.editor_prompt.strip():
         # The editor's own prompt replaces the legacy taste fields (they would only contradict it); hand-written lists still apply.
         L = [p.editor_prompt.strip()]
@@ -114,13 +124,9 @@ def persona_block(p: Persona, tr: Transcript | None = None, selected: list[str] 
                             f"סגנון הוק: {ep.hook_style}" if ep.hook_style else "") if x]
         L.append("פרופיל העורך:\n" + "\n".join(f"- {x}" for x in prof + [f"מוסכמת תוכנית: {c}" for c in ep.conventions]))
     for ex in p.few_shot:
-        stars = f" (דירוג העורכת: {ex.rating} מתוך 5)" if ex.rating else ""
-        head = f"דוגמה {'טובה' if ex.is_good else 'רעה'}{stars} לקליפ: " + (f'כותרת="{ex.title}" ' if ex.title else "") + f'הוק="{ex.hook}"'
-        if ex.duration_sec:
-            head += f" ({ex.duration_sec} שנ׳)"
-        if ex.transcript_excerpt:
-            head += f"\n  קטע: {ex.transcript_excerpt}"
-        L.append(f"{head}\n  {'למה עבד' if ex.is_good else 'למה נכשל'}: {ex.why_it_worked if ex.is_good else ex.why_it_failed}")
+        L.append(few_shot_text(ex))
+    if not channel:
+        return "\n".join(L)
     from .channel_style import channel_context
 
     if ctx := channel_context(" ".join(s.text for s in tr.sentences) if tr else "", selected, {e.library_id for e in p.few_shot if e.library_id}):
@@ -337,8 +343,10 @@ def merge_contiguous(tr: Transcript, kept: list[tuple[int, int]]) -> list[tuple[
 
 
 def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: ShortsPlan | None,
-          extra_rejected: list[dict] | None = None, energy: Callable[[float, float], float | None] | None = None) -> tuple[Decisions, list[str]]:
-    """Pure: model answers (None = no LLM) -> Decisions with `mode="auto"`. `energy` = the audio-level probe of the laughter guard."""
+          extra_rejected: list[dict] | None = None, energy: Callable[[float, float], float | None] | None = None,
+          drop_spans: list[tuple[int, int]] = ()) -> tuple[Decisions, list[str]]:
+    """Pure: model answers (None = no LLM) -> Decisions with `mode="auto"`. `energy` = the audio-level probe of the laughter guard.
+    `drop_spans` = whole topics the Episode Cutter removed (word ranges): not subject to the removal cap, still never a sponsor."""
     warns: list[str] = []
     ranges = sentence_ranges(tr)
     plan = plan or AutoEditPlan()
@@ -369,6 +377,8 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
     fillers = cleanup_removals(tr, persona, protected | gone)
     gone |= fillers
     gone = enforce_min_cut(tr, gone, plan, ranges)          # the 8 s floor runs AFTER every cleanup: a 0.6 s "אה" must not slice the episode
+    topic_gone = {i for a, b in drop_spans for i in range(a, b + 1)} - protected
+    gone |= topic_gone
     if "removal_cap_exceeded" in unknown:
         warns.append("W_LLM_REMOVAL_CAP")
     if [u for u in unknown if u != "removal_cap_exceeded"]:
@@ -443,9 +453,11 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
     silence_cuts = sum(1 for (x, y), (x2, y2) in zip(kept, kept[1:]) if x2 == y + 1)
     if silence_cuts:
         reasons["long_pause"] = silence_cuts
+    if topic_gone:
+        reasons["topic_drop"] = len(drop_spans)
     dec = Decisions(mode="auto", semantics="keep-list", keeps=keeps, sponsor_blocks=[SponsorBlock(w_start=a, w_end=b) for a, b in shield],
                     chapters=chapters, shorts=out_shorts, cut_reasons=reasons, rejected_shorts=rejected_out,
-                    removed_spans=[{"w_start": ranges[r.from_id][0], "w_end": ranges[r.to_id][1], "reason": r.reason} for r in plan.removals
+                    removed_spans=[{"w_start": a, "w_end": b, "reason": "topic_drop"} for a, b in drop_spans] + [{"w_start": ranges[r.from_id][0], "w_end": ranges[r.to_id][1], "reason": r.reason} for r in plan.removals
                                    if r.from_id in ranges and r.to_id in ranges and any(i in gone for i in range(ranges[r.from_id][0], ranges[r.to_id][1] + 1))],
                     blocks=[{"w_start": ranges[b.from_id][0], "w_end": ranges[b.to_id][1], "score": b.score, "category": b.category, "action": b.action,
                              "reason_he": b.reason_he[:200]} for b in plan.blocks if b.from_id in ranges and b.to_id in ranges])
@@ -612,7 +624,11 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
     ends, starts = [s.w1 - 1 for s in S], [s.w0 - 1 for s in S]
     sponsor = [(b.w_start, b.w_end) for b in dec.sponsor_blocks]
     joins: list[str] = []
+    edges = [t.w_start for t in dec.topic_map]
+    locked = {a.id for a, b in zip(keeps, keeps[1:]) if any(a.w_end < e <= b.w_start for e in edges)}      # never re-join across a topic edge / a dropped topic
     for a, b in zip(keeps, keeps[1:]):
+        if a.id in locked:
+            continue
         if b.w_start <= a.w_end + 1 or any(x <= b.w_start - 1 and y >= a.w_end + 1 for x, y in sponsor):     # nothing removed / a sponsor sits in the gap
             continue
         i = min(bisect.bisect_left(ends, a.w_end), len(S) - 1)
@@ -647,7 +663,7 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
     if not isinstance(plan, BoundaryPlan):
         return dec, []
     ok_ids = {k.id for k in keeps}
-    restore = {v.after_keep for v in plan.joins if v.verdict == "restore" and v.after_keep in ok_ids}
+    restore = {v.after_keep for v in plan.joins if v.verdict == "restore" and v.after_keep in ok_ids and v.after_keep not in locked}
     restore = set(sorted(restore)[:MAX_RESTORES])
     out: list[Keep] = []
     i = 0
@@ -868,12 +884,19 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     return AutoEditPlan(removals=removals, chapters=chapters, sponsors=sponsors, blocks=blocks_out), shorts, rejected, warns
 
 
+TOPIC_PIPELINE_MIN_SEC = 18 * 60.0      # above this an episode goes through the topic map -> cutter -> reels pipeline; a clip keeps the window pass
+
+
 def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=None, check=None, thought=None, energy=None,
-        selected: list[str] | None = None) -> tuple[Decisions, list[str]]:
+        selected: list[str] | None = None, cues=None) -> tuple[Decisions, list[str]]:
     """`client=None` = local-only: deterministic cleanup, no Shorts."""
     if client is None:
         dec, warns = build(tr, persona, None, None, energy=energy)
         return dec, warns + ["W_AUTO_LOCAL_ONLY"]
+    if tr.words and tr.words[-1].end > TOPIC_PIPELINE_MIN_SEC:
+        from . import topic_pipeline
+
+        return topic_pipeline.run(tr, persona, client, cues=cues, progress=progress, check=check, thought=thought, energy=energy)
     plan, shorts, rejected, warns = map_reduce(tr, persona, client, progress, check, thought, selected=selected)
     dec, w2 = build(tr, persona, plan, shorts, extra_rejected=rejected, energy=energy)
     dec, w3 = coherence_pass(tr, dec, persona, client, check)

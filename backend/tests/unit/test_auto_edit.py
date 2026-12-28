@@ -56,6 +56,12 @@ class FakeClient:
         return self.window(user) if schema is ae.WindowPlan else self.glob(user)
 
 
+def windowed(t, p, c):
+    """The window pass end to end. `ae.run` sends an episode of this length through the topic pipeline; clips and More Shorts still use this path."""
+    plan, shorts, rejected, _ = ae.map_reduce(t, p, c)
+    return ae.coherence_pass(t, ae.build(t, p, plan, shorts, extra_rejected=rejected)[0], p, c)[0]
+
+
 def cut_words(dec) -> set[int]:
     kept = {i for k in dec.keeps for i in range(k.w_start, k.w_end + 1)}
     return set(range(N)) - kept
@@ -304,7 +310,7 @@ def test_reduce_selects_ranks_and_chapters_and_rejections_flow_to_decisions():
         return ae.GlobalPlan(selected=[ae.PoolPick(cid="C01", score=95, why_he="נבחר גלובלית")], rejected=[ae.PoolReject(cid="C02", reason_he="חוזר על C01")],
                              chapters=[ae.ChapterOut(at_id=ids[10], title_he="פתיחה"), ae.ChapterOut(at_id=ids[500], title_he="אמצע")])
     c = FakeClient(window, glob)
-    dec, w = ae.run(t, persona(shorts={"min_count": 1, "max_count": 3, "min_duration_sec": 10, "max_duration_sec": 60}), c)
+    dec = windowed(t, persona(shorts={"min_count": 1, "max_count": 3, "min_duration_sec": 10, "max_duration_sec": 60}), c)
     assert c.schemas.count(ae.GlobalPlan) == 1 and len(seen_glob) == 1
     assert len(dec.shorts) == 1 and dec.shorts[0]["virality"] == 95 and dec.shorts[0]["rationale"]["why_he"] == "נבחר גלובלית"
     assert [x["title_he"] for x in dec.chapters] == ["פתיחה", "אמצע"]
@@ -316,7 +322,7 @@ def test_reduce_fills_up_to_min_count_from_the_pool():
     ids = [s.id for s in t.sentences]
     c = FakeClient(lambda u: ae.WindowPlan(shorts=[ae.ShortOut(from_id=ids[100], to_id=ids[120], virality=80, title_he="x")]) if "חלון 1/" in u else ae.WindowPlan(),
                    lambda u: ae.GlobalPlan())
-    dec, _ = ae.run(t, persona(shorts={"min_count": 1, "max_count": 3, "min_duration_sec": 10, "max_duration_sec": 60}), c)
+    dec = windowed(t, persona(shorts={"min_count": 1, "max_count": 3, "min_duration_sec": 10, "max_duration_sec": 60}), c)
     assert len(dec.shorts) == 1
 
 
@@ -439,7 +445,7 @@ def test_multi_window_map_reduce_with_blocks_in_one_window_and_empty_others():
                    lambda u: ae.GlobalPlan())
     plan, _, _, _ = ae.map_reduce(t, p, c)
     assert [(b.from_id, b.score) for b in plan.blocks] == [(ids[0], 9)]
-    dec, _ = ae.run(t, p, c)                                                  # the whole path, incl. coherence pass
+    dec = windowed(t, p, c)                                                   # the whole path, incl. coherence pass
     assert dec.blocks and dec.blocks[0]["score"] == 9
 
 

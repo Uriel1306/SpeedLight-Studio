@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 
 from .base import Model
 
@@ -25,6 +25,9 @@ class Keep(Model):
     tags: list[str] = []
     needs_review: bool = False                   # a borderline pause / small-talk block split out on purpose: the editor unchecks it in one click
     review_label: str = ""
+    glue: bool = False                           # split from the previous keep at a topic edge only: nothing was removed, so no pause is lost there
+    snap_in: str | None = None                   # exact "num/den" seconds: the picture starts on a camera cut (inside the gap before the first word)
+    snap_out: str | None = None                  # ... and ends on one (inside the gap after the last word)
 
 
 class InsertDecision(Model):
@@ -37,7 +40,7 @@ class InsertDecision(Model):
 
 
 class MarkerDecision(Model):
-    category: Literal["CAM", "NOTE", "SPONSOR", "BEAT"]
+    category: Literal["CAM", "NOTE", "SPONSOR", "BEAT", "JUMP_CUT_CHECK"]
     at_word: int | None
     note: str
     line: int | None = None
@@ -67,6 +70,45 @@ class Drift(Model):
     samples: int = 0
 
 
+class ShortSegment(Model):
+    """One piece of a multi-cut Short. The list is in PLAYBACK order; the words are what is rendered, the seconds describe them."""
+    start: float
+    end: float
+    role: Literal["hook", "setup", "escalation", "punchline"]
+    angle_tag: str = ""
+    w_start: int = 0
+    w_end: int = 0
+    keeps: list[list[int]] = []                  # the word ranges that really play (fillers / long pauses cut)
+    snap_in: str | None = None
+    snap_out: str | None = None
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "ShortSegment":
+        if self.end <= self.start:
+            raise ValueError("segment end must be after its start")
+        return self
+
+
+class TopicBlock(Model):
+    id: str
+    start: float
+    end: float
+    topic: str = ""
+    value_score: float = 5.0                     # 0-10
+    is_sponsor: bool = False
+    cut_priority: int = 5                        # 1-10, higher = dropped earlier
+    dropped: bool = False
+    drop_reason: str = ""
+    w_start: int = 0
+    w_end: int = 0
+
+
+def short_spans(short: dict) -> list[tuple[int, int]]:
+    """The word ranges a Short covers, in playback order: its segments, or its one range."""
+    segs = short.get("segments")
+    return [(int(s["w_start"]), int(s["w_end"])) for s in segs] if segs else [(int(short["w_start"]), int(short["w_end"]))]
+
+
 class Decisions(Model):
     schema_version: int = 1
     mode: Literal["auto", "rough_cut"] = "rough_cut"
@@ -92,6 +134,27 @@ class Decisions(Model):
     blocks: list[dict] = []                      # scored narrative blocks {w_start, w_end, score 1-10, category, action, reason_he}
     teaser_options: list[dict] = []              # 2-3 cold-open candidates {id T1.., start_s, end_s, w_start, w_end, angle_he, quote_he, reason_he}
     ideas_key: str = ""                          # `channel_style.ideas_stamp()` the ideas were made from: a mismatch = "ideas out of date", never a re-cut
+    topic_map: list[TopicBlock] = []             # the whole episode as contiguous topics (long auto episodes); [] = not mapped
+    seam_notes: list[dict] = []                  # Narrative Seam Check flags {where, at_sec, note_he}: shown to the editor, never applied
+
+    @field_validator("shorts")
+    @classmethod
+    def _multi_cut(cls, shorts: list[dict]) -> list[dict]:
+        """Multi-cut Shorts: valid non-overlapping segments (order untouched) and top-level bounds that always cover them."""
+        out = []
+        for s in shorts:
+            if s.get("segments"):
+                segs = [ShortSegment.model_validate(x) for x in s["segments"]]
+                by = sorted(segs, key=lambda x: x.start)
+                words = any(x.w_end for x in segs)            # the words are what is rendered; the times of two neighbouring words may overlap slightly
+                byw = sorted(segs, key=lambda x: x.w_start)
+                if any(b.w_start <= a.w_end for a, b in zip(byw, byw[1:])) if words else any(b.start < a.end for a, b in zip(by, by[1:])):
+                    raise ValueError(f"overlapping segments in {s.get('id', '')}")
+                s = {**s, "segments": [x.model_dump() for x in segs], "start": by[0].start, "end": max(x.end for x in segs)}
+                if words:
+                    s.update(w_start=min(x.w_start for x in segs), w_end=max(x.w_end for x in segs))
+            out.append(s)
+        return out
 
 
 # ------------------------------------------------------------------------------ offset map

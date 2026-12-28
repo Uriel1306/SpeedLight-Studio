@@ -127,6 +127,20 @@ def channel_context(transcript: str = "", selected: list[str] | None = None, exc
     return guides + ("\n\n" + pack if pack else "")
 
 
+STAGE_GUIDE = {"topic_map": ("editor_thinking_playbook", "איך לחשוב כעורך", 1200), "episode": ("youtube_style_guide", "מדריך סגנון יוטיוב", 2500),
+               "reel": ("tiktok_shorts_insights", "תובנות שורטס מטיקטוק", 1200)}
+
+
+def stage_context(stage: str) -> str:
+    """The ONE learned guide a stage of the topic pipeline may see ('' when it does not exist yet)."""
+    name, head, limit = STAGE_GUIDE[stage]
+    try:
+        text = _cut(_read(name), limit)
+    except OSError:
+        return ""
+    return f"## {head}\n{text}" if text else ""
+
+
 # ------------------------------------------------------------------------------------------------ contrastive few-shot pack
 WINNERS, LOSERS, PACK_CHARS = 4, 2, 1800
 

@@ -19,7 +19,7 @@ from ..core.atomic import write_bytes_atomic, write_json_atomic
 from ..core.errors import EngineError
 from ..intelligence import auto_edit, rationale
 from ..models.persona import Persona
-from ..models.timeline import Decisions, OffsetMap
+from ..models.timeline import Decisions, OffsetMap, short_spans
 from ..models.transcript import Transcript
 from ..workspace import profiles, projects
 from . import jobs
@@ -70,7 +70,7 @@ def hunt(tr: Transcript, persona: Persona, dec: Decisions, client, *, count: int
          guidance: str, next_number: int, progress=None, check=None, thought=None) -> tuple[list[dict], list[dict], list[str]]:
     """-> (new Short dicts numbered from `next_number`, rejected candidates, warnings). Pure apart from the client calls."""
     p = with_overrides(persona, count, min_sec, max_sec)
-    existing = [(int(s["w_start"]), int(s["w_end"])) for s in dec.shorts]
+    existing = [span for s in dec.shorts for span in short_spans(s)]      # a multi-cut Short only takes the pieces it plays
     shield = [(b.w_start, b.w_end) for b in dec.sponsor_blocks]
     done = "; ".join(f"{_mmss(tr.words[a].start)}–{_mmss(tr.words[b].end)}" for a, b in existing if a < len(tr.words) and b < len(tr.words))
     extra = ""

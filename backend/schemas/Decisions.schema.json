@@ -96,6 +96,11 @@
           "title": "Confidence",
           "type": "string"
         },
+        "glue": {
+          "default": false,
+          "title": "Glue",
+          "type": "boolean"
+        },
         "id": {
           "title": "Id",
           "type": "string"
@@ -117,6 +122,30 @@
           "default": "",
           "title": "Review Label",
           "type": "string"
+        },
+        "snap_in": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snap In"
+        },
+        "snap_out": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snap Out"
         },
         "tags": {
           "default": [],
@@ -163,7 +192,8 @@
             "CAM",
             "NOTE",
             "SPONSOR",
-            "BEAT"
+            "BEAT",
+            "JUMP_CUT_CHECK"
           ],
           "title": "Category",
           "type": "string"
@@ -331,6 +361,70 @@
       ],
       "title": "SponsorBlock",
       "type": "object"
+    },
+    "TopicBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "cut_priority": {
+          "default": 5,
+          "title": "Cut Priority",
+          "type": "integer"
+        },
+        "drop_reason": {
+          "default": "",
+          "title": "Drop Reason",
+          "type": "string"
+        },
+        "dropped": {
+          "default": false,
+          "title": "Dropped",
+          "type": "boolean"
+        },
+        "end": {
+          "title": "End",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "is_sponsor": {
+          "default": false,
+          "title": "Is Sponsor",
+          "type": "boolean"
+        },
+        "start": {
+          "title": "Start",
+          "type": "number"
+        },
+        "topic": {
+          "default": "",
+          "title": "Topic",
+          "type": "string"
+        },
+        "value_score": {
+          "default": 5.0,
+          "title": "Value Score",
+          "type": "number"
+        },
+        "w_end": {
+          "default": 0,
+          "title": "W End",
+          "type": "integer"
+        },
+        "w_start": {
+          "default": 0,
+          "title": "W Start",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "start",
+        "end"
+      ],
+      "title": "TopicBlock",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -462,6 +556,15 @@
       "title": "Schema Version",
       "type": "integer"
     },
+    "seam_notes": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Seam Notes",
+      "type": "array"
+    },
     "semantics": {
       "default": "keep-list",
       "title": "Semantics",
@@ -507,6 +610,14 @@
         "type": "object"
       },
       "title": "Teaser Options",
+      "type": "array"
+    },
+    "topic_map": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TopicBlock"
+      },
+      "title": "Topic Map",
       "type": "array"
     },
     "unresolved_lines": {

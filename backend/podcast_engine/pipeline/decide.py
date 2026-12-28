@@ -14,7 +14,7 @@ from ..core.atomic import write_json_atomic
 from ..core.errors import EngineError
 from ..core.timebase import float_to_fraction, fraction_to_str
 from ..models.timeline import (Decisions, Drift, InsertDecision, Keep, MarkerDecision, Provenance, SnapRecord,
-                               SponsorBlock)
+                               SponsorBlock, short_spans)
 from ..models.transcript import Transcript
 from ..workspace import profiles
 from . import jobs
@@ -158,6 +158,7 @@ def run_decide(ctx: jobs.JobContext) -> dict[str, str]:
 def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
     """AI Auto-Edit + Shorts Hunter. Local-only projects get deterministic cleanup alone (no client is even built)."""
     from ..intelligence import auto_edit
+    from . import cues
 
     tr = load_transcript(ctx)
     loaded = profiles.load_persona(ctx.project_dir, ctx.state.settings.persona_path)
@@ -174,7 +175,8 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
     energy = auto_edit.wav_energy(ctx.abs(rel)) if rel and ctx.abs(rel).is_file() else None      # laughter guard: a loud "dead air" is a reaction
     dec, warns = auto_edit.run(tr, persona, client, progress=lambda f: ctx.progress("decide", 20 + 65 * f), check=ctx.check_cancel,
                            thought=lambda t: ctx.thought("decide", t, every=0), energy=energy,
-                           selected=profiles.selected_ids(ctx.project_dir))
+                           selected=profiles.selected_ids(ctx.project_dir),
+                           cues=cues.ensure(ctx) if client is not None and tr.words and tr.words[-1].end > auto_edit.TOPIC_PIPELINE_MIN_SEC else None)
     if not dec.keeps:
         raise EngineError("E_TIMELINE_EMPTY")
     ctx.progress("decide", 90)
@@ -197,6 +199,7 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
             ctx.state.stages["decide"].warnings.append(code)
             ctx.warn(code)
     out = ctx.studio / "decisions.json"
+    dec = Decisions.model_validate_json(dec.model_dump_json())        # `model_copy` skips validation: never store a file the next stage cannot read
     write_json_atomic(out, json.loads(dec.model_dump_json()))
     shorts_stills(ctx, tr, dec.shorts, prune=True)
     return {"decisions": ctx.rel(out)}
@@ -209,8 +212,8 @@ def shorts_stills(ctx: jobs.JobContext, tr: Transcript, shorts: list[dict], *, p
     n = len(tr.words)
     if not ctx.state.inputs.video or not n:
         return
-    items = [(str(s.get("id", "")), tr.words[min(max(int(s["w_start"]), 0), n - 1)].start, tr.words[min(max(int(s["w_end"]), 0), n - 1)].end)
-             for s in shorts if "w_start" in s and "w_end" in s]
+    firsts = [(str(s.get("id", "")), *short_spans(s)[0]) for s in shorts if "w_start" in s and "w_end" in s]      # a multi-cut Short: its opening piece
+    items = [(sid, tr.words[min(max(a, 0), n - 1)].start, tr.words[min(max(b, 0), n - 1)].end) for sid, a, b in firsts]
     thumbs.short_thumbs(ctx.studio, ctx.abs(ctx.state.inputs.video[0].path), items, ctx.cancel, prune=prune)
 
 

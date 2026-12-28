@@ -39,6 +39,9 @@ def gaps_of(dec: Decisions, n: int) -> list[dict]:
         prev = max(prev, k.w_end)
     if n and prev < n - 1:
         spans.append((prev + 1, n - 1))
+    edges = [t.w_start for t in dec.topic_map]                       # a mapped episode: a gap never spans two topics, so one topic can be put back alone
+    if edges:
+        spans = [(x, y - 1) for a, b in spans for cuts in [[a, *[e for e in edges if a < e <= b], b + 1]] for x, y in zip(cuts, cuts[1:])]
     return [{"id": f"G{i:02d}", "w_start": a, "w_end": b} for i, (a, b) in enumerate(spans, 1)]
 
 
@@ -117,6 +120,8 @@ def _clean_short_edges(raw: object, dec: Decisions, n_words: int) -> dict[str, d
         if sid not in by_id or not isinstance(e, dict):
             raise EngineError("E_INVALID_ARGUMENT", details={"field": "short_edges", "unknown": str(sid)[:20]})
         s, item = by_id[sid], {}
+        if s.get("segments"):                                        # +-1 s on the overall range means nothing for a stitched Short
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "short_edges", "short": sid, "reason": "multi_cut"})
         for side, orig in (("start", s["w_start"]), ("end", s["w_end"])):
             if side not in e:
                 continue
@@ -237,7 +242,8 @@ def apply(dec: Decisions, overrides: dict, *, drops: bool = True) -> Decisions:
     items visible) drop the chosen keeps (and inserts anchored after them) and Shorts. Keeps keep their original ids."""
     edges, titles, sedges = overrides.get("edges", {}), overrides.get("short_titles", {}), overrides.get("short_edges", {})
     if edges or titles or sedges:
-        keeps = [k.model_copy(update={"w_start": edges[k.id].get("start", k.w_start), "w_end": edges[k.id].get("end", k.w_end)}) if k.id in edges else k
+        keeps = [k.model_copy(update={"w_start": edges[k.id].get("start", k.w_start), "w_end": edges[k.id].get("end", k.w_end),      # a moved edge leaves its camera cut
+                                      **{f: None for side, f in (("start", "snap_in"), ("end", "snap_out")) if side in edges[k.id]}}) if k.id in edges else k
                  for k in dec.keeps]
         shorts = [_trim_short(s, sedges.get(s["id"]), titles.get(s["id"])) for s in dec.shorts]
         dec = dec.model_copy(update={"keeps": keeps, "shorts": shorts})
@@ -250,6 +256,10 @@ def apply(dec: Decisions, overrides: dict, *, drops: bool = True) -> Decisions:
     if rg:                                                # stretches the human put back: new keeps spanning exactly the removed words
         keeps = sorted([*keeps, *[Keep(id=g["id"], w_start=g["w_start"], w_end=g["w_end"], confidence="yellow", tags=["restored"],
                                        provenance=[Provenance(source="manual")]) for g in rg]], key=lambda k: k.w_start)
+        if dec.topic_map:                                 # what was put back joins its neighbours with nothing lost in between
+            back = {g["id"] for g in rg}
+            keeps = [b.model_copy(update={"glue": True}) if a is not None and b.w_start == a.w_end + 1 and (a.id in back or b.id in back) else b
+                     for a, b in zip([None, *keeps], keeps)]
     if not keeps:
         raise EngineError("E_TIMELINE_EMPTY")
     inserts = []
@@ -312,8 +322,12 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
                "start_opts": opts(base.get(s["id"], s)["w_start"], t0, SHORT_CTX_WORDS), "end_opts": opts(base.get(s["id"], s)["w_end"], t1, SHORT_CTX_WORDS),
                "start_sec": round(t0(s["w_start"]), 3), "end_sec": round(t1(s["w_end"]), 3),
                "fit": s.get("fit", s.get("rationale", {}).get("fit", "in_range")), "rationale_line": rationale.one_line(s),
-               "title_ideas": list(s.get("title_ideas", []))}
+               "title_ideas": list(s.get("title_ideas", [])), "segments": list(s.get("segments") or []), "play_sec": float(s.get("play_sec") or 0)}
               for s in dec.shorts]
+    src = original or dec
+    gaps = gaps_of(src, n)
+    topics = [{**t.model_dump(), "start": round(t.start, 3), "end": round(t.end, 3), "keep_ids": [k.id for k in src.keeps if t.w_start <= k.w_start <= t.w_end],
+               "gap_ids": [g["id"] for g in gaps if t.w_start <= g["w_start"] <= t.w_end]} for t in dec.topic_map]
     return {
         "keeps": keeps, "shorts": shorts,
         "drop_keeps": list((overrides or {}).get("drop_keeps", [])), "drop_shorts": list((overrides or {}).get("drop_shorts", [])),
@@ -329,7 +343,8 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
         "gaps": [{**g, "start_sec": round(t0(g["w_start"]), 3), "end_sec": round(t1(g["w_end"]), 3), "score": block_at(dec, g["w_start"]).get("score", 0),
                   "category": block_at(dec, g["w_start"]).get("category", ""),
                   "reason": next((x["reason"] for x in (original or dec).removed_spans if x["w_start"] <= g["w_start"] <= x["w_end"]), "")}
-                 for g in gaps_of(original or dec, n)],
+                 for g in gaps],
+        "topic_map": topics, "seam_notes": list(dec.seam_notes),
         "teaser_options": [{"id": t["id"], "start_sec": t["start_s"], "end_sec": t["end_s"], "angle_he": t["angle_he"], "quote_he": t["quote_he"],
                             "reason_he": t["reason_he"]} for t in dec.teaser_options],
         "unresolved_lines": len(dec.unresolved_lines), "drift_sec": dec.drift.drift_sec,

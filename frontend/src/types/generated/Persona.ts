@@ -16,12 +16,18 @@ export type BeforeMs = number;
 export type RemoveRetakes = boolean;
 export type RemoveTangents = boolean;
 export type TargetPauseMs = number;
+export type SameAngleThreshold = number;
+export type ScdetThreshold = number;
+export type SnapWindowSec = number;
 export type Conventions = string[];
 export type HookStyle = string;
 export type HumorTolerance = "low" | "medium" | "high";
 export type Pacing = string;
 export type TangentStrictness = "strict" | "balanced" | "loose";
 export type EditorPrompt = string;
+export type MaxMinutes = number;
+export type MinMinutes = number;
+export type TargetMinutes = number;
 export type DurationSec = number | null;
 export type Excerpt = string;
 export type Hook = string;
@@ -88,8 +94,10 @@ export interface Persona {
   audience?: Audience;
   chapters?: Chapters;
   cleanup?: Cleanup;
+  continuity?: Continuity;
   editor_profile?: EditorProfile;
   editor_prompt?: EditorPrompt;
+  episode?: Episode;
   few_shot?: FewShot;
   llm?: LlmSettings;
   pacing?: Pacing1;
@@ -127,6 +135,14 @@ export interface Pads {
   before_ms?: BeforeMs;
 }
 /**
+ * Live-calibration knobs of the seam validator (the word padding `pad_ms` is `cleanup.pads`).
+ */
+export interface Continuity {
+  same_angle_threshold?: SameAngleThreshold;
+  scdet_threshold?: ScdetThreshold;
+  snap_window_sec?: SnapWindowSec;
+}
+/**
  * Who the editor is: free Hebrew guidance injected into every editorial prompt.
  */
 export interface EditorProfile {
@@ -135,6 +151,14 @@ export interface EditorProfile {
   humor_tolerance?: HumorTolerance;
   pacing?: Pacing;
   tangent_strictness?: TangentStrictness;
+}
+/**
+ * Final length of a long episode (auto mode). A recording already at or under `max_minutes` is never compressed.
+ */
+export interface Episode {
+  max_minutes?: MaxMinutes;
+  min_minutes?: MinMinutes;
+  target_minutes?: TargetMinutes;
 }
 /**
  * One short-form example the Shorts Hunter is shown. Either `is_good: true|false` or the older `kind: positive|negative`.

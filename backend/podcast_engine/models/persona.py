@@ -140,6 +140,26 @@ class FewShot(Model):
         return self
 
 
+class Episode(Model):
+    """Final length of a long episode (auto mode). A recording already at or under `max_minutes` is never compressed."""
+    min_minutes: float = Field(55, gt=0)
+    target_minutes: float = Field(60, gt=0)
+    max_minutes: float = Field(70, gt=0)
+
+    @model_validator(mode="after")
+    def _order(self) -> "Episode":
+        if not self.min_minutes <= self.target_minutes <= self.max_minutes:
+            raise ValueError("EPISODE_RANGE|episode|אורך היעד חייב להיות בין המינימום למקסימום")
+        return self
+
+
+class Continuity(Model):
+    """Live-calibration knobs of the seam validator (the word padding `pad_ms` is `cleanup.pads`)."""
+    scdet_threshold: float = Field(10.0, gt=0, le=100)          # FFmpeg scdet score of a camera cut
+    same_angle_threshold: float = Field(0.12, gt=0, lt=1)       # 64x36 frame distance below this = the same camera angle
+    snap_window_sec: float = Field(1.5, ge=0, le=10)            # how far a cut may move to land on a camera cut
+
+
 class EditorProfile(Model):
     """Who the editor is: free Hebrew guidance injected into every editorial prompt."""
     pacing: str = ""                                   # e.g. "קצב מהיר, בלי הפסקות מתות"
@@ -163,6 +183,8 @@ class Persona(Model):
     sponsors: list[Sponsor] = []
     sponsor_block_gap_sec: int = 300
     chapters: Chapters = Chapters()
+    episode: Episode = Episode()
+    continuity: Continuity = Continuity()
     editor_profile: EditorProfile = EditorProfile()
     editor_prompt: str = Field("", max_length=EDITOR_PROMPT_MAX)   # the editor's own editorial prompt (free text); replaces the legacy taste fields in the prompt when set
     few_shot: list[FewShot] = []

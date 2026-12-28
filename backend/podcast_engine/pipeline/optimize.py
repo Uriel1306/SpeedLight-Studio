@@ -47,8 +47,9 @@ def video_frames(info: MediaInfo, rate: tb.Rate) -> int:
 
 
 def keep_frame_range(tr: Transcript, w0: int, w1: int, rate: tb.Rate, before_ms: int, after_ms: int,
-                     total_frames: int) -> tuple[int, int, int]:
-    """-> (src_in, src_out, floor_frame): half-open frame range and the earliest frame the J-cut may reach back to."""
+                     total_frames: int, snap_in: str | None = None, snap_out: str | None = None) -> tuple[int, int, int]:
+    """-> (src_in, src_out, floor_frame): half-open frame range and the earliest frame the J-cut may reach back to.
+    `snap_in`/`snap_out` = the exact time of a camera cut that replaces the padding (never outside the gap next to the word)."""
     words = tr.words
     fr = lambda sec: tb.float_to_fraction(sec)  # noqa: E731
     first, last = words[w0], words[w1]
@@ -62,7 +63,12 @@ def keep_frame_range(tr: Transcript, w0: int, w1: int, rate: tb.Rate, before_ms:
     if w1 < len(words) - 1:
         t_out = min(t_out, (fr(last.end) + fr(words[w1 + 1].start)) / 2)
     a = max(0, tb.time_to_frame(max(t_in, Fraction(0)), rate, "floor"))
+    if snap_in:                                               # "round": the new shot's first frame, never the last one of the old shot
+        a = max(0, tb.time_to_frame(min(max(tb.fraction_from_str(snap_in), floor_t), fr(first.start)), rate, "round"))
     b = min(total_frames, max(a + 1, tb.time_to_frame(t_out, rate, "ceil")))
+    if snap_out:
+        roof = fr(words[w1 + 1].start) if w1 < len(words) - 1 else tb.fraction_from_str(snap_out)
+        b = min(total_frames, max(a + 1, tb.time_to_frame(max(min(tb.fraction_from_str(snap_out), roof), fr(last.end)), rate, "round")))
     return a, b, max(0, tb.time_to_frame(floor_t, rate, "ceil"))
 
 
@@ -94,13 +100,13 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
     c = persona.cleanup
     ranges: list[dict] = []
     for k in dec.keeps:
-        a, b, floor = keep_frame_range(tr, k.w_start, k.w_end, rate, c.pads.before_ms, c.pads.after_ms, total_frames)
-        ranges.append({"keep": k.id, "a": a, "b": b, "floor": floor, "w0": k.w_start})
+        a, b, floor = keep_frame_range(tr, k.w_start, k.w_end, rate, c.pads.before_ms, c.pads.after_ms, total_frames, k.snap_in, k.snap_out)
+        ranges.append({"keep": k.id, "a": a, "b": b, "floor": floor, "w0": k.w_start, "w1": k.w_end, "glue": k.glue})
     order = {kid: n for n, kid in enumerate(dec.ordered_block_ids)}
     teaser = next((t for t in dec.teaser_options if dec.ordered_block_ids[:1] == [t["id"]]), None)
     if teaser:                                                # the cold-open teaser plays first, as a COPY of a range that also plays in its own place
         a, b, floor = keep_frame_range(tr, teaser["w_start"], teaser["w_end"], rate, c.pads.before_ms, c.pads.after_ms, total_frames)
-        ranges.append({"keep": teaser["id"], "a": a, "b": b, "floor": floor, "w0": teaser["w_start"]})
+        ranges.append({"keep": teaser["id"], "a": a, "b": b, "floor": floor, "w0": teaser["w_start"], "w1": teaser["w_end"], "glue": False})
     reordered = bool(order)                                 # an explicit block order (AI proposal / human) replaces the chronological one
     ranges.sort(key=lambda r: (order.get(r["keep"], len(order)), r["a"]) if reordered else r["a"])
     inserts_after: dict[str | None, list] = {}
@@ -111,17 +117,21 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
     merged: list[dict] = []
     for r in ranges:
         prev = merged[-1] if merged else None
+        if prev and r["glue"] and prev["w1"] == r["w0"] - 1 and prev["b"] < r["b"]:      # split at a topic edge only: the pause between the two plays on
+            r["a"] = prev["b"]
         if prev and prev["a"] <= r["a"] <= prev["b"] and not inserts_after.get(prev["keeps"][-1]):
-            prev["b"] = max(prev["b"], r["b"])
+            prev["b"], prev["w1"] = max(prev["b"], r["b"]), r["w1"]
             prev["keeps"].append(r["keep"])
         else:
             if prev and prev["a"] <= r["a"] < prev["b"]:      # overlap but an insert sits between: trim, never overlap
                 r["a"] = prev["b"]
             if r["b"] > r["a"]:
-                merged.append({"a": r["a"], "b": r["b"], "floor": r["floor"], "keeps": [r["keep"]]})
+                merged.append({"a": r["a"], "b": r["b"], "floor": r["floor"], "w1": r["w1"], "keeps": [r["keep"]]})
     if not merged:
         raise EngineError("E_TIMELINE_EMPTY")
 
+    stitched = bool(dec.topic_map) or any("reel" in k.tags for k in dec.keeps)
+    xfade = min(30, max(15, c.crossfade_ms)) if stitched else c.crossfade_ms      # many cuts close together: audible clicks and smears both hurt
     segs: list[Segment] = []
     pos = 0
 
@@ -144,7 +154,7 @@ def build_offset_map(dec: Decisions, tr: Transcript, rate: tb.Rate, total_frames
         if segs:                                               # J-cut only where there is something before to lead from
             lead = max(0, min(c.jcut_frames, m["a"] - m["floor"]))
         segs.append(Segment(kind="source", master_in=pos, keep=m["keeps"][0], video="V1", audio="A1", src_in=m["a"],
-                            src_out=m["b"], audio_lead_frames=lead, crossfade_ms=c.crossfade_ms))
+                            src_out=m["b"], audio_lead_frames=lead, crossfade_ms=xfade))
         pos += m["b"] - m["a"]
         for kid in m["keeps"]:
             add_assets(kid)

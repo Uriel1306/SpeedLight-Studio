@@ -6,9 +6,10 @@ import { MoreShortsPanel } from "../components/hub/MoreShortsPanel";
 import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
 import { EpisodeTitles, IdeaList } from "../components/review/TitleIdeas";
 import { EditSheet } from "../components/review/EditSheet";
+import { SeamNotes, TopicMap, type SeamNote } from "../components/review/TopicMap";
 import { NleTimeline } from "../components/review/NleTimeline";
 import { VideoPlayer } from "../components/player/VideoPlayer";
-import { ARCHETYPE_HE, CATEGORY_HE, codeText, formatClock, MARKER_HE, OUTPUT_HE, REASON_HE, TAG_HE } from "../i18n/he";
+import { ARCHETYPE_HE, CATEGORY_HE, codeText, formatClock, MARKER_HE, OUTPUT_HE, REASON_HE, ROLE_HE, TAG_HE } from "../i18n/he";
 import * as engine from "../engine";
 import { cutMarkers, parseSrt, type Cue } from "../lib/player";
 import { actions, nav, useApp } from "../stores/app";
@@ -152,6 +153,8 @@ export function Review() {
   const chooseOrder = (m: "chrono" | "ai") => { setOrderMode(m); if (m === "ai" && !order.length) setOrder((suggested.length ? suggested : chronIds).filter((id) => !tIds.includes(id))); };
   const orderPayload = orderMode === "ai" ? normOrder : [];
   const shorts = review?.shorts ?? [];
+  const topics = review?.topic_map ?? [];
+  const seamNotes = (review?.seam_notes ?? []) as unknown as SeamNote[];
   const shortWord = (s: (typeof shorts)[number], side: Edge) => shortEdits[s.id]?.[side] ?? (side === "start" ? s.w_start : s.w_end);
   const shortTime = (s: (typeof shorts)[number], side: Edge) => (((side === "start" ? s.start_opts : s.end_opts) ?? []) as unknown as Opt[]).find((o) => o.w === shortWord(s, side))?.t ?? (side === "start" ? s.start_sec : s.end_sec);
   /** The offered word nearest to one second earlier/later than the current edge (null when none, or when the Short would drop under 3 s). */
@@ -182,6 +185,7 @@ export function Review() {
     const f = fileOf(p, id);
     const s = shorts.find((x) => x.id === id);
     if (f) setStage({ kind: "file", ...f, label: id === FULL ? "הפודקאסט המלא" : id });
+    else if (s?.segments?.length) playSource(s.segments[0]!.start, s.segments[0]!.end, false);      // a stitched Short has no single source range: its opening piece
     else if (s) playSource(s.start_sec, s.end_sec, true);
     else setStage(null);
   };
@@ -321,10 +325,19 @@ export function Review() {
                 <Bidi mono>{short.id}</Bidi>
                 <Badge tone="info">ציון <Bidi>{short.virality}</Bidi></Badge>
                 {short.archetype && <Badge tone="info">{ARCHETYPE_HE[short.archetype] ?? short.archetype}</Badge>}
-                <span data-testid={`short-range-${short.id}`} className="text-[12px] text-slate-500"><Bidi mono>{formatClock(shortTime(short, "start"))} – {formatClock(shortTime(short, "end"))}</Bidi></span>
+                <span data-testid={`short-range-${short.id}`} className="text-[12px] text-slate-500">{short.segments?.length ? <><Bidi>{short.segments.length}</Bidi> קטעים, <Bidi mono>{formatClock(short.play_sec ?? 0)}</Bidi></> : <Bidi mono>{formatClock(shortTime(short, "start"))} – {formatClock(shortTime(short, "end"))}</Bidi>}</span>
               </div>
               {short.hook_quote_he && <p data-testid={`hook-${short.id}`} dir="auto" className="text-[14px] font-bold leading-snug text-slate-100">״{short.hook_quote_he}״</p>}
-              <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-400">
+              {short.segments?.length ? (
+                <ol data-testid={`segments-${short.id}`} className="space-y-1 text-[13px]">
+                  {short.segments.map((g, i) => (
+                    <li key={i} className="flex flex-wrap items-center gap-2">
+                      <Bidi mono>{i + 1}</Bidi><Badge>{ROLE_HE[g.role] ?? g.role}</Badge><Bidi mono>{formatClock(g.start)}–{formatClock(g.end)}</Bidi>
+                      <button type="button" aria-label={`נגן קטע ${i + 1} ${short.id}`} onClick={() => playSource(g.start, g.end, false)} className="rounded-md bg-ink-800 px-2 py-0.5 text-[12px] shadow-hair hover:bg-ink-750">נגן</button>
+                    </li>
+                  ))}
+                </ol>
+              ) : <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-400">
                 {(["start", "end"] as const).map((side) => (
                   <span key={side} className="flex items-center gap-1.5">
                     <span>{side === "start" ? "התחלה:" : "סיום:"}</span>
@@ -336,7 +349,8 @@ export function Review() {
                     ))}
                   </span>
                 ))}
-              </div>
+              </div>}
+              <SeamNotes notes={seamNotes.filter((n) => n.where === short.id)} />
               <input aria-label={`כותרת ${short.id}`} maxLength={80} value={titles[short.id] ?? short.title_he} placeholder="ללא כותרת" dir="auto"
                      onChange={(e) => setTitles((t) => ({ ...t, [short.id]: e.target.value }))}
                      className="w-full border-transparent bg-transparent px-2 py-1.5 text-[18px] font-semibold text-slate-100 hover:border-ink-700 focus:border-brand-400" />
@@ -349,7 +363,7 @@ export function Review() {
               <p data-testid={`rationale-${short.id}`} className="text-[13px] leading-relaxed text-slate-300">{short.rationale_line}</p>
               <div className="flex flex-wrap items-center gap-3 border-t border-white/[0.05] pt-3 text-[13px]">
                 <label className="flex items-center gap-1.5"><input type="checkbox" aria-label={`לכלול ${short.id}`} checked={!dropShorts.has(short.id)} onChange={() => toggle(dropShorts, short.id, setDropShorts)} />לכלול בייצוא</label>
-                <Button variant="ghost" onClick={() => playSource(shortTime(short, "start"), shortTime(short, "end"), true)}>תצוגה מקדימה מהמקור</Button>
+                {!short.segments?.length && <Button variant="ghost" onClick={() => playSource(shortTime(short, "start"), shortTime(short, "end"), true)}>תצוגה מקדימה מהמקור</Button>}
               </div>
             </Card>
           ) : (
@@ -364,9 +378,13 @@ export function Review() {
               <Card>
                 <NleTimeline duration={tlDuration} keeps={tlKeeps} selectedId={selKeep} playhead={stage?.kind === "preview" && preview && clock !== null ? preview.src_in + clock : null}
                              sponsors={review.sponsor_blocks.map((b) => ({ start: b.start_sec, end: b.end_sec }))}
-                             shorts={shorts.map((x) => ({ id: x.id, start: x.start_sec, end: x.end_sec }))}
+                             shorts={shorts.flatMap((x) => (x.segments?.length ? x.segments.map((g, i) => ({ id: `${x.id} #${i + 1}`, start: g.start, end: g.end })) : [{ id: x.id, start: x.start_sec, end: x.end_sec }]))}
                              onSeek={seekSource} onSelect={playKeep} onPreview={playKeep} onToggle={(id) => toggle(dropKeeps, id, setDropKeeps)} />
               </Card>
+              {topics.length > 0 && (
+                <TopicMap topics={topics} picks={{ dropKeeps, restoreGaps }} warnings={review.warnings ?? []} notes={seamNotes.filter((n) => n.where === "episode")}
+                          onChange={(n) => { setDropKeeps(n.dropKeeps); setRestoreGaps(n.restoreGaps); }} onPlay={(a, b) => playSource(a, b, false)} />
+              )}
               {exportedView && <div><Button variant="ghost" aria-pressed={editOpen} onClick={() => setEditOpen((v) => !v)}>ערוך קטעים וייצא מחדש</Button></div>}
               {(!exportedView || editOpen) && <Card className="space-y-2" data-testid="keeps">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -524,7 +542,7 @@ export function Review() {
               {shorts.length > 0 && <li className="px-2 pb-1 pt-3 text-[11px] font-medium text-slate-500">שורטס</li>}
               {shorts.map((s) => (
                 <PlaylistRow key={s.id} id={s.id} active={sel === s.id} thumb={s.thumbnail_path && p ? inProject(p.dir, s.thumbnail_path) : null} alt={titles[s.id] ?? s.title_he}
-                             sec={shortTime(s, "end") - shortTime(s, "start")} dim={dropShorts.has(s.id)} onClick={() => select(s.id)}
+                             sec={s.segments?.length ? s.play_sec ?? 0 : shortTime(s, "end") - shortTime(s, "start")} dim={dropShorts.has(s.id)} onClick={() => select(s.id)}
                              title={(titles[s.id] ?? s.title_he) || s.id}
                              badge={<><Badge tone={s.virality >= 80 ? "ok" : "info"}>ציון <Bidi>{s.virality}</Bidi></Badge>{fileOf(p, s.id) ? <Badge>מוכן</Badge> : null}{dropShorts.has(s.id) && <Badge tone="warn">לא ייוצא</Badge>}</>} />
               ))}
