@@ -418,6 +418,50 @@ describe("Review: player stage + playlist", () => {
   }
   afterEach(() => vi.unstubAllGlobals());
 
+  const metrics = { type: "episode_metrics", project_dir: DIR, metrics: { schema_version: 1, raw_duration_sec: 600, clean_duration_sec: 500, teaser_sec: 0, added_sec: 0, saved_sec: 100, saved_percent: 16.7,
+    cut_count: 2, cuts_by_reason: {}, inserts: 0, shorts_count: 2, chapters_count: 0, confidence: { green: 1, yellow: 0, red: 0 }, mode: "auto", run_sec: 40, stages: {} } };
+  const reviewData = { type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
+    keeps: [{ id: "K01", start_sec: 0, end_sec: 60, confidence: "green", tags: [], w_start: 0, w_end: 600, start_opts: [], end_opts: [], alternatives: [] }], shorts };
+  const STALE = "גרסה קודמת — יש לייצא מחדש כדי לראות את התוצאה העדכנית";
+
+  it.each(["awaiting_review", "failed"])("a stale export (%s) is marked as a previous version and its numbers and Shorts files are not used", async (stage) => {
+    await open([master, srtFull, short01, short01srt]);
+    await emit({ type: "projects", root: "C:/ws", items: [summary({ stage, outputs: [master, srtFull, short01, short01srt] })] });
+    await emit(metrics);
+    await emit(reviewData);
+    await flush();
+    const banner = screen.getByTestId("stale-export");
+    expect(banner.textContent).toBe(STALE);
+    expect(banner.getAttribute("dir")).toBe("rtl");
+    expect(screen.queryByTestId("metric-strip")).toBeNull();
+    expect(screen.queryByText("הכול מיוצא ומעודכן.")).toBeNull();
+    const pl = screen.getByTestId("playlist");
+    expect(within(pl).queryByText("מוכן")).toBeNull();
+    expect(within(pl).getByTestId("playlist-full").textContent).toContain("01:00");               // the current cut, not the 500 s of the old export
+    fireEvent.click(within(pl).getByTestId("playlist-Short_01"));
+    await flush();
+    expect(bridge.commands("preview_request").at(-1)).toMatchObject({ src_in: 100, src_out: 145 });
+    expect(document.querySelector(`[src="${url(`${DIR}/output/Shorts/Short_01.mp4`)}"]`)).toBeNull();
+  });
+
+  it("a fresh export keeps its numbers, ready badges and files, and a first review has no previous version", async () => {
+    await open([master, srtFull, short01, short01srt]);
+    await emit(metrics);
+    await emit(reviewData);
+    await flush();
+    expect(screen.queryByTestId("stale-export")).toBeNull();
+    expect(screen.getByTestId("metric-strip")).toBeInTheDocument();
+    expect(screen.getByText("הכול מיוצא ומעודכן.")).toBeInTheDocument();
+    expect(within(screen.getByTestId("playlist")).getAllByText("מוכן")).toHaveLength(2);
+    fireEvent.click(screen.getByTestId("playlist-Short_01"));
+    await flush();
+    expect((screen.getByTestId("review-player") as HTMLVideoElement).getAttribute("src")).toBe(url(`${DIR}/output/Shorts/Short_01.mp4`));
+    expect(bridge.commands("preview_request")).toHaveLength(0);
+    await act(async () => { useApp.setState({ metrics: {} }); });
+    await emit({ type: "projects", root: "C:/ws", items: [summary({ stage: "awaiting_review", outputs: [] })] });
+    expect(screen.queryByTestId("stale-export")).toBeNull();
+  });
+
   it("shows skeletons for the stage details and the playlist until the review data arrives", async () => {
     await open([master, srtFull]);
     const pl = screen.getByTestId("playlist");
@@ -465,7 +509,7 @@ describe("Review: player stage + playlist", () => {
     await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [],
                  keeps: [{ id: "K01", start_sec: 0, end_sec: 60, confidence: "green", tags: [], w_start: 0, w_end: 600, start_opts: [], end_opts: [], alternatives: [] }], shorts });
     expect(screen.getByTestId("player-empty").textContent).toContain("ייווצר אחרי האישור");
-    const approve = screen.getByRole("button", { name: "אשר וייצא סופית" });
+    const approve = within(screen.getByTestId("review-actions")).getByRole("button", { name: "אשר וייצא סופית" });
     expect(approve).toBeEnabled();
     expect(approve.className).toContain("shadow-glow");
   });
@@ -1209,7 +1253,7 @@ describe("live model badges + prices", () => {
     expect(screen.getByTestId("short-range-Short_01").textContent).toContain("0:10");
     fireEvent.click(screen.getByLabelText("התחלה שנייה קדימה Short_01"));
     expect(screen.getByTestId("short-range-Short_01").textContent).toContain("0:11");
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" })); });
+    await act(async () => { fireEvent.click(within(screen.getByTestId("review-actions")).getByRole("button", { name: "החלת השינויים וייצוא מחדש" })); });
     await flush();
     const sent = bridge.commands("submit_review").at(-1) as { review: Record<string, unknown> };
     expect(sent.review.restore_gaps).toEqual(["G01"]);
@@ -1282,7 +1326,7 @@ describe("live model badges + prices", () => {
     expect(String(bridge.invoked.at(-1)?.args?.["path"])).toContain("Full_Podcast_Clean.mp4");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "הרץ מחדש החלטות AI" })); });
     await flush();
-    expect(bridge.commands("start_job").at(-1)).toMatchObject({ from_stage: "decide", until_stage: "decide" });
+    expect(bridge.commands("start_job").at(-1)).toMatchObject({ from_stage: "decide", until_stage: "decide", fresh_ai: true });
     const before = bridge.commands("list_projects").length;
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "רענן חיבור" })); });
     await flush();
@@ -1357,6 +1401,99 @@ describe("live model badges + prices", () => {
     expect(screen.getByText("כתוביות פתיח טיזר (SRT)")).toBeInTheDocument();
     expect(screen.getByText("כתוביות מעוצבות לפתיח")).toBeInTheDocument();
     expect(screen.getByText("CustomNotes.txt")).toBeInTheDocument();
+  });
+});
+
+describe("Re-run retry, re-export gating and block order", () => {
+  const keep = (id: string, start: number, w: number) => ({ id, start_sec: start, end_sec: start + 40, confidence: "green", tags: [], w_start: w, w_end: w + 99, start_opts: [], end_opts: [], alternatives: [] });
+  const data = (over: Record<string, unknown> = {}) => ({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: DIR, source_duration_sec: 600, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [],
+    sponsor_blocks: [], restore_gaps: [], short_edges: {}, order_ids: [], suggested_order: [], teaser_options: [], cut_ready: true, shorts: [],
+    gaps: [{ id: "G01", w_start: 100, w_end: 149, start_sec: 50, end_sec: 75 }], keeps: [keep("K01", 0, 0), keep("K02", 100, 150), keep("K03", 200, 250)], ...over });
+  const EXPORT = /^(אשר וייצא סופית|החלת השינויים וייצוא מחדש)$/;
+  const cta = () => within(screen.getByTestId("review-actions")).getByRole("button", { name: EXPORT });
+  const open = async (stage: string) => { await boot([summary({ stage, outputs: [master] })]); await act(async () => { await nav.open(DIR); }); };
+  const rowIds = () => [...screen.getByTestId("keeps").querySelectorAll("[data-keep],[data-gap]")].map((r) => r.getAttribute("data-keep") ?? r.getAttribute("data-gap"));
+  const aiRadio = () => screen.getByLabelText("הצעת סדר של ה-AI") as HTMLInputElement;
+
+  it.each([["cancelled", { type: "job_cancelled", job: "j", stage: "decide" }], ["failed", { type: "error", job: "j", code: "E_API_NETWORK", he_message: "אין רשת", retryable: true, stage: "decide", details: {} }]])(
+    "B1/B2: after a %s AI re-run the retry repeats the same command, and the project entry is refreshed", async (_n, end) => {
+      await open("done");
+      await emit(data());
+      await act(async () => { await actions.rerunDecide(); });
+      const first = bridge.commands("start_job").at(-1)!;
+      await emit({ type: "job_accepted", job: "j", stages: [], memory_tier: "standard", warnings: [] });
+      const scans = bridge.commands("scan_project").length;
+      await emit(end);
+      expect(bridge.commands("scan_project")).toHaveLength(scans + 1);
+      expect(bridge.commands("scan_project").at(-1)).toMatchObject({ project_dir: DIR });
+      await act(async () => { await actions.resume(); });
+      expect(bridge.commands("start_job")).toHaveLength(2);
+      const { id: _a, ...sent } = first;
+      const { id: _b, ...again } = bridge.commands("start_job").at(-1)!;
+      expect(again).toEqual(sent);
+      expect(again).toMatchObject({ from_stage: "decide", until_stage: "decide", fresh_ai: true });
+      expect(useApp.getState().pausedForReview).toBe(true);
+    });
+
+  it("B2: a stale export with a finished cut can be exported again without any edit", async () => {
+    await open("failed");
+    await emit(data());
+    expect(cta()).toBeEnabled();
+    fireEvent.click(cta());
+    await flush();
+    expect(bridge.commands("submit_review")).toHaveLength(1);
+  });
+
+  it("B3: when the last AI run did not finish, nothing can be exported even after an edit, and the banner says what to do", async () => {
+    await open("transcribed");
+    await emit(data({ cut_ready: false }));
+    fireEvent.click(screen.getByLabelText("לכלול K01"));
+    screen.getAllByRole("button", { name: EXPORT }).forEach((b) => expect(b).toBeDisabled());
+    expect(screen.getByTestId("stale-export").textContent).toContain("הרץ מחדש החלטות AI");
+  });
+
+  it("M4: approving waits for the review data; both buttons share state and handler, only the bottom one glows", async () => {
+    await open("awaiting_review");
+    const both = () => screen.getAllByRole("button", { name: "אשר וייצא סופית" });
+    expect(both()).toHaveLength(2);
+    both().forEach((b) => expect(b).toBeDisabled());
+    await emit(data());
+    both().forEach((b) => expect(b).toBeEnabled());
+    const top = both().find((b) => b !== cta())!;
+    expect(top.previousElementSibling!.textContent).toBe("חזרה לפרויקטים");
+    expect(top.nextElementSibling).toBeNull();
+    expect(top.className).not.toContain("shadow-glow");
+    expect(cta().className).toContain("shadow-glow");
+    fireEvent.click(top);
+    await flush();
+    expect(bridge.commands("submit_review")).toHaveLength(1);
+  });
+
+  it("B4: in AI order a restored gap is listed right after the keep that precedes it in the source", async () => {
+    await open("awaiting_review");
+    await emit(data({ order_ids: ["K03", "K01", "K02"], restore_gaps: ["G01"] }));
+    expect(rowIds()).toEqual(["K03", "K01", "G01", "K02"]);
+    expect(screen.getByLabelText("הזז למטה K02")).toBeDisabled();
+    expect(screen.getByLabelText("הזז למעלה K03")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("הזז למעלה K01"));
+    expect(rowIds()).toEqual(["K01", "G01", "K03", "K02"]);
+    fireEvent.click(screen.getByLabelText("הזז למעלה K02"));                       // back to the source order: the extra row is not a move
+    expect(within(screen.getByTestId("keeps")).queryAllByText(/^הוזז מ-/)).toHaveLength(0);
+  });
+
+  it("B5: the order comes from the saved edits while the export is stale, and from the export only while it is current", async () => {
+    await open("awaiting_review");
+    await emit(data({ exported: { order: "ai", teaser: null }, suggested_order: ["K02", "K01", "K03"] }));
+    expect(aiRadio().checked).toBe(false);
+    fireEvent.click(cta());
+    await flush();
+    expect(bridge.commands("submit_review")[0]!["review"]).toMatchObject({ order_ids: [] });
+    await emit(data({ exported: { order: "chrono", teaser: null }, order_ids: ["K02", "K01", "K03"] }));
+    expect(aiRadio().checked).toBe(true);
+    await act(async () => { useApp.setState({ pausedForReview: false }); });
+    await emit({ type: "projects", root: "C:/ws", items: [summary({ stage: "done", outputs: [master] })] });
+    await emit(data({ exported: { order: "ai", teaser: null }, suggested_order: ["K02", "K01", "K03"] }));
+    expect(aiRadio().checked).toBe(true);
   });
 });
 

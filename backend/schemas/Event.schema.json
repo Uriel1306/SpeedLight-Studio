@@ -5013,6 +5013,11 @@
           "title": "Cues",
           "type": "array"
         },
+        "cut_ready": {
+          "default": true,
+          "title": "Cut Ready",
+          "type": "boolean"
+        },
         "drift_sec": {
           "title": "Drift Sec",
           "type": "number"

@@ -38,11 +38,15 @@ export function Setup() {
     void actions.importVideo(raw);
     setTyped("");
   };
+  const startButton = <Button disabled={!light.ok || copying} onClick={() => void actions.start()}>התחלת עיבוד</Button>;      // rendered twice: header end + bottom bar
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6">
-      <header className="flex items-center justify-between">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">הגדרת פרק: <Bidi>{p?.display_name ?? ""}</Bidi></h1>
-        <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
+          {startButton}
+        </div>
       </header>
       {inheritedFrom && <p data-testid="inherited" className="rounded-lg bg-blue-900/40 px-3 py-2 text-sm text-blue-200">ההגדרות הועתקו מהפרויקט האחרון: «<Bidi>{inheritedFrom}</Bidi>». אפשר לשנות כל דבר.</p>}
       <p className="text-sm text-slate-400">עריכה אוטומטית עם בינה מלאכותית והפקת שורטס. לפני הייצוא הסופי תתבקשו לבדוק ולאשר את העריכה.</p>
@@ -122,9 +126,9 @@ export function Setup() {
         </div>
       </Card>
 
-      <div className="sticky bottom-0 flex items-center justify-between gap-4 rounded-lg border border-ink-700 bg-ink-900 p-4">
+      <div data-testid="setup-actions" className="sticky bottom-0 flex items-center justify-between gap-4 rounded-lg border border-ink-700 bg-ink-900 p-4">
         <p data-testid="readiness" aria-live="polite" className={light.ok && !copying ? "text-green-300" : "text-red-300"}>{copying ? (inputCopy?.phase === "download" ? "🔴 מוריד את הווידאו מ-YouTube. המתינו לסיום" : "🔴 הקובץ עדיין מועתק. המתינו לסיום") : light.message}</p>
-        <Button disabled={!light.ok || copying} onClick={() => void actions.start()}>התחלת עיבוד</Button>
+        {startButton}
       </div>
       <ReadOnlyFileViewer />
     </div>

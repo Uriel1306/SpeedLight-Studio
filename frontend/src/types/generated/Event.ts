@@ -246,6 +246,7 @@ export type End = number;
 export type Start = number;
 export type Text = string;
 export type Cues = ReviewCue[];
+export type CutReady = boolean;
 export type DriftSec = number;
 export type DropKeeps = string[];
 export type DropShorts = string[];
@@ -1031,6 +1032,7 @@ export interface EpisodeMetricsEv {
 export interface ReviewDataEv {
   chapters: Chapters;
   cues: Cues;
+  cut_ready: CutReady;
   drift_sec: DriftSec;
   drop_keeps: DropKeeps;
   drop_shorts: DropShorts;

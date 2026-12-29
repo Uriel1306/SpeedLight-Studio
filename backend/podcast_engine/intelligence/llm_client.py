@@ -157,6 +157,7 @@ class LlmClient(ABC):
         self._capped = False                                    # the cap was reached: free key only from here on
         self._entries: list[dict] = []                          # the typed `gemini_keys` list (id/key/tier): rotation walks it; empty = the legacy two slots only
         self.auto_rotate = True                                 # False for FreeAutoClient's inner clients: the outer client rotates keys after the whole model order is spent
+        self.fresh = False                                      # True = never read a saved reply (new replies are still saved)
         self.free_only = False                                  # Free AI: never a paid-only / retired model, whatever the key or a stale override says
 
     @property
@@ -330,7 +331,7 @@ class LlmClient(ABC):
             self._resolve_live()
         self._free_tier_guard()
         key = self._cache_key(system, user, schema)
-        if cache and self.cache_dir:
+        if cache and not self.fresh and self.cache_dir:
             hit = self.cache_dir / f"{key}.json"
             if hit.exists():
                 try:

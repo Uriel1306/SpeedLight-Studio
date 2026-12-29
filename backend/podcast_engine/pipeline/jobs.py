@@ -44,6 +44,7 @@ class JobContext:
     asr_model: Path | None = None
     force: bool = False
     force_from: int = len(STAGES)          # stages with index >= this are re-run regardless of cache keys
+    fresh_ai: bool = False                 # this run's LLM clients never read saved replies (they still write new ones)
     cache_override: Path | None = None
     ram_probe: Callable[[], float | None] | None = None   # tests: free-RAM source; None = psutil / env
     keys: dict = field(default_factory=dict, repr=False)      # API keys: memory only, never logged or persisted
@@ -184,7 +185,7 @@ def _refresh_fingerprints(ctx: JobContext, force: bool) -> None:
 
 def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelToken, mode: str | None = None,
                 settings: RunSettings | None = None, until: str | None = None, from_stage: str | None = None,
-                force: bool = False, keys: dict[str, str | None] | None = None,
+                force: bool = False, fresh_ai: bool = False, keys: dict[str, str | None] | None = None,
                 ram_probe: Callable[[], float | None] | None = None, llm_factory: Callable | None = None) -> str:
     """-> 'done' | 'cancelled' | 'failed'. Never raises (everything becomes an event)."""
     project_dir = Path(project_dir)
@@ -219,7 +220,7 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
             raise EngineError("E_PROTOCOL", f"שלב לא מוכר: {until}")
         if until is not None and until not in IMPLEMENTED:
             raise EngineError("E_NOT_IMPLEMENTED", details={"stage": until})
-        ctx = JobContext(project_dir, job_id, state, meta, hardware.current_plan(), cancel, emit, force=force,
+        ctx = JobContext(project_dir, job_id, state, meta, hardware.current_plan(), cancel, emit, force=force, fresh_ai=fresh_ai,
                          keys=dict(keys or {}), llm_factory=llm_factory)
         if from_stage:
             ctx.force_from = STAGES.index(from_stage)

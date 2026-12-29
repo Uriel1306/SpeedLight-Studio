@@ -929,6 +929,7 @@ def client_for(ctx, persona: Persona) -> LlmClient | None:
 
     if not ctx.state.settings.allow_cloud or not projects.load_meta(ctx.project_dir).allow_cloud:
         return None
+    fresh = bool(getattr(ctx, "fresh_ai", False))
     prov = persona.llm.provider
     if prov == "gemini" and ctx.llm_factory is None:
         require_free_key(ctx.keys, ctx.state.settings.auto_free)           # Free AI / ₪0 need gemini_free: refuse a paid-only setup up front
@@ -937,8 +938,10 @@ def client_for(ctx, persona: Persona) -> LlmClient | None:
         from .llm_client import FreeAutoClient
 
         def one(m: str) -> LlmClient:
-            return make_client("gemini", m, allow_cloud=lambda: projects.load_meta(ctx.project_dir).allow_cloud, keys=ctx.keys,
-                               cache_dir=ctx.studio / "llm", key_slot="free")
+            c = make_client("gemini", m, allow_cloud=lambda: projects.load_meta(ctx.project_dir).allow_cloud, keys=ctx.keys,
+                            cache_dir=ctx.studio / "llm", key_slot="free")
+            c.fresh = fresh
+            return c
 
         auto = FreeAutoClient(one, seed_model=persona.llm.gemini.model,
                               on_model=lambda m: (setattr(ctx, "active_model", m), ctx.emit("log", level="info", code="I_AUTO_MODEL", args={"model": m, **budget_mod.active_key_fields()})))
@@ -949,6 +952,7 @@ def client_for(ctx, persona: Persona) -> LlmClient | None:
     explicit = bool(getattr(getattr(ctx.state.settings, "llm", None), "model", None))
     client = make_client(prov, model, allow_cloud=lambda: projects.load_meta(ctx.project_dir).allow_cloud, keys=ctx.keys,
                          cache_dir=ctx.studio / "llm", auto_resolve=(prov == "gemini"), explicit_model=explicit)
+    client.fresh = fresh
     client.set_sleep(ctx.cancel.sleep)
     if prov == "gemini":
         from . import budget

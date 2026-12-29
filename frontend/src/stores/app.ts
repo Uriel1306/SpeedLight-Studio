@@ -440,6 +440,7 @@ export const actions = {
     await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(resolveChoices(choices)), from_stage: "review" });
   },
   async resume(): Promise<void> {
+    if (lastFromStage === "decide") return actions.rerunDecide();      // same stop in Review + fresh AI replies. In memory only: after an app restart the retry kind is not known
     await actions.start(undefined, lastFromStage);
   },
 
@@ -539,7 +540,7 @@ export const actions = {
           modelDownload: null, pausedForReview: true, review: null, preview: null, previewReq: null });
     useApp.setState({ job: { ...blankJob(), status: "starting" } });
     lastFromStage = "decide";
-    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(resolveChoices(choices)), from_stage: "decide", until_stage: "decide" });
+    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(resolveChoices(choices)), from_stage: "decide", until_stage: "decide", fresh_ai: true });
   },
   async reconnect(): Promise<boolean> {
     if (get().engine.mode === "tauri") return actions.restartEngine();
@@ -765,6 +766,10 @@ export async function bootstrap(): Promise<() => void> {
     }
     if (e.type === "short_examples") {
       void engine.invokeNative("allow_shorts_library", { path: e.library_dir }).catch(() => undefined);     // lets the Tauri player open the saved videos
+    }
+    if (e.type === "job_cancelled" || (e.type === "error" && e.job)) {                 // the stage changed on disk: reopening must not read the cached "done"
+      const dir = get().jobDir;
+      if (dir) void Promise.resolve(actions.scan(dir)).catch(() => undefined);
     }
     if (e.type === "job_done") {
       const dir = get().jobDir ?? get().currentDir;

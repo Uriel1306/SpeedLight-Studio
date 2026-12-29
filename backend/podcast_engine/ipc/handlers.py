@@ -1306,7 +1306,7 @@ class Engine:
             def work() -> None:
                 try:
                     jobs.execute_job(pdir, job_id=job_id, cancel=token, mode=c.mode, settings=c.settings,
-                                     until=c.until_stage, from_stage=c.from_stage, force=c.force, keys=self._client_keys(),
+                                     until=c.until_stage, from_stage=c.from_stage, force=c.force, fresh_ai=c.fresh_ai, keys=self._client_keys(),
                                      emit=lambda t, **kw: self.emit(t, job=job_id, re=c.id, **kw))
                 finally:
                     lock.release()
@@ -1443,6 +1443,7 @@ class Engine:
         except (OSError, ValueError):
             exported = None
         self.emit("review_data", re=c.id, project_dir=str(pdir), edit_sheet=sheet, exported=exported, **data,
+                  cut_ready=state.stages["decide"].status == "done",
                   ideas_stale=bool(original.ideas_key) and original.ideas_key != channel_style.ideas_stamp(),
                   warnings=sorted({w for st in state.stages.values() for w in st.warnings if isinstance(w, str)}))
 
@@ -1458,6 +1459,8 @@ class Engine:
             if self._job is not None and self._job[2].is_alive():
                 raise EngineError("E_BUSY")
         state = projects.load_state(pdir)
+        if state.stages["decide"].status != "done":           # the export run would re-decide first and set these edits aside
+            raise EngineError("E_INVALID_ARGUMENT", "הרצת ה-AI האחרונה לא הושלמה. יש להריץ מחדש את החלטות ה-AI לפני הייצוא", details={"reason": "decide_not_done"})
         rel = state.stages["transcribe"].artifacts.get("transcript")
         n_words = len(Transcript.model_validate_json(projects.resolve_path(pdir, rel).read_text(encoding="utf-8")).words) if rel else None
         review_data.write_overrides(projects.studio(pdir), c.review, self._decisions(pdir), state.stages["decide"].cache_key, n_words)

@@ -387,6 +387,7 @@ export type Type46 = "save_assets_map";
 export type V46 = number;
 export type YamlText2 = string;
 export type Force = boolean;
+export type FreshAi = boolean;
 export type FromStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
 export type Id48 = string | null;
 export type Job47 = string | null;
@@ -915,6 +916,7 @@ export interface SaveAssetsMap {
 }
 export interface StartJob {
   force?: Force;
+  fresh_ai?: FreshAi;
   from_stage?: FromStage;
   id?: Id48;
   job?: Job47;

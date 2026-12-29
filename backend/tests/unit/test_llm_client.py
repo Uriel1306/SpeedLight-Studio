@@ -132,6 +132,15 @@ def test_cache_hit_skips_the_provider_and_dump_has_no_key(tmp_path):
     assert Fake(['{"n":6}'], cache_dir=tmp_path).generate("s", "u2", Out).n == 6      # different prompt -> different key
 
 
+def test_a_fresh_client_skips_the_saved_reply_but_saves_the_new_one(tmp_path):
+    Fake(['{"n":5}'], cache_dir=tmp_path).generate("s", "u", Out)
+    fresh = Fake(['{"n":9}'], cache_dir=tmp_path)
+    fresh.fresh = True
+    assert fresh.generate("s", "u", Out).n == 9 and fresh.calls == 1
+    normal = Fake([], cache_dir=tmp_path)
+    assert normal.fresh is False and normal.generate("s", "u", Out).n == 9 and normal.calls == 0
+
+
 def test_corrupt_cache_entry_is_ignored(tmp_path):
     c = Fake(['{"n":5}'], cache_dir=tmp_path)
     c.generate("s", "u", Out)

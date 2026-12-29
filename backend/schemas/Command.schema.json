@@ -3377,6 +3377,11 @@
           "title": "Force",
           "type": "boolean"
         },
+        "fresh_ai": {
+          "default": false,
+          "title": "Fresh Ai",
+          "type": "boolean"
+        },
         "from_stage": {
           "anyOf": [
             {

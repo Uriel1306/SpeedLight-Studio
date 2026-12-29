@@ -71,6 +71,9 @@ def project(tmp_path):
     root.mkdir()
     pdir, _ = projects.create_project(root, "פרק")
     (pdir / ".studio" / "decisions.json").write_text(decisions().model_dump_json(), encoding="utf-8")
+    st = projects.load_state(pdir)
+    st.stages["decide"].status = "done"                             # a submission is accepted only for a finished cut
+    projects.save_state(pdir, st)
     return pdir
 
 
@@ -323,3 +326,29 @@ def test_review_key_changes_with_edges_and_titles(tmp_path):
     b = jobs.sha("review", rd.read_overrides(st, "k"))
     rd.write_overrides(st, {"short_titles": {"Short_01": "חדש"}}, with_alts(), "k", 600)
     assert len({a, b, jobs.sha("review", rd.read_overrides(st, "k"))}) == 3
+
+
+def test_a_restored_gap_follows_its_source_neighbour_in_a_custom_order():
+    keeps = [Keep(id=i, w_start=a, w_end=b, confidence="green") for i, a, b in (("K1", 10, 19), ("K2", 30, 39), ("K3", 60, 69))]
+    teaser = {"id": "T1", "w_start": 12, "w_end": 15, "start_s": 1.0, "end_s": 2.0, "angle_he": "", "quote_he": "", "reason_he": ""}
+    dec = Decisions(mode="auto", keeps=keeps, teaser_options=[teaser])
+    gap = lambda i, a, b: {"id": i, "w_start": a, "w_end": b}  # noqa: E731
+    first, mid, mid2 = gap("G01", 0, 9), gap("G02", 40, 49), gap("G03", 50, 59)
+    order = lambda ids, gaps, **kw: rd.apply(dec, {"order_ids": ids, "restore_gaps": gaps, **kw}).ordered_block_ids  # noqa: E731
+    assert order(["K1", "K2", "K3"], [mid]) == ["K1", "K2", "G02", "K3"]
+    assert order(["K3", "K2", "K1"], [mid2, mid]) == ["K3", "K2", "G02", "G03", "K1"]                  # neighbours stay in source order
+    assert order(["K2", "K3", "K1"], [mid], drop_keeps=["K2"]) == ["G02", "K3", "K1"]                  # a dropped keep still marks the place
+    assert order(["T1", "K2", "K1", "K3"], [first]) == ["T1", "G01", "K2", "K1", "K3"]                 # nothing before it: opens the body, after the teaser
+    assert order([], [mid]) == []
+
+
+@pytest.mark.parametrize("ov, human", [({}, False), ({"restore_gaps": ["G01"]}, True), ({"order_ids": ["K2", "K1", "K3"]}, True), ({"short_edges": {"Short_01": {"start": 152}}}, True)])
+def test_every_kind_of_edit_counts_as_a_human_review(tmp_path, ov, human):
+    from types import SimpleNamespace
+
+    from podcast_engine.pipeline import decide
+
+    rd.write_overrides(tmp_path, ov, decisions(), "dk", 600)
+    stages = {"decide": SimpleNamespace(cache_key="dk"), "review": SimpleNamespace(warnings=[])}
+    decide.run_review(SimpleNamespace(studio=tmp_path, state=SimpleNamespace(stages=stages), warn=lambda *a, **k: None, rel=str))
+    assert (stages["review"].warnings == []) is human

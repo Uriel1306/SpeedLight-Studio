@@ -342,6 +342,7 @@ class StartJob(Msg):
     until_stage: Literal["ingest", "transcribe", "decide", "review", "optimize", "export"] | None = None   # run up to and including this stage
     from_stage: Literal["ingest", "transcribe", "decide", "review", "optimize", "export"] | None = None
     force: bool = False                      # ignore cache keys
+    fresh_ai: bool = False                   # the explicit "re-run AI decisions" button: ask the model again instead of replaying saved `llm/` replies
 
 
 class SubmitReview(Msg):
@@ -616,6 +617,7 @@ class ReviewDataEv(Ev):
     unresolved_lines: int
     drift_sec: float
     source_duration_sec: float
+    cut_ready: bool = True            # `decide` finished: False = the last AI run was cancelled / failed, so these decisions cannot be exported
     warnings: list[str] = []          # stage warning codes worth showing next to the review (e.g. W_AUDIO_SYNC_LOW)
     cues: list[ReviewCue] = []        # transcript sentences: the UI builds the WebVTT subtitle overlay from them
     episode_title_ideas: list[str] = []

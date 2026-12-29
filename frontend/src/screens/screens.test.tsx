@@ -163,7 +163,7 @@ describe("Setup + KISS-5", () => {
     expect(screen.getByTestId("inherited").textContent).toContain("פרק 80");
     expect(useApp.getState().choices.mode).toBe("auto");
     expect(screen.getByTestId("readiness").textContent).toContain("🔴");                 // auto mode, no Gemini key
-    expect(screen.getByRole("button", { name: "התחלת עיבוד" })).toBeDisabled();
+    expect(within(screen.getByTestId("setup-actions")).getByRole("button", { name: "התחלת עיבוד" })).toBeDisabled();
   });
 
   it("goes green and starts the job with the chosen settings; names a missing asset when red", async () => {
@@ -173,10 +173,27 @@ describe("Setup + KISS-5", () => {
     await emit({ type: "project_scan", summary: summary() });
     act(() => useApp.setState({ keys: { gemini: true, anthropic: false } }));
     expect(screen.getByTestId("readiness").textContent).toBe("🟢 הכול מוכן להרצה");
-    fireEvent.click(screen.getByRole("button", { name: "התחלת עיבוד" }));
+    fireEvent.click(within(screen.getByTestId("setup-actions")).getByRole("button", { name: "התחלת עיבוד" }));
     await flush();
     expect(bridge.commands("start_job")).toEqual([expect.objectContaining({ project_dir: "C:/ws/פרק 81", mode: "auto", until_stage: "decide" })]);   // AI auto-edit, human review before the export
     expect(screen.getByRole("heading", { name: /מעבד/ })).toBeInTheDocument();
+  });
+
+  it("the start button is also last in the header (top-left in RTL): same label, same disabled state, same start", async () => {
+    await mountWithProject();
+    await act(async () => { await nav.open("C:/ws/פרק 81"); });
+    act(() => useApp.setState({ keys: { gemini: false, anthropic: false } }));
+    const both = () => screen.getAllByRole("button", { name: "התחלת עיבוד" });
+    expect(both()).toHaveLength(2);
+    both().forEach((b) => expect(b).toBeDisabled());
+    act(() => useApp.setState({ keys: { gemini: true, anthropic: false } }));
+    both().forEach((b) => expect(b).toBeEnabled());
+    const top = both().find((b) => !screen.getByTestId("setup-actions").contains(b))!;
+    expect(top.previousElementSibling!.textContent).toBe("חזרה לפרויקטים");
+    expect(top.nextElementSibling).toBeNull();
+    fireEvent.click(top);
+    await flush();
+    expect(bridge.commands("start_job")).toEqual([expect.objectContaining({ until_stage: "decide" })]);
   });
 
   it("is ONE flow: no mode, offline or pause-for-review controls, and Shorts on by default", async () => {
@@ -229,7 +246,7 @@ describe("Setup + KISS-5", () => {
     await emit({ type: "input_copy_progress", re: useApp.getState().inputCopy!.re, project_dir: "C:/ws/פרק 81", name: "הקלטה.mp4", copied_bytes: 50, total_bytes: 200 });
     expect(screen.getByTestId("copy-progress").textContent).toContain("הקלטה.mp4");
     expect(screen.getByTestId("copy-progress").textContent).toContain("25%");
-    expect(screen.getByRole("button", { name: "התחלת עיבוד" })).toBeDisabled();
+    expect(within(screen.getByTestId("setup-actions")).getByRole("button", { name: "התחלת עיבוד" })).toBeDisabled();
     await emit({ type: "input_copied", project_dir: "C:/ws/פרק 81", path: "input/הקלטה.mp4", already_inside: false, summary: summary({ inputs: [{ kind: "video", name: "הקלטה.mp4", path: "input/הקלטה.mp4", size: 200, mtime: 1, settled: true }] }) });
     expect(screen.queryByTestId("copy-progress")).toBeNull();
     expect(bridge.commands("select_inputs")).toEqual([expect.objectContaining({ video: ["input/הקלטה.mp4"] })]);
@@ -302,7 +319,7 @@ describe("Review: 4-metric strip + short rationale (KISS-2/4)", () => {
     expect(screen.queryByTestId("rationale-Short_01")).toBeNull();                           // the full episode is selected first
     fireEvent.click(screen.getByTestId("playlist-Short_01"));
     expect(screen.getByTestId("rationale-Short_01").textContent).toBe("פתיחה חזקה (ציון 90)");
-    fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
+    fireEvent.click(within(screen.getByTestId("review-actions")).getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
     await flush();
     expect(bridge.commands("submit_review")).toEqual([expect.objectContaining({ review: expect.objectContaining({ drop_keeps: ["K01"], drop_shorts: [] }) })]);
     expect(bridge.commands("start_job")).toHaveLength(0);                                   // nothing re-runs before the engine accepted the edits
@@ -408,7 +425,7 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
     await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
       keeps: [kp("K01", 0, 5, "green", []), kp("K02", 6, 9, "green", [])] });
     fireEvent.click(screen.getByLabelText("לכלול K01"));
-    const btn = screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" });
+    const btn = within(screen.getByTestId("review-actions")).getByRole("button", { name: "החלת השינויים וייצוא מחדש" });
     fireEvent.click(btn);
     fireEvent.click(btn);
     await flush();
@@ -455,7 +472,7 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
     await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
       keeps: [kp("K01", 0, 5, "green", [])] });
     fireEvent.click(screen.getByLabelText("לכלול K01"));
-    expect(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" })).toBeDisabled();
+    expect(within(screen.getByTestId("review-actions")).getByRole("button", { name: "החלת השינויים וייצוא מחדש" })).toBeDisabled();
   });
 
   it("review_data and previews of another project / an older request are ignored", async () => {
@@ -518,7 +535,7 @@ describe("Critic regressions (privacy truth, error surfacing, stale replies)", (
     expect(bridge.commands("get_review").length).toBeGreaterThan(0);
     await emit({ type: "review_data", drop_keeps: [], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [],
       keeps: [kp("K01", 0, 5, "green", [])] });
-    fireEvent.click(screen.getByRole("button", { name: "אשר וייצא סופית" }));
+    fireEvent.click(within(screen.getByTestId("review-actions")).getByRole("button", { name: "אשר וייצא סופית" }));
     await flush();
     await emit({ type: "ack", re: bridge.commands("submit_review")[0]!["id"] });
     await flush();
@@ -633,7 +650,7 @@ describe("Review editing: word nudges, alternatives, Short titles", () => {
     expect(screen.getByTestId("dur-K01").textContent).toContain("4.9");
     fireEvent.click(screen.getByLabelText("התחלה מילה קדימה K02"));
     expect(screen.getByTestId("dur-K02").textContent).toContain("2.9");
-    fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
+    fireEvent.click(within(screen.getByTestId("review-actions")).getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
     await flush();
     const sub = bridge.commands("submit_review")[0]!["review"] as Record<string, unknown>;
     expect(sub["edges"]).toEqual({ K01: { start: 0, end: 49 }, K02: { start: 61, end: 90 } });
@@ -650,18 +667,18 @@ describe("Review editing: word nudges, alternatives, Short titles", () => {
     const alt = [{ edge: "start", w: 0, t: 0, score: 88, current: true }, { edge: "start", w: 200, t: 20, score: 80, current: false }];
     await openReview([kp("K01", 0, 5, "yellow", [], alt)]);
     fireEvent.change(screen.getByLabelText("חלופות התחלה K01"), { target: { value: "200" } });
-    fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
+    fireEvent.click(within(screen.getByTestId("review-actions")).getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
     await flush();
     expect(((bridge.commands("submit_review")[0]!["review"] as Record<string, unknown>)["edges"] as Record<string, { start: number }>)["K01"]!.start).toBe(200);
   });
 
   it("Short titles are editable and submitted; unchanged state does not enable submit", async () => {
     await openReview([kp("K01", 0, 5)], [{ id: "Short_01", title_he: "הוק", virality: 90, start_sec: 0, end_sec: 5, fit: "in_range", rationale_line: "x" }]);
-    expect(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" })).toBeDisabled();
+    expect(within(screen.getByTestId("review-actions")).getByRole("button", { name: "החלת השינויים וייצוא מחדש" })).toBeDisabled();
     fireEvent.click(screen.getByTestId("playlist-Short_01"));
     fireEvent.change(screen.getByLabelText("כותרת Short_01"), { target: { value: "כותרת חדשה" } });
     expect(screen.getByTestId("playlist-Short_01").textContent).toContain("כותרת חדשה");      // the playlist follows the edit
-    fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
+    fireEvent.click(within(screen.getByTestId("review-actions")).getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
     await flush();
     expect((bridge.commands("submit_review")[0]!["review"] as Record<string, unknown>)["short_titles"]).toEqual({ Short_01: "כותרת חדשה" });
   });
@@ -672,7 +689,7 @@ describe("Review editing: word nudges, alternatives, Short titles", () => {
     await emit({ type: "review_data", drop_keeps: ["K02"], drop_shorts: [], project_dir: "C:/ws/פרק 81", source_duration_sec: 100, unresolved_lines: 0, drift_sec: 0, chapters: [], markers: [], sponsor_blocks: [], shorts: [], keeps: [kp("K01", 0, 5), kp("K02", 6, 9)] });
     expect((screen.getByLabelText("לכלול K02") as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByLabelText("לכלול K02"));
-    fireEvent.click(screen.getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
+    fireEvent.click(within(screen.getByTestId("review-actions")).getByRole("button", { name: "החלת השינויים וייצוא מחדש" }));
     await flush();
     expect((bridge.commands("submit_review")[0]!["review"] as Record<string, unknown>)["drop_keeps"]).toEqual([]);
   });
@@ -1339,7 +1356,7 @@ describe("More Shorts for a finished episode (M17)", () => {
       await mountWithProject();
       await act(async () => { await nav.open("C:/ws/פרק 81"); });
       act(() => useApp.setState({ keys: { gemini: true, anthropic: false } }));
-      fireEvent.click(screen.getByRole("button", { name: "התחלת עיבוד" }));
+      fireEvent.click(within(screen.getByTestId("setup-actions")).getByRole("button", { name: "התחלת עיבוד" }));
       await flush();
       await emit({ type: "job_accepted", job: "j1", stages: ["ingest", "transcribe", "decide", "review", "optimize", "export"], memory_tier: "standard", warnings: [] });
       await emit({ type: "error", job: "j1", stage: "decide", code: "E_API_DAILY_QUOTA", he_message: "מכסת ה-AI היומית נוצלה", retryable: true, details: {} });
@@ -1371,7 +1388,7 @@ describe("More Shorts for a finished episode (M17)", () => {
       await mountWithProject();
       await act(async () => { await nav.open("C:/ws/פרק 81"); });
       act(() => useApp.setState({ keys: { gemini: true, anthropic: false } }));
-      fireEvent.click(screen.getByRole("button", { name: "התחלת עיבוד" }));
+      fireEvent.click(within(screen.getByTestId("setup-actions")).getByRole("button", { name: "התחלת עיבוד" }));
       await flush();
       await emit({ type: "job_accepted", job: "j2", stages: ["ingest", "transcribe", "decide", "review", "optimize", "export"], memory_tier: "standard", warnings: [] });
       await emit({ type: "error", job: "j2", stage: "decide", code: "E_API_DAILY_QUOTA", he_message: "מכסת ה-AI היומית נוצלה", retryable: true, details: {} });

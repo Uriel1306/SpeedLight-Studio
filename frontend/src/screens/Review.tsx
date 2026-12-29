@@ -77,6 +77,8 @@ export function Review() {
   const { currentDir, projects, metrics, review, preview, submitting, pausedForReview, lastError } = useApp();
   const p = projects.find((x) => x.dir === currentDir) ?? null;
   const m = currentDir ? metrics[currentDir] ?? null : null;
+  const exportIsFresh = p?.stage === "done";                                       // the engine reports "done" only while stages.export.status === "done"
+  const staleExport = !!p && !exportIsFresh && (!!m || p.outputs.some((o) => o.kind === "master" || o.kind === "short"));      // files / numbers of an earlier cut
   const [moreOpen, setMoreOpen] = useState(false);
   const [dropKeeps, setDropKeeps] = useState<Set<string>>(new Set());
   const [dropShorts, setDropShorts] = useState<Set<string>>(new Set());
@@ -108,12 +110,15 @@ export function Review() {
     setTitles({});
     setRestoreGaps(new Set(review?.restore_gaps ?? []));
     setShortEdits((review?.short_edges ?? {}) as ShortEdits);
+  }, [review]);
+  const orderFromExport = exportIsFresh && !pausedForReview;
+  useEffect(() => {                                   // the saved order wins; what the master was rendered with counts only while that master is current
     const saved = review?.order_ids ?? [];
     const ex = review?.exported as { order?: string } | null | undefined;          // what the current master was really rendered with
     const teaserIds = ((review?.teaser_options ?? []) as unknown as { id: string }[]).map((t) => t.id);
-    setOrderMode(ex?.order === "ai" || ex?.order === "chrono" ? ex.order : saved.length ? "ai" : "chrono");
+    setOrderMode(orderFromExport && (ex?.order === "ai" || ex?.order === "chrono") ? ex.order : saved.length ? "ai" : "chrono");
     setOrder(saved.length ? saved : (review?.suggested_order ?? []).filter((id) => !teaserIds.includes(id)));      // no teaser unless the editor picks one
-  }, [review]);
+  }, [review, orderFromExport]);
   useEffect(() => {
     if (!preview) return setPreviewSrc(null);
     void engine.fileUrl(preview.path).then(setPreviewSrc).catch(() => setPreviewSrc(null));
@@ -129,13 +134,16 @@ export function Review() {
   const teaserId = tIds.includes(normOrder[0] ?? "") ? normOrder[0]! : null;
   const pickTeaser = (id: string | null) => setOrder([...(id ? [id] : []), ...normOrder.filter((x) => !tIds.includes(x))]);
   const roleOf = (id: string) => ((review?.reordered_blocks ?? []) as unknown as { block_id: string; role: string }[]).find((b) => b.block_id === id)?.role;
+  const aiKeepIds = useMemo(() => normOrder.filter((id) => !tIds.includes(id)), [normOrder, tIds]);
   const rows = useMemo<Row[]>(() => {
     const byId = new Map(all.map((k) => [k.id, k]));
+    const restoredAfter = (id: string | null) => gaps.filter((g) => restoreGaps.has(g.id) && (all.filter((k) => k.w_start < g.w_start).at(-1)?.id ?? null) === id)      // the engine places them the same way
+      .map((g) => ({ kind: "gap" as const, g, t: g.start_sec }));
     const base: Omit<Row, "n">[] = orderMode === "ai"
-      ? normOrder.flatMap((id) => { const k = byId.get(id); return k ? [{ kind: "keep" as const, k, t: k.start_sec }] : []; })
+      ? [...restoredAfter(null), ...aiKeepIds.flatMap((id) => { const k = byId.get(id); return k ? [{ kind: "keep" as const, k, t: k.start_sec }, ...restoredAfter(id)] : []; })]
       : [...all.map((k) => ({ kind: "keep" as const, k, t: k.start_sec })), ...gaps.map((g) => ({ kind: "gap" as const, g, t: g.start_sec }))].sort((a, b) => a.t - b.t);
     return (base.map((r, i) => ({ ...r, n: i + 1 })) as Row[]).filter((r) => !onlyFlagged || (r.kind === "keep" && r.k.confidence !== "green"));
-  }, [all, gaps, orderMode, normOrder, onlyFlagged]);
+  }, [all, gaps, orderMode, aiKeepIds, onlyFlagged, restoreGaps]);
   const playFull = () => {                                                    // the rendered master from 0:00, or a source preview while it is not exported yet
     if (fileOf(p, FULL)) { select(FULL); setFileSeek({ t: 0, n: (fileSeek?.n ?? 0) + 1 }); }
     else { setSel(FULL); setSelKeep(null); playSource(0, Math.min(tlDuration, 120), false); }
@@ -143,7 +151,7 @@ export function Review() {
   const snippetAt = (t: number) => cueTextAt(t).split(/\s+/).filter(Boolean).slice(0, 10).join(" ");
   const cueTextAt = (t: number) => (review?.cues ?? []).find((c) => c.start <= t + 0.01 && c.end > t)?.text ?? "";
   const moveBlock = (id: string, d: -1 | 1) => setOrder(() => {
-    const cur = normOrder.filter((x) => !tIds.includes(x));                    // the teaser always stays first
+    const cur = [...aiKeepIds];                                                // the teaser always stays first
     const i = cur.indexOf(id);
     const j = i + d;
     if (i < 0 || j < 0 || j >= cur.length) return normOrder;
@@ -182,7 +190,7 @@ export function Review() {
     setSel(id);
     setFileSeek(null);
     setSelKeep(null);
-    const f = fileOf(p, id);
+    const f = id === FULL || exportIsFresh ? fileOf(p, id) : null;                // a stale Short_NN.mp4 belongs to another cut: play the source
     const s = shorts.find((x) => x.id === id);
     if (f) setStage({ kind: "file", ...f, label: id === FULL ? "הפודקאסט המלא" : id });
     else if (s?.segments?.length) playSource(s.segments[0]!.start, s.segments[0]!.end, false);      // a stitched Short has no single source range: its opening piece
@@ -235,7 +243,7 @@ export function Review() {
   const playKeep = (id: string) => { const k = tlKeeps.find((x) => x.id === id); if (k) { setSelKeep(id); playSource(k.start, k.end, false); } };
   useEffect(() => { if (selKeep) document.querySelector(`[data-keep="${selKeep}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [selKeep]);
   const allDropped = !!review && review.keeps.length > 0 && review.keeps.every((k) => dropKeeps.has(k.id)) && restoreGaps.size === 0;
-  const strip = m ? metricStrip(m) : null;
+  const strip = m && exportIsFresh ? metricStrip(m) : null;
   const canMore = !!p && p.stage === "done" && p.outputs.some((o) => o.kind === "master");
   const exportedView = !!p && !pausedForReview && p.outputs.some((o) => o.kind === "master");                    // the finished Results view
   const exportedInfo = (review?.exported ?? null) as { order: string; teaser: string | null } | null;
@@ -254,8 +262,16 @@ export function Review() {
   }
   const activeTeaser = orderMode === "ai" && teaserId ? teasers.find((t) => t.id === teaserId) ?? null : null;
   const activeTeaserSec = activeTeaser ? Math.max(0, activeTeaser.end_sec - activeTeaser.start_sec) : 0;
-  const fullSec = !dirty && exportedView && m ? m.clean_duration_sec : totalSec + uncutPauseSec + activeTeaserSec;
+  const fullSec = !dirty && exportedView && exportIsFresh && m ? m.clean_duration_sec : totalSec + uncutPauseSec + activeTeaserSec;
   const projectThumb = p?.thumbnail_path ? inProject(p.dir, p.thumbnail_path) : null;
+
+  const cutReady = review?.cut_ready !== false;                                   // false = the last AI run did not finish: these decisions cannot be exported
+  const needsExport = pausedForReview || dirty || staleExport;
+  const exportButton = (glow: boolean) => (                                       // rendered twice: header end + bottom bar (the glow stays at the bottom only)
+    <Button glow={glow && cutReady && needsExport} disabled={!review || !cutReady || !needsExport || submitting || allDropped} onClick={submit}>
+      {pausedForReview ? "אשר וייצא סופית" : "החלת השינויים וייצוא מחדש"}
+    </Button>
+  );
 
   let player: React.ReactNode;
   if (stage?.kind === "file") {
@@ -284,12 +300,14 @@ export function Review() {
             </Badge>
           )}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {review && !submitting && <Button variant="ghost" onClick={() => void actions.rerunDecide()}>הרץ מחדש החלטות AI</Button>}
           {canMore && <Button variant="ghost" onClick={() => setMoreOpen(true)}>הפק שורטס נוספים</Button>}
           <Button variant="ghost" onClick={() => nav.go("hub")}>חזרה לפרויקטים</Button>
+          {exportButton(false)}
         </div>
       </header>
+      {(staleExport || !cutReady) && <p role="status" dir="rtl" data-testid="stale-export" className="rounded-lg bg-yellow-500/10 p-3 text-sm text-yellow-200 ring-1 ring-inset ring-yellow-400/20">{cutReady ? "גרסה קודמת — יש לייצא מחדש כדי לראות את התוצאה העדכנית" : "הרצת ה-AI האחרונה לא הושלמה — יש ללחוץ על «הרץ מחדש החלטות AI» לפני הייצוא"}</p>}
       {moreOpen && p && <MoreShortsPanel p={p} onClose={() => setMoreOpen(false)} />}
       {canMore && review && !(review.episode_title_ideas?.length || review.youtube_description || review.shorts.some((s) => (s.title_ideas ?? []).length)) && (
         <div data-testid="titles-missing" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-brand-500/10 p-3 text-sm text-slate-200 ring-1 ring-inset ring-brand-400/20">
@@ -446,6 +464,7 @@ export function Review() {
                     }
                     const k = row.k;
                     const idx = all.indexOf(k);
+                    const at = aiKeepIds.indexOf(k.id);                        // place among the keeps: restored gaps take rows too
                     const dur = durationOf(k, edits);
                     const sT = timeOf(k, "start", wordOf(k, "start", edits)) ?? k.start_sec;
                     const eT = timeOf(k, "end", wordOf(k, "end", edits)) ?? k.end_sec;
@@ -468,13 +487,13 @@ export function Review() {
                           <Bidi mono>{formatClock(sT)} – {formatClock(eT)}</Bidi>
                           <span data-testid={`dur-${k.id}`} className="text-[12px] text-slate-400">{dur === null ? "" : <><Bidi mono>{dur.toFixed(1)}</Bidi> ש׳</>}</span>
                           <span data-testid={`snippet-${k.id}`} className="flex-1 truncate text-slate-400" dir="auto">{snippetAt(k.start_sec) || k.block_reason}{k.tags.length ? ` · ${k.tags.map((t) => TAG_HE[t] ?? t).join(" · ")}` : ""}</span>
-                          {orderMode === "ai" && idx !== row.n - 1 && <Badge tone="warn">הוזז מ-<Bidi mono>{formatClock(k.start_sec)}</Bidi></Badge>}
+                          {orderMode === "ai" && idx !== at && <Badge tone="warn">הוזז מ-<Bidi mono>{formatClock(k.start_sec)}</Bidi></Badge>}
                           <button className="text-brand-400 hover:underline" aria-label={`נגן ${k.id}`} onClick={go}>נגן</button>
                           <label className="flex items-center gap-1"><input type="checkbox" aria-label={`לכלול ${k.id}`} checked={!dropKeeps.has(k.id)} onChange={() => toggle(dropKeeps, k.id, setDropKeeps)} /></label>
                           {orderMode === "ai" && (
                             <span className="flex gap-0.5">
-                              <button type="button" aria-label={`הזז למעלה ${k.id}`} disabled={row.n === 1} onClick={() => moveBlock(k.id, -1)} className="rounded bg-ink-800 px-1.5 text-[12px] disabled:opacity-30">↑</button>
-                              <button type="button" aria-label={`הזז למטה ${k.id}`} disabled={row.n === rows.length} onClick={() => moveBlock(k.id, 1)} className="rounded bg-ink-800 px-1.5 text-[12px] disabled:opacity-30">↓</button>
+                              <button type="button" aria-label={`הזז למעלה ${k.id}`} disabled={at === 0} onClick={() => moveBlock(k.id, -1)} className="rounded bg-ink-800 px-1.5 text-[12px] disabled:opacity-30">↑</button>
+                              <button type="button" aria-label={`הזז למטה ${k.id}`} disabled={at === aiKeepIds.length - 1} onClick={() => moveBlock(k.id, 1)} className="rounded bg-ink-800 px-1.5 text-[12px] disabled:opacity-30">↓</button>
                             </span>
                           )}
                         </div>
@@ -513,13 +532,11 @@ export function Review() {
             <div className="min-w-0 space-y-1 text-[12px]">
               {review && review.unresolved_lines > 0 && <p className="text-yellow-200">⚠ {review.unresolved_lines} שורות בדוח לא הותאמו לתמלול. {codeText("W_ANCHORS_NEED_REVIEW")}</p>}
               {allDropped && <p role="alert" className="text-red-300">לא ניתן להסיר את כל הקטעים.</p>}
-              {!allDropped && <p className="text-slate-500">{pausedForReview ? "בדקו את העריכה ואשרו כדי לייצא את הפודקאסט המלא ואת השורטס." : dirty ? "יש שינויים שלא יוצאו עדיין." : "הכול מיוצא ומעודכן."}</p>}
+              {!allDropped && <p className="text-slate-500">{pausedForReview ? "בדקו את העריכה ואשרו כדי לייצא את הפודקאסט המלא ואת השורטס." : dirty ? "יש שינויים שלא יוצאו עדיין." : exportIsFresh ? "הכול מיוצא ומעודכן." : null}</p>}
             </div>
             <div className="flex flex-wrap gap-2">
               {canMore && <Button variant="ghost" onClick={() => setMoreOpen(true)}>הפק שורטס נוספים</Button>}
-              <Button glow={pausedForReview || dirty} disabled={(!dirty && !pausedForReview) || submitting || allDropped} onClick={submit}>
-                {pausedForReview ? "אשר וייצא סופית" : "החלת השינויים וייצוא מחדש"}
-              </Button>
+              {exportButton(true)}
             </div>
           </div>
         </div>
@@ -538,13 +555,13 @@ export function Review() {
             <ul className="space-y-0.5 overflow-auto p-2">
               <PlaylistRow id="full" active={sel === FULL} thumb={projectThumb} alt="הפודקאסט המלא" sec={fullSec} onClick={() => select(FULL)}
                            title="הפודקאסט המלא (ערוך)"
-                           badge={<>{p?.outputs.some((o) => o.kind === "master") ? <Badge tone="ok">מוכן</Badge> : <Badge tone="warn">ממתין לאישור</Badge>}<Badge>{review.keeps.length} קטעים</Badge></>} />
+                           badge={<>{p?.outputs.some((o) => o.kind === "master") ? (exportIsFresh ? <Badge tone="ok">מוכן</Badge> : <Badge tone="warn">גרסה קודמת</Badge>) : <Badge tone="warn">ממתין לאישור</Badge>}<Badge>{review.keeps.length} קטעים</Badge></>} />
               {shorts.length > 0 && <li className="px-2 pb-1 pt-3 text-[11px] font-medium text-slate-500">שורטס</li>}
               {shorts.map((s) => (
                 <PlaylistRow key={s.id} id={s.id} active={sel === s.id} thumb={s.thumbnail_path && p ? inProject(p.dir, s.thumbnail_path) : null} alt={titles[s.id] ?? s.title_he}
                              sec={s.segments?.length ? s.play_sec ?? 0 : shortTime(s, "end") - shortTime(s, "start")} dim={dropShorts.has(s.id)} onClick={() => select(s.id)}
                              title={(titles[s.id] ?? s.title_he) || s.id}
-                             badge={<><Badge tone={s.virality >= 80 ? "ok" : "info"}>ציון <Bidi>{s.virality}</Bidi></Badge>{fileOf(p, s.id) ? <Badge>מוכן</Badge> : null}{dropShorts.has(s.id) && <Badge tone="warn">לא ייוצא</Badge>}</>} />
+                             badge={<><Badge tone={s.virality >= 80 ? "ok" : "info"}>ציון <Bidi>{s.virality}</Bidi></Badge>{exportIsFresh && fileOf(p, s.id) ? <Badge>מוכן</Badge> : null}{dropShorts.has(s.id) && <Badge tone="warn">לא ייוצא</Badge>}</>} />
               ))}
             </ul>
           )}

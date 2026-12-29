@@ -87,6 +87,17 @@ def test_a_failed_scan_is_kept_for_review_and_tried_again_but_a_good_one_is_not(
     assert len(cues.ensure(ctx).scene_cuts) == 1 and len(cues.ensure(ctx).scene_cuts) == 1 and len(runs) == 2
 
 
+@pytest.mark.parametrize("content", [None, "{broken"])
+def test_unreadable_media_info_is_reported_not_silent(tmp_path, content):
+    ctx, warned = _ctx(tmp_path)
+    ctx.abs = lambda p: tmp_path / p
+    if content is not None:
+        (tmp_path / "media_info.json").write_text(content, encoding="utf-8")
+    ctx.state.stages = {"ingest": SimpleNamespace(artifacts={"media_info": "media_info.json"}, warnings=[]), "decide": SimpleNamespace(warnings=[])}
+    assert cues.ensure(ctx).scene_cuts == []
+    assert warned == ["W_CUES_FAILED"] and ctx.state.stages["decide"].warnings == ["W_CUES_FAILED"]
+
+
 def test_cancel_is_not_swallowed(tmp_path, monkeypatch):
     ctx, _ = _ctx(tmp_path)
 

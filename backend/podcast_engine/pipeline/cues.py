@@ -217,7 +217,10 @@ def ensure(ctx) -> Cues:
         info = load_media_info(ctx)
         video = ctx.abs(master_video(ctx, info))
         fps = info.video.fps_num / info.video.fps_den if info.video else 0.0
-    except (EngineError, OSError, ValueError, KeyError):
+    except (EngineError, OSError, ValueError, KeyError) as e:
+        log("decide", "media info unreadable: no visual/audio cues", level="WARN", exc=e)
+        ctx.state.stages["decide"].warnings.append("W_CUES_FAILED")
+        ctx.warn("W_CUES_FAILED")
         return Cues()
     try:
         want = _thresholds(ctx)

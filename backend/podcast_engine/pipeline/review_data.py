@@ -9,13 +9,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..core.atomic import write_json_atomic
+from ..core.atomic import replace_with_retry, write_json_atomic
 from ..core.errors import EngineError
 from ..intelligence import channel_style, rationale
 from ..models.timeline import Decisions, Keep, Provenance
 from ..models.transcript import Transcript
 
 OVERRIDES = "review_overrides.json"
+OVERRIDES_ARCHIVE = "review_overrides.prev.json"      # edits of the previous decisions: kept for reference, never applied
 MAX_IDS = 5000
 MAX_NUDGE_WORDS = 30          # how far a boundary may sit from the engine's own choice (or an offered alternative)
 CTX_WORDS = 5                 # word boundaries offered on each side of an edge in the UI
@@ -60,6 +61,15 @@ def _raw(studio: Path) -> dict:
 def has_stale_overrides(studio: Path, decide_key: str | None) -> bool:
     raw = _raw(studio)
     return bool(raw) and decide_key is not None and raw.get("decide_key") != decide_key and any(raw.get(k) for k in EMPTY)
+
+
+def archive_overrides(studio: Path) -> bool:
+    """Set the saved edits aside: their ids (K03, Short_01) belong to decisions that were just replaced. -> whether there were any."""
+    try:
+        replace_with_retry(overrides_path(studio), studio / OVERRIDES_ARCHIVE)
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def read_overrides(studio: Path, decide_key: str | None = None) -> dict:
@@ -272,10 +282,15 @@ def apply(dec: Decisions, overrides: dict, *, drops: bool = True) -> Decisions:
         inserts.append(i)
     upd: dict = {"keeps": keeps, "inserts": inserts, "shorts": [s for s in dec.shorts if s["id"] not in ds]}
     if order:                                             # the human's block order; blocks they did not place follow in chronological order
-        have = [k.id for k in keeps]
-        valid = set(have) | {t["id"] for t in dec.teaser_options}
-        listed = [i for i in order if i in valid]
-        upd["ordered_block_ids"] = listed + [i for i in have if i not in set(listed)]
+        teasers, back = {t["id"] for t in dec.teaser_options}, {g["id"] for g in rg}
+        chron = [k.id for k in sorted([*dec.keeps, *[k for k in keeps if k.id in back]], key=lambda k: k.w_start)]
+        seq = [i for i in order if i in teasers or (i in chron and i not in back)]
+        seq += [i for i in chron if i not in back and i not in seq]
+        for n, i in enumerate(chron):                     # a restored stretch follows whatever precedes it in the source (even a dropped keep); the opening one plays first
+            if i in back:
+                seq.insert(seq.index(chron[n - 1]) + 1 if n else int(seq[:1] != [] and seq[0] in teasers), i)
+        valid = {k.id for k in keeps} | teasers
+        upd["ordered_block_ids"] = [i for i in seq if i in valid]
     return dec.model_copy(update=upd)
 
 

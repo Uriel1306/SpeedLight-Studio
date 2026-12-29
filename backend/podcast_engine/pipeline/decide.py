@@ -120,6 +120,16 @@ def build_decisions(res: ExecResult, words: list[Word], amap, mode_label: str = 
     return dec, warnings
 
 
+def _retire_old_edits(ctx: jobs.JobContext) -> None:
+    """Call right after a new decisions.json is on disk. A forced re-run usually keeps the same `decide_key`, so the key alone cannot tell that the
+    saved edits belong to the previous cut. An unforced run (e.g. a retry) retires them too when the key still matches."""
+    from . import review_data
+
+    forced = ctx.force or ctx.force_from <= jobs.STAGES.index("decide")
+    if forced or not review_data.has_stale_overrides(ctx.studio, ctx.state.stages["decide"].cache_key):
+        review_data.archive_overrides(ctx.studio)
+
+
 def run_decide(ctx: jobs.JobContext) -> dict[str, str]:
     if ctx.state.mode == "auto":
         return run_auto(ctx)
@@ -152,6 +162,7 @@ def run_decide(ctx: jobs.JobContext) -> dict[str, str]:
         ctx.warn(w, **counts) if w == "W_ANCHORS_NEED_REVIEW" else ctx.warn(w)
     out = ctx.studio / "decisions.json"
     write_json_atomic(out, json.loads(dec.model_dump_json()))
+    _retire_old_edits(ctx)
     return {"decisions": ctx.rel(out)}
 
 
@@ -201,6 +212,7 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
     out = ctx.studio / "decisions.json"
     dec = Decisions.model_validate_json(dec.model_dump_json())        # `model_copy` skips validation: never store a file the next stage cannot read
     write_json_atomic(out, json.loads(dec.model_dump_json()))
+    _retire_old_edits(ctx)
     shorts_stills(ctx, tr, dec.shorts, prune=True)
     return {"decisions": ctx.rel(out)}
 
@@ -237,7 +249,7 @@ def run_review(ctx: jobs.JobContext) -> dict[str, str]:
     ov = review_data.read_overrides(ctx.studio, dk)
     if review_data.has_stale_overrides(ctx.studio, dk):
         ctx.warn("W_REVIEW_OVERRIDES_STALE")
-    human = any(ov[k] for k in ("drop_keeps", "drop_shorts", "edges", "short_titles"))
+    human = any(ov.values())
     write_json_atomic(out, {"schema_version": 1, "auto_approved": not human, "overrides": ov}, keep_bak=False)
     if not human:
         ctx.state.stages["review"].warnings.append("W_REVIEW_AUTO_APPROVED")
