@@ -11,7 +11,7 @@ from podcast_engine.intelligence import auto_edit as ae
 from podcast_engine.models.persona import Persona
 from podcast_engine.models.transcript import Sentence, Transcript, Word
 
-EXAMPLE = Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml"
+EXAMPLE = Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml"
 WPS, STEP, N = 5, 0.5, 600
 
 

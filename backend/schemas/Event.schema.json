@@ -3749,6 +3749,16 @@
           "title": "Scope",
           "type": "string"
         },
+        "source": {
+          "default": "saved",
+          "enum": [
+            "saved",
+            "local_default",
+            "neutral"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
         "ts": {
           "anyOf": [
             {

@@ -44,7 +44,7 @@ _BLOCK_HINTS = ("403", "429", "forbidden", "blocked", "captcha", "login", "sign 
 
 
 def lib_dir() -> Path:
-    return paths.app_dirs().profiles / LIB_NAME
+    return paths.profile_dir() / LIB_NAME
 
 
 def item_dir(short_id: str) -> Path:

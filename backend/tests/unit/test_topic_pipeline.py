@@ -175,7 +175,9 @@ def test_each_stage_sees_only_its_own_guidance(monkeypatch):
     cl = Client(TopicMap=topics(t, [0, 15, 30, 45, 60]))
     tp.run(t, p, cl)
     s = {n: sys for n, sys, _ in cl.prompts}
-    assert "editor_thinking_playbook" in s["TopicMap"] and "youtube_style_guide" not in s["TopicMap"] and "LONGFORM" not in s["TopicMap"]
+    for long_stage in ("TopicMap", "EpisodeCut"):                       # nothing learned from TikTok reaches the long episode
+        assert "youtube_style_guide" in s[long_stage] and "editor_thinking_playbook" not in s[long_stage] and "tiktok" not in s[long_stage]
+    assert "LONGFORM" not in s["TopicMap"] and "editor_thinking_playbook" in s["ReelPlan"]
     assert "youtube_style_guide" in s["EpisodeCut"] and "LONGFORM" in s["EpisodeCut"] and "SHORTFORM" not in s["EpisodeCut"] and "tiktok" not in s["EpisodeCut"]
     assert "tiktok_shorts_insights" in s["ReelPlan"] and "SHORTFORM" in s["ReelPlan"] and "LONGFORM" not in s["ReelPlan"] and "youtube_style_guide" not in s["ReelPlan"]
 

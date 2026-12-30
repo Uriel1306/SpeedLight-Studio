@@ -51,7 +51,7 @@ class Pads(Model):
 class Cleanup(Model):
     max_silence_ms: int = 700
     target_pause_ms: int = 250
-    filler_words: list[str] = []
+    filler_words: list[str] = []                   # the Hebrew ones are listed in the neutral profile; a non-empty default would outdate the cuts of a persona without this key
     filler_policy: Literal["keep", "trim_isolated", "trim_all"] = "trim_isolated"
     remove_retakes: bool = True
     remove_tangents: bool = True                   # dry small talk (e.g. the warm-up before the first topic); every removal stays restorable in Review
@@ -230,7 +230,26 @@ EDITABLE_PERSONA_FIELDS = {"editor_prompt", "audience", "pacing", "red_lines", "
                            "cleanup.max_silence_ms", "cleanup.target_pause_ms", "cleanup.remove_tangents",
                            "shorts.overlap_dedup_threshold", "shorts.min_duration_sec", "shorts.max_duration_sec", "shorts.min_count", "shorts.max_count",
                            "shorts.episode_title_ideas_count", "shorts.short_title_ideas_count",
+                           "episode.mode", "episode.min_minutes", "episode.max_minutes", "show.name", "sponsors",
                            "asr.beam_size", "asr.hotwords"}
+
+
+def _patch_sponsors(old, names) -> list:
+    """Names from the form -> sponsor entries. A sponsor whose name is unchanged keeps its own entry (hand-written terms, policy)."""
+    def norm(n) -> str:
+        return " ".join(n.split())[:80] if isinstance(n, str) else ""
+
+    have = {norm(s.get("name")): s for s in (old or []) if isinstance(s, dict)}
+    clean = [n for n in dict.fromkeys(map(norm, names)) if n]
+    return [have.get(n) or {"name": n, "terms": [n]} for n in clean][:40]
+
+
+def _fit_target(doc: dict) -> None:
+    """The form has a range only: a target outside the new range moves to its middle (the same rule as `auto_edit.effective`)."""
+    ep, d = doc["episode"], Episode()
+    lo, hi, t = (ep.get(k, getattr(d, k)) for k in ("min_minutes", "max_minutes", "target_minutes"))
+    if all(isinstance(x, (int, float)) for x in (lo, hi, t)) and lo <= hi and not lo <= t <= hi:
+        ep["target_minutes"] = (lo + hi) / 2
 
 
 def patch_persona_text(text: str, fields: dict) -> str:
@@ -253,6 +272,11 @@ def patch_persona_text(text: str, fields: dict) -> str:
             text_ = chr(10).join(lines_).strip()
             doc[dotted] = LiteralScalarString(text_[: EDITOR_PROMPT_MAX - 1] + chr(10)) if text_ else ''
             continue
+        if dotted == "sponsors":
+            if not isinstance(value, list):
+                raise ValueError("sponsors must be a list of names")
+            doc["sponsors"] = _patch_sponsors(doc.get("sponsors"), value)
+            continue
         if dotted.endswith(("red_lines", "hook_rules", "conventions", "hotwords")):
             value = [str(v).strip() for v in (value or []) if str(v).strip()][:40]
         elif isinstance(value, str):
@@ -264,6 +288,8 @@ def patch_persona_text(text: str, fields: dict) -> str:
                 node[part] = {}
             node = node[part]
         node[leaf] = value
+    if any(k.startswith("episode.") for k in fields):
+        _fit_target(doc)
     buf = io.StringIO()
     y.dump(doc, buf)
     return buf.getvalue()
@@ -326,8 +352,8 @@ def validate_persona_text(text: str, min_fps: float = MIN_FPS_FOR_CHECKS) -> tup
 
 
 def default_editor_prompt() -> str:
-    """The shipped editorial prompt ("למי אכפת"): the `editor_prompt` of the bundled default persona (the "restore default" button)."""
+    """What "restore default" brings back: the prompt of this machine's local default profile, else the neutral bundled one."""
     from ..core import paths
 
-    doc = YAML().load((paths.bundled_profiles_dir() / "editorial_persona.example.yaml").read_text(encoding="utf-8-sig")) or {}
+    doc = YAML().load(paths.default_profile_file("editorial_persona.yaml").read_text(encoding="utf-8-sig")) or {}
     return str(doc.get("editor_prompt") or "").strip()

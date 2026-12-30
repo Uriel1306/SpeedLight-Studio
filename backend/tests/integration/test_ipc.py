@@ -1,9 +1,12 @@
 import time
+from pathlib import Path
 
 import psutil
 import pytest
 
 from .ipc_client import EngineProc
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
 @pytest.fixture
@@ -58,14 +61,22 @@ def test_init_reports_hardware_and_keys_never_echoed(engine):
 def test_persona_and_assets_roundtrip(engine, tmp_path):
     engine.wait_for(lambda e: e["type"] == "hello", 20)
     p = engine.request("get_persona")
-    assert p["type"] == "persona" and p["is_default"] and p["errors"] == [] and p["parsed"]["show"]["name"]
+    assert p["type"] == "persona" and p["is_default"] and p["errors"] == [] and p["source"] == "neutral" and p["parsed"]["show"]["name"] == ""
+    assert engine.request("get_assets_map")["parsed"]["assets"] == {}
+    local = tmp_path / "home" / "profiles" / "defaults"                                  # this machine's own default profile, placed by hand
+    local.mkdir(parents=True)
+    for name, src in (("editorial_persona.yaml", "show_persona.yaml"), ("assets_map.yaml", "show_assets.yaml")):
+        (local / name).write_bytes((FIXTURES / src).read_bytes())
+    p = engine.request("get_persona")
+    assert p["is_default"] and p["errors"] == [] and p["source"] == "local_default" and p["parsed"]["show"]["name"]
     bad = engine.request("validate_persona", yaml_text=p["yaml_text"].replace("min_count: 3", "min_count: 9"))
     assert bad["ok"] is False and bad["errors"][0]["code"] == "SHORTS_COUNT_RANGE"
     err = engine.request("save_persona", yaml_text="not: valid")
     assert err["type"] == "error" and err["code"] == "E_PERSONA_INVALID"
     saved = engine.request("save_persona", yaml_text=p["yaml_text"])
     assert saved["type"] == "persona_saved" and len(saved["sha256"]) == 64
-    assert engine.request("get_persona")["is_default"] is False
+    again = engine.request("get_persona")
+    assert again["is_default"] is False and again["source"] == "saved"
     a = engine.request("get_assets_map")
     assert a["type"] == "assets_map" and a["parsed"]["assets"]["meunyan_beat"]["mode"] == "insert_external"
 

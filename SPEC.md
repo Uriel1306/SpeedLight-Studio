@@ -18,7 +18,7 @@
 ## 3. Ingest: Visual & Audio Cues (`backend/podcast_engine/pipeline/ingest.py`)
 - Non-fatal `FFmpeg`-only pass (no PyTorch):
   - Detect camera cuts via `scdet` on a downscaled proxy stream → write `scene_cuts.json` (`[{ts, score}]`).
-  - For each segment between cuts, sample a `64x36` grayscale representative frame fingerprint and cluster via simple histogram/pixel distance into `angle_tags` (`A`, `B`, `Wide`, or `single_cam` when 0–1 clusters / 0 cuts).
+  - For each segment between cuts, sample a `64x36` grayscale representative frame fingerprint and cluster via simple histogram/pixel distance into `angle_tags` (`cam_1` .. `cam_n` by screen time, or `single_cam` when 0–1 clusters / 0 cuts).
 - Derive `audio_peaks.json` (loudness spikes, laughter peaks, long silences) from the existing energy envelope.
 - On failure: log a warning, write empty/fallback cue files, and **never** crash ingest.
 
@@ -37,7 +37,7 @@ Replace blind 18-minute sliding-window editing with:
 1. **`Global Topic Map`** (`tier="paid_economy"` / paid `gemini-4-helium`):
    - Runs once on full `transcript.json` + silence cues from `audio_peaks.json`.
    - Outputs 8–18 natural topic blocks (5–15 min each).
-   - **Context slice:** `playbook` only.
+   - **Context slice:** YouTube style guide only. The playbook is distilled from TikTok insights, so it never reaches a long-episode stage (section 10).
 
 2. **`Episode Cutter`** (`tier="quality"` / paid `gemini-4-neon`):
    - Target range: the run's own (`Setup` -> `RunSettings.episode`, default `persona.Episode` = **55–70 min**, target 60 min). Skip compression if raw input is already at or under the maximum. `ai_decides` = no length target: only topics the model marks `drop` go, never a sponsor, and at least half of the episode stays.
@@ -50,13 +50,13 @@ Replace blind 18-minute sliding-window editing with:
    - Takes ONE full topic block (5–15 min) + `audio_peaks` in that block.
    - Outputs a multi-cut reel of **1–10 segments** (`Hook -> Setup -> Escalation -> Punchline`; one strong continuous story may be a single segment), as long as the run's Shorts range (default 30–95 sec). The punchline is always last and its end is never trimmed.
    - Unless `shorts.allow_from_dropped` is on, a dropped topic and words the episode removed never reach a Short.
-   - **Context slice:** TikTok insights + top 2–3 `shorts_library` examples only (no long-form rules).
+   - **Context slice:** TikTok insights + `playbook` + top 2–3 `shorts_library` examples only (no long-form rules).
 
 ### Context Precedence
 1. Deterministic Python rules (zero exceptions).
 2. `editorial_persona.yaml`.
 3. Platform guide for the specific stage (YouTube vs TikTok).
-4. `playbook`.
+4. `playbook` (Shorts only).
 5. `shorts_library` few-shot examples (2–3 max).
 
 ## 6. Seam & Visual Continuity Validator
@@ -91,3 +91,22 @@ Run and paste the raw output of:
 2. `gen_schemas.py --check`
 3. `npm run typecheck`
 4. `npx vitest run` (confirming `rtlClasses.test.ts` passes).
+
+## 10. System Rules, Structured Settings, Personal Data
+Three kinds of input, never mixed. The app is local-first: nothing here leaves the machine except what a cloud AI call needs.
+
+| Bucket | Home |
+|---|---|
+| 1. System rules (universal, Hebrew) | code + the neutral `backend/profiles/*.example.yaml`. They never name a show, host, sponsor or channel |
+| 2. Structured settings (lengths, counts, toggles) | defaults only in `models/persona.py`; saved values in `<app home>/profiles/editorial_persona.yaml` |
+| 3. Personal data (name, prompt, sponsors, hotwords, playlists, ratings, learned guides, example Shorts) | `<app home>/profiles/` only |
+
+- **Lookup order** (`workspace/profiles.locate`): explicit path -> project `.studio/` -> saved profile -> `profiles/defaults/` -> neutral example. The `persona` event says which in `source`: `saved` / `local_default` / `neutral`.
+- **`profiles/defaults/`** is this machine's own starting profile (`editorial_persona.yaml`, `assets_map.yaml`, `sources.json`). It is placed by hand and never written by the app.
+- **`profile_id`:** `paths.profile_dir("default")` is today's folder; a later id gets `profiles/by_id/<id>/`. There is no profile switcher.
+- **Nothing entered:** neutral prompt, no hotwords or sponsors, no playlists, no guides and no channel block in any prompt. A read never writes.
+- **Settings and a later onboarding dialog use the same commands:** `patch_persona`, `save_playlist_sources`, `sync_playlists`, `save_catalog_rating`, the Shorts library import. A dialog should open only on `source == "neutral"`.
+- **New projects** take the Shorts and episode numbers from the saved profile; the AI provider / model and "Shorts on" stay last-used. Existing projects keep their own numbers.
+- **Tiers** (`channel.tier_of`): effective rating (editor before AI) 4-5 = `top`, 3 = `mid`, 1-2 = `avoid`, none = unrated. Derived, never stored.
+- **Guides per platform:** YouTube guide -> topic map + episode cutter. TikTok insights + playbook -> reels. **Deferred:** a recording under 18 minutes is cut in one pass that also picks its Shorts, so there the TikTok insights and the playbook are still visible to the episode cut.
+- **Failures:** a playlist or video that fails is skipped and reported. An empty guide answer never replaces a guide. An unreadable catalog or playlist list is an error and is never overwritten by a sync.

@@ -122,7 +122,7 @@ def _score(quote: str, idx: TranscriptIndex, a: int, b: int, side: Side) -> floa
     sw = [t for t in idx.reps[2][a:b + 1] if t]
     if qw and sw:
         edge = _word_sim(qw[0], sw[0]) if side == "in" else _word_sim(qw[-1], sw[-1])
-        # glued quotes ("ההסתדרותועל") have a longer first/last token: compare by prefix/suffix instead
+        # glued quotes ("הממשלהועל") have a longer first/last token: compare by prefix/suffix instead
         if edge < 60:
             edge = max(edge, fuzz.partial_ratio(sw[0], qw[0]) if side == "in" else fuzz.partial_ratio(sw[-1], qw[-1]))
         if edge < 60:

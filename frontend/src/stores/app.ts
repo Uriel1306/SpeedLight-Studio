@@ -5,7 +5,7 @@ import * as engine from "../engine";
 import type { CommandInput, RunSettings } from "../types/protocol";
 import { blankJob, defaultAutoSetupSteps, engineDown, initialData, reduce, type AppData } from "./reduce";
 import { loadSession, saveSession } from "./session";
-import { DEFAULT_CHOICES, loadChoices, loadPrefs, saveChoices, savePrefs, toRunSettings, type SetupChoices, type StorageLike } from "./setup";
+import { DEFAULT_CHOICES, loadChoices, loadPrefs, saveChoices, savePrefs, toRunSettings, withProfile, type SetupChoices, type StorageLike } from "./setup";
 
 export type KeyCheckResult = { ok: true; count: number } | { ok: false; why: string };
 
@@ -67,14 +67,14 @@ export function storage(): StorageLike {
 
 export const nav = {
   go(screen: Screen): void {
-    if (screen === "new") {                                                              // a fresh project starts from the global last-used choices
+    if (screen === "new") {                                                              // a fresh project: the numbers saved in Settings + the last-used AI choices
       const l = get().launch;
       if (l && l.step !== "failed") {
         set({ screen, viewer: null, currentDir: l.dir, choices: l.choices, review: null, preview: null, previewReq: null, inheritedFrom: null, pausedForReview: false });
         return;
       }          // a launch in flight: just look at it again
       set({ screen, viewer: null, currentDir: null, review: null, preview: null, previewReq: null, pausedForReview: false,
-            choices: loadPrefs(storage()), inheritedFrom: null, launch: null });
+            choices: withProfile(loadPrefs(storage()), get().persona), inheritedFrom: null, launch: null });
       return;
     }
     set({ screen, viewer: null, ...(screen === "hub" ? { lastCleaned: null } : {}) });
@@ -738,6 +738,7 @@ export async function bootstrap(): Promise<() => void> {
       if (e.type === "review_data" && e.project_dir !== s.currentDir) return s;
       if (e.type === "preview_ready" && (e.project_dir !== s.currentDir || !s.previewReq || s.previewReq.a !== e.src_in)) return s;
       const next = reduce(s, e) as Store;
+      if (e.type === "persona" && !s.persona && s.screen === "new" && !s.launch && !s.currentDir) return { ...next, choices: withProfile(s.choices, e) };     // the profile arrived after the screen opened
       if (e.type === "project_scan" && e.summary.dir === s.currentDir) {
         return { ...next, choices: { ...next.choices, allowCloud: e.summary.allow_cloud } };       // project.json is the truth
       }

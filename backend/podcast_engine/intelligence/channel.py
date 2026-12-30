@@ -17,10 +17,6 @@ DIR_NAME = "channel_intelligence"
 THUMBS_DIR = "thumbs"
 _THUMB_EXTS = (".jpg", ".webp", ".png")
 _SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")
-DEFAULT_SOURCES = [
-    "https://www.tiktok.com/@einatholland/playlist/%D7%9C%D7%9E%D7%99%20%D7%90%D7%9B%D7%A4%D7%AA-7674155325377366805",
-    "https://www.youtube.com/playlist?list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I",
-]
 MAX_SOURCES = 12
 GUIDES = ("youtube_style_guide", "tiktok_shorts_insights", "editor_thinking_playbook")
 CATALOGS = {"youtube": "youtube_catalog.json", "tiktok": "tiktok_catalog.json"}
@@ -30,7 +26,7 @@ _LIST_ID = re.compile(r"^[A-Za-z0-9_-]{10,64}$")
 
 
 def ci_dir() -> Path:
-    d = paths.app_dirs().profiles / DIR_NAME
+    d = paths.profile_dir() / DIR_NAME
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -84,15 +80,17 @@ def normalize_url(raw: str) -> tuple[str, str]:
 
 
 def read_sources() -> list[str]:
-    f = ci_dir() / "sources.json"
+    """The saved playlists, else those of the local default profile, else none. An unreadable file is an error: other playlists never stand in for it."""
+    f: Path | None = ci_dir() / "sources.json"
     if not f.is_file():
-        write_json_atomic(f, {"urls": DEFAULT_SOURCES})
-        return list(DEFAULT_SOURCES)
+        f = paths.local_default("sources.json")
+    if f is None:
+        return []
     try:
-        urls = read_json(f).get("urls", [])
-    except (EngineError, AttributeError):
-        urls = DEFAULT_SOURCES
-    return [u for u in urls if isinstance(u, str)]
+        urls = read_json(f)["urls"]
+        return [u for u in urls if isinstance(u, str)]
+    except (EngineError, KeyError, TypeError) as e:
+        raise EngineError("E_STATE_CORRUPT", "רשימת הפלייליסטים השמורה פגומה. הוסיפו את הפלייליסטים מחדש בהגדרות", details={"path": str(f)}) from e
 
 
 def save_sources(urls: list[str]) -> list[str]:
@@ -166,13 +164,23 @@ def read_catalog(platform: str) -> list[dict]:
     return [i for i in items if isinstance(i, dict)]
 
 
+def writable_catalog(platform: str) -> list[dict]:
+    """The items for a read-modify-write. Unlike `read_catalog`, an unreadable file (and backup) is refused: writing would erase every rating in it."""
+    f = ci_dir() / CATALOGS[platform]
+    d = read_json(f) if f.is_file() else {}
+    if not isinstance(d, dict) or not isinstance(d.get("items", []), list):
+        raise EngineError("E_STATE_CORRUPT", "קובץ הסרטונים השמורים פגום ולכן לא שונה", details={"path": str(f)})
+    return [i for i in d.get("items", []) if isinstance(i, dict)]
+
+
 PRESERVED = ("editor_rating", "editor_note", "ai_rating", "ai_explanation", "ai_rated_at")     # a re-scrape never touches the ratings
 
 
 def append_catalog(platform: str, item: dict) -> None:
-    old = next((i for i in read_catalog(platform) if i.get("id") == item.get("id")), {})
+    have = writable_catalog(platform)
+    old = next((i for i in have if i.get("id") == item.get("id")), {})
     item = {**item, **{k: old[k] for k in PRESERVED if k in old}}
-    items = [i for i in read_catalog(platform) if i.get("id") != item.get("id")]
+    items = [i for i in have if i.get("id") != item.get("id")]
     items.append(item)
     write_json_atomic(ci_dir() / CATALOGS[platform], {"items": items}, indent=None)
 
@@ -185,8 +193,7 @@ def reset_ai_ratings(include_editor_overrides: bool = False) -> int:
     The catalog files are rewritten, so the decide cache key (which stamps them) changes. -> items changed."""
     drop = AI_FIELDS + (("editor_rating", "editor_note") if include_editor_overrides else ())
     n = 0
-    for plat in CATALOGS:
-        items = read_catalog(plat)
+    for plat, items in {p: writable_catalog(p) for p in CATALOGS}.items():      # all are read first: an unreadable one stops the reset before anything changed
         hit = 0
         for i in items:
             if any(k in i for k in drop):
@@ -214,7 +221,7 @@ def reset_ai_insights() -> dict:
 
 def update_catalog_item(platform: str, vid: str, fields: dict) -> bool:
     """Read-modify-write one catalog entry in place (rating / metadata updates). -> whether the id exists."""
-    items = read_catalog(platform)
+    items = writable_catalog(platform)
     hit = next((i for i in items if i.get("id") == vid), None)
     if hit is None:
         return False
@@ -227,6 +234,12 @@ def effective_rating(i: dict) -> int | None:
     """The editor's own rating always wins over the AI's."""
     r = i.get("editor_rating") if i.get("editor_rating") is not None else i.get("ai_rating")
     return r if isinstance(r, int) and 1 <= r <= 5 else None
+
+
+def tier_of(i: dict) -> str | None:
+    """`top` (4-5 stars) / `mid` (3) / `avoid` (1-2), None = not rated. Derived every time and never stored, so it cannot disagree with the stars."""
+    r = effective_rating(i)
+    return None if r is None else "top" if r >= 4 else "avoid" if r <= 2 else "mid"
 
 
 def median(vals: list[float]) -> float:
@@ -298,7 +311,16 @@ def set_editor_rating(platform: str, vid: str, rating: int | None, note: str | N
     return update_catalog_item(platform, vid, fields)
 
 
-def delta(listing_ids: list[str], st: dict, max_failures: int = 3) -> list[str]:
+MAX_FAILURES = 3
+
+
+def given_up(listing_ids: list[str], st: dict) -> int:
+    """How many listed videos are no longer tried after `MAX_FAILURES` failed downloads (the sync result says so)."""
+    seen, failed = set(st.get("seen_video_ids", [])), st.get("failed", {})
+    return sum(1 for i in dict.fromkeys(listing_ids) if i not in seen and failed.get(i, 0) >= MAX_FAILURES)
+
+
+def delta(listing_ids: list[str], st: dict, max_failures: int = MAX_FAILURES) -> list[str]:
     """IDs in the playlist we have neither stored nor given up on (`failed` counts per id)."""
     seen = set(st.get("seen_video_ids", []))
     failed = st.get("failed", {})
@@ -335,4 +357,6 @@ def read_file(name: str) -> dict:
 def write_guide(name: str, text: str) -> None:
     if name not in GUIDES:
         raise EngineError("E_INVALID_ARGUMENT", details={"field": "name"})
+    if not re.search(r"\w", text or ""):                     # an empty answer never replaces a good guide
+        raise EngineError("E_LLM_INVALID_OUTPUT", details={"guide": name, "reason": "empty"})
     write_bytes_atomic(ci_dir() / f"{name}.md", text.strip().encode("utf-8") + b"\n")

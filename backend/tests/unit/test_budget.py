@@ -174,7 +174,7 @@ def test_a_call_is_accounted_and_the_next_one_is_blocked_before_the_api_once_the
 def test_the_intelligence_folder_is_created_on_demand_and_listed_in_the_status():
     d = paths.app_dirs().profiles / "channel_intelligence"
     assert not d.exists()
-    ch.save_sources([ch.DEFAULT_SOURCES[1]])
+    ch.save_sources(["https://www.youtube.com/playlist?list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I"])
     assert d.is_dir() and (d / "sources.json").is_file()
     import shutil
 

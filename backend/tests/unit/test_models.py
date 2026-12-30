@@ -13,8 +13,8 @@ from podcast_engine.models.state import ProjectMeta, ProjectState, STAGES
 from podcast_engine.models.transcript import Sentence
 
 BACKEND = Path(__file__).resolve().parents[2]
-PERSONA = (BACKEND / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
-ASSETS = (BACKEND / "profiles" / "assets_map.example.yaml").read_text(encoding="utf-8")
+PERSONA = (BACKEND / "tests" / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")
+ASSETS = (BACKEND / "tests" / "fixtures" / "show_assets.yaml").read_text(encoding="utf-8")
 
 
 def test_committed_schemas_are_current():
@@ -30,6 +30,13 @@ def test_schema_set_and_shape():
     state = json.loads((BACKEND / "schemas" / "ProjectState.schema.json").read_text(encoding="utf-8"))
     flat = json.dumps(state)
     assert "persona_path" in flat and "assets_map_path" in flat
+
+
+def test_the_bundled_neutral_profiles_validate(tmp_path):
+    p, errs = validate_persona_text((BACKEND / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8"))
+    assert p is not None and errs == []
+    amap, errs, avail = validate_assets_text((BACKEND / "profiles" / "assets_map.example.yaml").read_text(encoding="utf-8"), tmp_path)
+    assert amap is not None and errs == [] and avail == {}
 
 
 def test_example_profiles_validate(tmp_path):

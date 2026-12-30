@@ -786,10 +786,10 @@ describe("Editor customisation: one prompt + four technical controls (no YAML)",
     expect((screen.getByRole("button", { name: "שמור שינויים" }) as HTMLButtonElement).disabled).toBe(true);   // an empty prompt cannot be saved
     const confirm = window.confirm;
     window.confirm = () => false;
-    fireEvent.click(screen.getByRole("button", { name: "שחזר ברירת מחדל (למי אכפת)" }));
+    fireEvent.click(screen.getByRole("button", { name: "שחזר ברירת מחדל" }));
     expect(bridge.sent.filter((c) => c["type"] === "patch_persona")).toHaveLength(1);
     window.confirm = () => true;
-    fireEvent.click(screen.getByRole("button", { name: "שחזר ברירת מחדל (למי אכפת)" }));
+    fireEvent.click(screen.getByRole("button", { name: "שחזר ברירת מחדל" }));
     window.confirm = confirm;
     await flush();
     expect(sentFields()).toEqual({ editor_prompt: null });
@@ -810,6 +810,29 @@ describe("Editor customisation: one prompt + four technical controls (no YAML)",
     await flush();
     expect(sentFields()).toEqual({ "shorts.min_duration_sec": 30, "shorts.max_duration_sec": 90, "shorts.min_count": 3, "shorts.max_count": 5,
       "shorts.episode_title_ideas_count": 5, "shorts.short_title_ideas_count": 2, "shorts.overlap_dedup_threshold": 0.55, "asr.beam_size": 1, "asr.hotwords": ["גוגיאל", "למי אכפת", "עינת"] });
+  });
+
+  it("the podcast's name, sponsors and episode length save only what changed, and a new project starts from the saved numbers", async () => {
+    await open();
+    const box = screen.getByTestId("show-block");
+    const save = within(box).getByRole("button", { name: "שמירת פרטי הפודקאסט" }) as HTMLButtonElement;
+    expect((within(box).getByLabelText("שם הפודקאסט") as HTMLInputElement).value).toBe("למי אכפת");
+    expect(save.disabled).toBe(true);
+    fireEvent.change(within(box).getByLabelText("נותני חסות"), { target: { value: "חברה א, בע״מ\n\n חברה ב " } });
+    fireEvent.click(save);
+    await flush();
+    expect(sentFields()).toEqual({ sponsors: ["חברה א, בע״מ", "חברה ב"] });             // one per line: a comma stays inside a name
+    const saved = { ...parsed, sponsors: [{ name: "חברה א, בע״מ", terms: ["חברה א"] }, { name: "חברה ב", terms: ["ב"] }] };
+    await emit({ type: "persona", yaml_text: "x", is_default: false, errors: [], parsed: saved });
+    expect(save.disabled).toBe(true);
+    fireEvent.click(within(box).getByLabelText("שה-AI יחליט"));
+    fireEvent.click(save);
+    await flush();
+    expect(sentFields()).toEqual({ "episode.mode": "ai_decides", "episode.min_minutes": 55, "episode.max_minutes": 70 });
+    await emit({ type: "persona", yaml_text: "x", is_default: false, errors: [], parsed: { ...saved, episode: { mode: "range", min_minutes: 40, max_minutes: 50 } } });
+    localStorage.setItem("ps.prefs", JSON.stringify({ shorts: { max_count: 19 }, episode: { mode: "range", min_min: 5, max_min: 6 }, provider: "anthropic", autoFree: false }));
+    await act(async () => { nav.go("new"); });
+    expect(useApp.getState().choices).toMatchObject({ shorts: { min_duration_sec: 30, max_duration_sec: 60, max_count: 8 }, episode: { mode: "range", min_min: 40, max_min: 50 }, provider: "anthropic", autoFree: false });
   });
 
   it("saving the technical metrics keeps unsaved prompt edits (and the other way round)", async () => {

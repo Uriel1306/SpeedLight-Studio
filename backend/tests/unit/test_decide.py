@@ -135,7 +135,7 @@ def test_unmatched_quote_is_red_and_flagged():
 
 
 # ---------------------------------------------------------------- the decide cache key: everything counts unless it is excluded by name
-EXAMPLE = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+EXAMPLE = (Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")
 EXCLUDED_SETTINGS = {"persona_path", "persona_sha256", "assets_map_path", "assets_map_sha256", "outputs", "asr_chunk_sec", "preflight_settle_sec"}
 EXCLUDED_PERSONA = ("schema_version", "asr", "subtitles", "transcript_txt", "shorts.aspect", "shorts.crop_9x16", "shorts.export_nle_per_short")
 # One changed value for every RunSettings field. A new field without one fails `test_every_run_settings_field_has_a_key_case`.

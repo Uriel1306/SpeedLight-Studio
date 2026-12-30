@@ -16,6 +16,13 @@ Legend: `[x]` done and Critic-approved. Workflow: Builder -> Critic -> tests -> 
 - [x] 4. Episode-length card, source duration, live Short coverage warning, restorable cuts inside a topic.
 - [ ] 5. Real 2 h -> 1 h run on live models; tooltip check in Tauri at every text size (manual).
 
+## System rules / settings / personal data (SPEC.md section 10)
+- [x] 1. Neutral bundled profile, `profiles/defaults/` lookup, no built-in playlists or playbook.
+- [x] 2. Learning store: tiers, empty guide / corrupt file protection, guides per platform.
+- [x] 3. Settings: name, sponsors, episode length; new projects start from the saved numbers.
+- [ ] 4. Manual check in the Tauri app with an empty home and with `defaults/`. The other PC needs no file copy: Settings + Sync build its files.
+- [ ] 5. Later: onboarding dialog, multi-file episodes, separate long / Shorts guides for recordings under 18 min.
+
 ## M30 — scored narrative blocks, teaser options, retention order
 - [x] 1. Scored narrative blocks (score 1-10, category, action) in `MAP_SYSTEM` + deterministic `MIN_CUT_SECONDS = 8.0` guard in `auto_edit.py`.
 - [x] 2. `teaser_options` (2-3 cold-open candidates of 12-22 s, default #1, or none) from the coherence/reorder step.

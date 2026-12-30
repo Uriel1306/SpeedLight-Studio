@@ -706,6 +706,7 @@ class PersonaEv(Ev):
     parsed: dict | None = None
     errors: list[dict] = []
     is_default: bool = False
+    source: Literal["saved", "local_default", "neutral"] = "saved"      # neutral = nothing personal was ever entered (a first-run pop-up opens only then)
 
 
 class PersonaValidation(Ev):

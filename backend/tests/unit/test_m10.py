@@ -97,7 +97,7 @@ def test_old_kind_syntax_still_loads_and_a_bad_example_needs_a_reason():
     import yaml
     from pathlib import Path
 
-    d = yaml.safe_load((Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8"))
+    d = yaml.safe_load((Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8"))
     d["few_shot"] = [{"kind": "negative", "hook": "x", "why_not": "כי"}]
     ok, errs = validate_persona_text(yaml.safe_dump(d, allow_unicode=True))
     assert ok and not errs and ok.few_shot[0].is_good is False and ok.few_shot[0].why_it_failed == "כי"
@@ -136,7 +136,7 @@ def test_extract_shorts_examples_builds_a_validatable_draft():
     assert len(good["transcript_excerpt"]) <= 300 and "why_it_worked" in good and "why_it_failed" in bad
     text = ese.render_yaml([good, bad])
     assert text.startswith("#") and yaml.safe_load(text)["few_shot"][1]["is_good"] is False
-    d = yaml.safe_load((Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8"))
+    d = yaml.safe_load((Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8"))
     d["few_shot"] = yaml.safe_load(text)["few_shot"]
     ok, errs = validate_persona_text(yaml.safe_dump(d, allow_unicode=True))
     assert ok is None and {e["code"] for e in errs} == {"FEWSHOT_WHY_MISSING"}          # an unfilled draft is never accepted silently
@@ -153,12 +153,12 @@ def test_editor_form_patches_only_whitelisted_fields_keeps_comments_and_validate
     from podcast_engine.models import ipc as mi
     from podcast_engine.models.persona import patch_persona_text
 
-    text = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+    text = (Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")
     new = patch_persona_text(text, {"editor_profile.humor_tolerance": "high", "red_lines": ["  בלי פוליטיקה ", ""], "shorts.hook_rules": ["שאלה בשנייה הראשונה"]})
     ok, errs = validate_persona_text(new)
     assert ok and not errs and ok.editor_profile.humor_tolerance == "high" and ok.red_lines == ["בלי פוליטיקה"] and ok.shorts.hook_rules == ["שאלה בשנייה הראשונה"]
     assert "# 5 = best Hebrew accuracy" in new and ok.asr.beam_size == 5            # comments and the engine-owned values survive
-    for forbidden in ("llm.provider", "sponsors", "show.name", "cleanup.pads.after_ms", "cleanup.jcut_frames", "subtitles.max_cps", "shorts.quality_floor"):   # beam_size, hotwords, Shorts range and dedup threshold are editable since M14
+    for forbidden in ("llm.provider", "show.hosts", "show.language", "episode.target_minutes", "cleanup.pads.after_ms", "cleanup.jcut_frames", "subtitles.max_cps", "shorts.quality_floor"):   # beam_size, hotwords, Shorts range and dedup threshold are editable since M14
         try:
             patch_persona_text(text, {forbidden: 1})
             raise AssertionError(forbidden)

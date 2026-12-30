@@ -1,6 +1,6 @@
 """Where persona / assets_map live and how a job loads them (ARCHITECTURE §6.7, §6.8).
 
-Lookup order: RunSettings path -> `<project>/.studio/<file>` -> app profiles dir -> bundled example.
+Lookup order: RunSettings path -> `<project>/.studio/<file>` -> saved profile -> `profiles/defaults/` (this machine's own default) -> neutral bundled example.
 """
 from __future__ import annotations
 
@@ -18,11 +18,16 @@ from . import projects
 PERSONA_FILE, ASSETS_FILE = "editorial_persona.yaml", "assets_map.yaml"
 
 
+def locate(name: str, project_dir: Path | None = None) -> tuple[Path, str]:
+    """-> (file, source): `saved` (the project's or the user's own), `local_default` or `neutral`. The engine and the Settings screen both read through here."""
+    for c in ([projects.studio(project_dir) / name] if project_dir else []) + [paths.profile_dir() / name]:
+        if c.is_file():
+            return c, "saved"
+    return paths.default_profile_file(name), "local_default" if paths.local_default(name) else "neutral"
+
+
 def find(project_dir: Path, name: str, explicit: str | None = None) -> Path:
-    cands = ([projects.resolve_path(project_dir, explicit)] if explicit else []) + [
-        projects.studio(project_dir) / name, paths.app_dirs().profiles / name,
-        paths.bundled_profiles_dir() / name.replace(".yaml", ".example.yaml")]
-    for c in cands:
+    for c in ([projects.resolve_path(project_dir, explicit)] if explicit else []) + [locate(name, project_dir)[0]]:
         if c.is_file():
             return c
     raise EngineError("E_PERSONA_INVALID" if name == PERSONA_FILE else "E_ASSETS_INVALID", details={"missing": name})

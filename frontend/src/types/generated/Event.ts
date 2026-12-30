@@ -449,6 +449,7 @@ export type Parsed = {
 } | null;
 export type Re24 = string | null;
 export type Scope = string;
+export type Source = "saved" | "local_default" | "neutral";
 export type Ts24 = string | null;
 export type Type24 = "persona";
 export type V24 = number;
@@ -1286,6 +1287,7 @@ export interface PersonaEv {
   parsed: Parsed;
   re: Re24;
   scope: Scope;
+  source: Source;
   ts: Ts24;
   type: Type24;
   v: V24;

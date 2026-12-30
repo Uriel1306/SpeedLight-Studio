@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import defaults from "../types/generated/decisionDefaults.json";
-import { DEFAULT_CHOICES, loadChoices, loadPrefs, saveChoices, toRunSettings } from "./setup";
+import { DEFAULT_CHOICES, loadChoices, loadPrefs, saveChoices, toRunSettings, withProfile } from "./setup";
 
 describe("run settings carry the chosen provider even before a model is picked", () => {
   it("anthropic without a loaded model list is still anthropic (never silently the persona's gemini)", () => {
@@ -25,6 +25,18 @@ describe("Free AI (auto)", () => {
     expect(s.llm).toEqual({ provider: "gemini", model: null });
     expect((s as { auto_free?: boolean }).auto_free).toBe(true);
     expect((toRunSettings({ ...DEFAULT_CHOICES, mode: "auto", autoFree: false }) as { auto_free?: boolean }).auto_free).toBe(false);
+  });
+});
+
+describe("a new project starts from the numbers saved in Settings", () => {
+  it("the saved Shorts and episode numbers reach start_job; an unreadable profile keeps the last-used ones", () => {
+    const persona = { parsed: { shorts: { min_count: 2, max_count: 4, min_duration_sec: 20, max_duration_sec: 45 }, episode: { mode: "range", min_minutes: 25, max_minutes: 35, target_minutes: 30 } } };
+    const last = { ...DEFAULT_CHOICES, shortsOn: false, provider: "anthropic" as const, shorts: { ...DEFAULT_CHOICES.shorts, max_count: 19 } };
+    const c = withProfile(last, persona);
+    expect(c).toMatchObject({ shortsOn: false, provider: "anthropic" });
+    expect(toRunSettings({ ...c, shortsOn: true })).toMatchObject({ shorts: { min_count: 2, max_count: 4, min_duration_sec: 20, max_duration_sec: 45 }, episode: { mode: "range", min_min: 25, max_min: 35 } });
+    expect(withProfile(last, null)).toBe(last);
+    expect(withProfile(last, { parsed: null })).toBe(last);
   });
 });
 

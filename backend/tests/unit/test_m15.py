@@ -17,7 +17,7 @@ from podcast_engine.ipc.handlers import Engine
 from podcast_engine.models import ipc as m
 from podcast_engine.models.persona import EDITOR_PROMPT_MAX, default_editor_prompt, patch_persona_text, validate_persona_text
 
-EXAMPLE = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+EXAMPLE = (Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")
 
 
 # ----------------------------------------------------------------------------------------------- native pickers
@@ -123,7 +123,10 @@ def test_the_dialog_titles_and_scripts_are_constants_never_built_from_browser_in
 
 
 # ------------------------------------------------------------------------------------------ editorial prompt
-def test_the_default_persona_ships_the_calibrated_lemi_ichpat_prompt():
+def test_the_local_default_profile_brings_back_the_calibrated_prompt():
+    d = paths.app_dirs().profiles / "defaults"
+    d.mkdir(parents=True)
+    (d / "editorial_persona.yaml").write_text(EXAMPLE, encoding="utf-8")
     p, errs = validate_persona_text(EXAMPLE)
     assert p and not errs
     assert p.editor_prompt.startswith("<role>") and "למי אכפת" in p.editor_prompt
@@ -208,4 +211,4 @@ def test_only_whitelisted_fields_are_patchable_and_the_prompt_is_one_of_them(eng
     with pytest.raises(EngineError):
         e.on_patch_persona(m.PatchPersona(fields={"llm.provider": "anthropic"}))
     with pytest.raises(EngineError):
-        e.on_patch_persona(m.PatchPersona(fields={"sponsors": []}))
+        e.on_patch_persona(m.PatchPersona(fields={"show.hosts": []}))

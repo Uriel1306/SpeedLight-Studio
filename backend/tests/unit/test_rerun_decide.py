@@ -139,7 +139,7 @@ def test_an_unfinished_rerun_refuses_a_submission_and_says_so_in_the_review(run,
 
 
 # ---------------------------------------------------------------- exporting a reviewed cut: it is THE cut the human approved, or nothing runs
-EXAMPLE = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+EXAMPLE = (Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")
 SETUP = {"auto_free": False, "llm": LlmRef(provider="anthropic", model="m"), "preflight_settle_sec": 0}
 
 

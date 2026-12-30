@@ -13,7 +13,7 @@ from podcast_engine.core.procs import Result
 from podcast_engine.models.persona import validate_persona_text
 from podcast_engine.workspace import shorts_library as lib
 
-EXAMPLE = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+EXAMPLE = (Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")
 
 
 _real_assert = lib.assert_public_host

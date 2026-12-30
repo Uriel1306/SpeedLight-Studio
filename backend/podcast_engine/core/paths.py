@@ -64,6 +64,28 @@ def bundled_profiles_dir() -> Path:
     return Path(__file__).resolve().parents[2] / "profiles"
 
 
+def profile_dir(profile_id: str = "default") -> Path:
+    """The one place that knows where a podcast's own data lives. Only the "default" profile exists today and it is the folder every install already
+    has, so nothing moves; a future profile gets a folder of its own."""
+    root = app_dirs().profiles
+    if profile_id == "default":
+        return root
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", profile_id):
+        raise ValueError("invalid profile id")
+    return root / "by_id" / profile_id
+
+
+def local_default(name: str) -> Path | None:
+    """`profiles/defaults/<name>`: this machine's own starting profile (placed by hand, never written by the app). None = there is none."""
+    f = profile_dir() / "defaults" / name
+    return f if f.is_file() else None
+
+
+def default_profile_file(name: str) -> Path:
+    """What an unsaved profile file starts from: the local default, else the neutral bundled example."""
+    return local_default(name) or bundled_profiles_dir() / name.replace(".yaml", ".example.yaml")
+
+
 def programdata_models_dir() -> Path:
     base = os.environ.get("PODCASTSTUDIO_FALLBACK_MODELS") or str(
         Path(os.environ.get("ProgramData", "C:/ProgramData")) / "PodcastStudio" / "models")

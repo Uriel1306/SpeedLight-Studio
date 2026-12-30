@@ -48,7 +48,7 @@ def test_llm_ref_without_a_model_still_carries_the_provider():
     from podcast_engine.intelligence import auto_edit
     from podcast_engine.models.persona import Persona
     import yaml
-    persona = Persona.model_validate(yaml.safe_load((Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")))
+    persona = Persona.model_validate(yaml.safe_load((Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")))
     eff = auto_edit.effective(persona, s)
     assert eff.llm.provider == "anthropic" and eff.llm.anthropic.model == persona.llm.anthropic.model
 
@@ -205,7 +205,7 @@ def test_persona_hotwords_reach_the_asr_worker_and_the_cache_key(tmp_path):
 
     pdir = tmp_path / "p"
     (pdir / ".studio").mkdir(parents=True)
-    src = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")
     (pdir / ".studio" / "editorial_persona.yaml").write_text(src, encoding="utf-8")
     ctx = SimpleNamespace(project_dir=pdir, state=SimpleNamespace(settings=SimpleNamespace(persona_path=None)))
     assert transcribe.hotwords_of(ctx) == ["עינת", "אלי", "למי אכפת", "סופר-פארם", "ההסתדרות", "מעוניין"]
@@ -244,7 +244,7 @@ def test_beam_size_is_configurable_validated_and_part_of_the_cache_key(tmp_path)
             Persona.model_validate({"schema_version": 1, "show": {"name": "x", "language": "he", "hosts": []}, "asr": {"beam_size": bad}})
     pdir = tmp_path / "p"
     (pdir / ".studio").mkdir(parents=True)
-    src = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")
     f = pdir / ".studio" / "editorial_persona.yaml"
     f.write_text(src, encoding="utf-8")
     ctx = SimpleNamespace(project_dir=pdir, state=SimpleNamespace(settings=SimpleNamespace(persona_path=None)))

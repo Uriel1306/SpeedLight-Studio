@@ -168,7 +168,7 @@ def test_sponsor_segment_flows_into_decisions_offset_map_and_timecodes(vfr_trans
              and all(len(t) >= 3 for t in texts[i:i + 2]))                              # a pair that occurs exactly once overall
     term = pairs[a]
     spans[1] = (a, spans[1][1])                                                          # keep 2 opens with the sponsor term
-    example = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+    example = (Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")
     head, _, tail = example.partition("sponsors:")
     rest = tail.split("sponsor_block_gap_sec:", 1)[1]
     persona = f'{head}sponsors:\n  - {{ name: "בדיקה", terms: ["{term}"] }}\nsponsor_block_gap_sec:{rest}'

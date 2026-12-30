@@ -194,6 +194,8 @@ def list_playlist(url: str, cancel: CancelToken | None, runner: Callable = run, 
     for e in d.get("entries") or []:
         if isinstance(e, dict) and e.get("id"):
             out.append({"id": str(e["id"]), "url": e.get("url") or e.get("webpage_url") or "", "title": e.get("title") or ""})
+    if not out:                                                # a private / deleted playlist lists nothing: that is not "up to date"
+        raise EngineError("E_DOWNLOAD_BLOCKED", "הפלייליסט ריק או לא נגיש", details={"url": url, "technical": "empty playlist"})
     return out
 
 
@@ -357,7 +359,12 @@ def _tiktok_item(entry: dict, cancel, runner, transcribe: Callable, download_ima
 def _tiktok_meta_map(fetch: Callable[[str], str]) -> dict[str, dict]:
     """id -> metadata for every video of the configured TikTok playlists, from the web JSON (one cheap listing, no per-video request)."""
     out: dict[str, dict] = {}
-    for src in ch.read_sources():
+    try:
+        sources = ch.read_sources()
+    except EngineError as e:                                # the status event tells the user; the other videos are still refreshed one by one
+        log("intelligence", f"playlist list unreadable: {e.code}", level="ERROR", exc=e)
+        return out
+    for src in sources:
         try:
             plat, url = ch.normalize_url(src)
             if plat == "tiktok":
@@ -466,6 +473,10 @@ def backfill_metadata(*, force: bool = False, cancel: CancelToken | None = None,
     return len(todo)
 
 
+def _abandoned_he(n: int) -> str:
+    return f" · {n} סרטונים לא ינוסו שוב אחרי {ch.MAX_FAILURES} כישלונות" if n else ""
+
+
 def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, int], None] | None = None, runner: Callable = run,
          on_title: Callable[[str], None] | None = None, transcribe: Callable | None = None, sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None,
          fetch: Callable[[str], str] = _http_get, download_image: Callable[[str], bytes] | None = None, on_item: ItemCb | None = None) -> dict:
@@ -495,7 +506,7 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
     num_sources = len(sources)
     if num_sources == 0:
         say("בודק פלייליסטים...", 0, 0)
-    listing_failed = 0
+    listing_failed = abandoned = 0
     for idx, url in enumerate(sources, 1):
         if cancel:
             cancel.check("intelligence")
@@ -504,6 +515,7 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
             on_item("שולף רשימת סרטונים", round((idx - 1) * 100 / num_sources), None)
         try:
             plat, url = ch.normalize_url(url)
+            ch.writable_catalog(plat)                              # unreadable: this playlist is reported before anything is downloaded for it
             entries = list_playlist(url, cancel, runner, fetch)
         except Cancelled:
             raise
@@ -519,6 +531,7 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
             log("intelligence", "resetting stale failed counts for unsynced playlist", url=url, cleared=len(st["failed"]))
             st["failed"] = {}
         st["last_count"] = len(entries)
+        abandoned += ch.given_up([e["id"] for e in entries], st)
         fresh = set(ch.delta([e["id"] for e in entries], st))
         plans.append((plat, url, [e for e in entries if e["id"] in fresh]))
     total = sum(len(p[2]) for p in plans)
@@ -527,6 +540,7 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
             state[url]["last_synced_at"] = ch.now_iso()
         ch.write_state(state)
         msg = UP_TO_DATE_HE if listing_failed == 0 else ("לא הצלחתי לקרוא את הפלייליסטים" if not plans else "לא הצלחתי לקרוא חלק מהפלייליסטים")
+        msg += _abandoned_he(abandoned)
         if listing_failed == 0 and num_sources > 0:
             say(msg, num_sources, num_sources)
         return {"up_to_date": listing_failed == 0, "new": 0, "youtube": 0, "tiktok": 0, "failed": listing_failed, "errors": errors, "he_message": msg}
@@ -581,4 +595,5 @@ def sync(*, cancel: CancelToken | None = None, on_progress: Callable[[str, int, 
         msg = f"נוספו {added} סרטונים (YouTube: {done['youtube']} · TikTok: {done['tiktok']} · נכשלו: {failed})"
     else:
         msg = f"נוספו {added} סרטונים (YouTube: {done['youtube']} · TikTok: {done['tiktok']})"
+    msg += _abandoned_he(abandoned)
     return {"up_to_date": False, "new": added, **done, "failed": failed, "listing_failed": listing_failed, "errors": errors, "he_message": msg}

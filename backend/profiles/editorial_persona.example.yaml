@@ -1,84 +1,38 @@
-# Editorial persona for PodcastStudio AI (validated by Persona; unknown keys are rejected).
+# Neutral starting profile (validated by Persona; unknown keys are rejected). It must never name a show, a host, a sponsor or a channel.
+# Numbers that are not listed here come from backend/podcast_engine/models/persona.py, their only home.
 schema_version: 1
 show:
-  name: "למי אכפת"
+  name: ""               # the podcast's name (Settings)
   language: he
-  hosts:
-    - { id: A, name: "עינת", channel: left }
-    - { id: B, name: "אלי", channel: right }
 asr:
-  beam_size: 5           # 5 = best Hebrew accuracy, 1 = fast draft
-  hotwords: ["עינת", "אלי", "למי אכפת", "סופר-פארם", "ההסתדרות", "מעוניין"]
-subtitles: { max_chars_per_line: 42, max_lines: 2, max_cps: 17, rtl_mode: rlm, bom: true }
+  hotwords: []           # names and terms the transcription should recognise (Settings)
 cleanup:
-  max_silence_ms: 700
-  target_pause_ms: 250
-  crossfade_ms: 25
-  jcut_frames: 2
-  pads: { before_ms: 150, after_ms: 200 }
-  filler_words: ["אממ", "אהה"]
-shorts:
-  min_count: 3          # 0 = skip Shorts
-  max_count: 8
-  min_duration_sec: 30
-  max_duration_sec: 95
-  aspect: "16:9"        # v1 renders 16:9 only
-  crop_9x16:            # optional static per-speaker boxes (normalized 0-1), written into the per-short NLE files
-    A: { x: 0.05, y: 0.0, w: 0.316, h: 1.0 }
-    B: { x: 0.63, y: 0.0, w: 0.316, h: 1.0 }
-sponsors:               # Sponsor Shield; terms are matched with the Hebrew normalizer on both sides
-  - { name: "סופר-פארם", terms: ["סופר פארם"] }
-  - { name: "ההסתדרות", terms: ["הסתדרות", "ביחד"] }
-sponsor_block_gap_sec: 300
-llm:                    # allow_cloud is per project (.studio/project.json), not here
-  provider: gemini      # gemini (default) | anthropic
-  window_minutes: 18    # full-episode analysis runs in overlapping windows of this size (stride = half); <= this = one call
-  gemini: { model: "gemini-3.8-flash", thinking: low }
-  anthropic: { model: "claude-sonnet-5-5", effort: medium }
+  filler_words: ["אממ", "אהה"]     # Hebrew hesitations (the system language)
+sponsors: []             # Sponsor Shield names (Settings); sponsor reads are also detected by the AI
 
-editor_profile:          # מי העורך: הנחיות חופשיות בעברית שמוזרקות לכל פרומפט עריכה
-  pacing: "קצב מהיר, בלי הפסקות מתות"
-  humor_tolerance: medium        # low | medium | high : כמה בדיחות ושיחת צד לשמור
-  tangent_strictness: balanced   # strict | balanced | loose : כמה להקפיד לחתוך סטיות מהנושא
-  hook_style: "טענה מפתיעה או שאלה חדה בשנייה הראשונה"
-  conventions:                   # מוסכמות קבועות של התוכנית
-    - "הפרק נפתח תמיד בשלום קצר של המנחים"
-
-editor_prompt: |    # הפרומפט העריכתי של העורכת (נערך ב"התאמה אישית של העורכת"; חוזה המנוע, [Uxxxx], JSON ומגן החסויות נשארים נעולים בקוד)
+editor_prompt: |    # הפרומפט העריכתי (נערך ב"הגדרות"; חוזה המנוע, [Uxxxx], JSON ומגן החסויות נשארים נעולים בקוד)
   <role>
-  You are the Lead Content Editor and Short-Form Viral Producer for the Hebrew video podcast "למי אכפת" (Lemi Ichpat), hosted by best friends Eli Steen and Einat Holland (Beit HaPodium Studios).
-  Your job is to analyze timestamped Hebrew podcast transcripts labeled with utterance IDs ([U0001], [U0002], ...) and output strictly structured JSON decisions for:
-  1. Full-episode YouTube editing (human, authentic, banter-preserving).
-  2. High-retention TikTok & Instagram Reels Shorts selection.
+  אתה עורך תוכן של פודקאסט וידאו בעברית. המטרה: פרק מלא שזורם באופן טבעי, ושורטס שעומדים בפני עצמם.
   </role>
 
-  <show_and_audience_context>
-  - Show Identity: Unfiltered, comedic, intimate best-friend conversation about dating, relationships, sexuality, career, friendship, and life. Includes recurring segments such as "מעוניין או לא מעוניין" (Interested / Not Interested).
-  - Target Audience: Women and gay men, ages 16+, in Israel. They respond strongly to unfiltered humor, bold provocations, relatable "saying the quiet part out loud" truths, relationship/dating drama, emotional honesty, and sharp banter.
-  - Platform Strategy:
-    - Full Episode -> YouTube (50–65 min natural studio-hangout vibe).
-    - Shorts -> TikTok & Instagram Reels (fast hook, clear standalone subtext, strong comment-section debate trigger).
-  </show_and_audience_context>
-
   <full_episode_editing_rules>
-  1. PACING & AUTHENTICITY (DEFAULT = KEEP): Preserve natural breathing room, organic pauses, hesitations, and conversational rhythm. Do NOT apply hyper-fast "YouTuber jump-cut" editing. When in doubt, KEEP IT.
-  2. WHAT TO REMOVE (CUT): Off-topic logistical small talk between hosts, dead thinking pauses while searching for the next topic, clear retakes/false starts.
-  3. HARD RED LINES (NEVER CUT): Never cut a punchline, immediate reaction, or uncontrollable laughter. Never cut playful teasing/roasting/banter between Eli and Einat ("הסתלבטויות אחת על השנייה"). Never create jarring mid-thought cuts. Tag sponsor reads as `sponsor` (never remove).
+  1. ברירת המחדל היא להשאיר: שמור על קצב שיחה טבעי, הפסקות נשימה, הומור ותגובות.
+  2. מה להסיר: לוגיסטיקה, הפסקות מתות, התחלות כושלות וחזרות שלא מוסיפות מידע.
+  3. לעולם לא לחתוך פאנץ', תגובה מיידית או צחוק, ולא לשבור מחשבה באמצע. קטעי חסות נשארים שלמים.
   </full_episode_editing_rules>
 
   <shorts_selection_rules>
-  1. THE 3-SECOND HOOK: Start on a provocative claim, direct question, heated debate, or mid-action story — never slow setup.
-  2. STANDALONE SUBTEXT (CRITICAL): A cold TikTok/Reels viewer must immediately understand the topic and subtext without prior episode context.
-  3. PROVOCATION & AUDIENCE RESONANCE (WOMEN & GAY MEN 16+): Prioritize bold provocations, unfiltered comedy, dating/relationship hot takes, relatable taboos, and sharp drama.
-  4. COMMENT-BAIT OUT-POINT: End on a sharp punchline, mic-drop takeaway, or cut 1 beat early before hosts soften/apologize to maximize comment-section debate ("פתח לדיון בתגובות").
-  5. HARD EXCLUSIONS: Never overlap sponsor segments or cut off the final reaction beat.
+  1. פתיחה: טענה ברורה, שאלה ישירה או רגע מתוך הסיפור, בלי הקדמה ארוכה.
+  2. עצמאות: צופה שלא ראה את הפרק מבין את הנושא בלי הקשר נוסף.
+  3. רעיון שלם אחד, שמסתיים במסקנה, בפאנץ' או בתגובה.
+  4. לא לחפוף לקטעי חסות.
   </shorts_selection_rules>
 
   <scoring_rubric>
-  Score 1–100: Hook Strength (0–25), Standalone Subtext (0–25), Audience Charge & Provocation (0–25), Ending & Comment-Bait Potential (0–25).
+  ציון 1-100: חוזק הפתיחה (0-25), עצמאות (0-25), עניין לצופה (0-25), סיום (0-25).
   </scoring_rubric>
 
-few_shot:                # דוגמאות לקליפים: is_good true = לבחור כזה, false = להימנע (טיוטה: scripts/extract_shorts_examples.py)
+few_shot:                # is_good true = לבחור כזה, false = להימנע
   - is_good: true
     title: "הטעות שכולם עושים בחיסכון"
     duration_sec: 45

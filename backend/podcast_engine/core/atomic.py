@@ -77,7 +77,7 @@ def read_json(path: Path) -> Any:
     errors = []
     for candidate in (path, bak):
         try:
-            return json.loads(candidate.read_text(encoding="utf-8"))
+            return json.loads(candidate.read_text(encoding="utf-8-sig"))      # a file placed by hand on Windows may carry a BOM
         except FileNotFoundError as e:
             errors.append(f"{candidate.name}: missing")
             if candidate is path and not bak.exists():

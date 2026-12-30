@@ -36,7 +36,7 @@ const key = (dir: string) => `ps.setup.${dir}`;
 
 const PREFS = "ps.prefs";
 
-/** Global last-used AI + Shorts choices: what a brand-new project starts with after a restart, with or without a project open. */
+/** Global last-used choices. A brand-new project takes the AI provider / model and "Shorts on" from here; its numbers come from the saved profile (`withProfile`). */
 export function savePrefs(store: StorageLike, c: SetupChoices): void {
   try {
     store.setItem(PREFS, JSON.stringify({ provider: c.provider, model: c.model, autoFree: c.autoFree, shorts: c.shorts, shortsOn: c.shortsOn, episode: c.episode }));
@@ -53,6 +53,22 @@ export function loadPrefs(store: StorageLike): SetupChoices {
   } catch {
     return DEFAULT_CHOICES;
   }
+}
+
+/** The Shorts and episode numbers saved in Settings (the persona) over `c`. Without a readable persona `c` stays as it is. */
+export function withProfile(c: SetupChoices, persona: unknown): SetupChoices {
+  const p = (persona as { parsed?: { shorts?: Partial<SetupChoices["shorts"]>; episode?: { mode?: EpisodeChoice["mode"]; min_minutes?: number; max_minutes?: number } } | null } | null)?.parsed;
+  if (!p) return c;
+  const d = DEFAULT_CHOICES, sh = p.shorts ?? {}, ep = p.episode ?? {};
+  return {
+    ...c,
+    shorts: {
+      min_count: sh.min_count ?? d.shorts.min_count, max_count: sh.max_count ?? d.shorts.max_count,
+      min_duration_sec: sh.min_duration_sec ?? d.shorts.min_duration_sec, max_duration_sec: sh.max_duration_sec ?? d.shorts.max_duration_sec,
+      episode_title_ideas_count: sh.episode_title_ideas_count ?? d.shorts.episode_title_ideas_count, short_title_ideas_count: sh.short_title_ideas_count ?? d.shorts.short_title_ideas_count,
+    },
+    episode: { mode: ep.mode ?? d.episode.mode, min_min: ep.min_minutes ?? d.episode.min_min, max_min: ep.max_minutes ?? d.episode.max_min },
+  };
 }
 
 function normalise(merged: SetupChoices): SetupChoices {

@@ -13,7 +13,7 @@ from podcast_engine.models.transcript import Transcript, Word
 from podcast_engine.pipeline.optimize import build_offset_map
 
 BACKEND = Path(__file__).resolve().parents[2]
-PERSONA = validate_persona_text((BACKEND / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8"))[0]
+PERSONA = validate_persona_text((BACKEND / "tests" / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8"))[0]
 RATE = tb.Rate(50, 1)
 
 

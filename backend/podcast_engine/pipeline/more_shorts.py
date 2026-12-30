@@ -67,7 +67,7 @@ def with_overrides(persona: Persona, count: int | None, min_sec: int | None, max
 
 
 def hunt(tr: Transcript, persona: Persona, dec: Decisions, client, *, count: int | None, min_sec: int | None, max_sec: int | None,
-         guidance: str, next_number: int, progress=None, check=None, thought=None) -> tuple[list[dict], list[dict], list[str]]:
+         guidance: str, next_number: int, progress=None, check=None, thought=None, selected: list[str] | None = None) -> tuple[list[dict], list[dict], list[str]]:
     """-> (new Short dicts numbered from `next_number`, rejected candidates, warnings). Pure apart from the client calls."""
     p = with_overrides(persona, count, min_sec, max_sec)
     existing = [span for s in dec.shorts for span in short_spans(s)]      # a multi-cut Short only takes the pieces it plays
@@ -79,7 +79,7 @@ def hunt(tr: Transcript, persona: Persona, dec: Decisions, client, *, count: int
     g = " ".join((guidance or "").split())[:600]
     if g:
         extra += f"\nהנחיה נוספת מהעורכת לסבב הזה: {g}"
-    plan, shorts, rejected, warns = auto_edit.map_reduce(tr, p, client, progress, check, thought, extra_ask=extra)
+    plan, shorts, rejected, warns = auto_edit.map_reduce(tr, p, client, progress, check, thought, extra_ask=extra, selected=selected)
     ranges = auto_edit.sentence_ranges(tr)
     if shorts is not None:                                     # the model may still propose a taken moment: drop it before fitting
         kept = []
@@ -161,7 +161,7 @@ def run_hunt(ctx: jobs.JobContext, *, count: int | None, min_sec: int | None, ma
     if hasattr(client, "on_wait"):
         client.on_wait = lambda msg: ctx.emit("more_shorts_progress", percent=last_pct[0], text_he=msg)
     new, rejected, warns = hunt(tr, persona, dec, client, count=count, min_sec=min_sec, max_sec=max_sec, guidance=guidance,
-                                next_number=nxt, progress=on_prog, check=ctx.check_cancel)
+                                next_number=nxt, progress=on_prog, check=ctx.check_cancel, selected=profiles.selected_ids(ctx.project_dir))
     for w in warns:
         ctx.warn(w)
     if new:

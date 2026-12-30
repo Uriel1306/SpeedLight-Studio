@@ -16,7 +16,7 @@ from podcast_engine.models.state import RunSettings
 from podcast_engine.workspace import profiles
 from podcast_engine.workspace import shorts_library as lib
 
-EXAMPLE = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+EXAMPLE = (Path(__file__).resolve().parents[1] / "fixtures" / "show_persona.yaml").read_text(encoding="utf-8")
 
 
 @pytest.fixture()

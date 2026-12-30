@@ -878,7 +878,6 @@ def test_intel_client_synthesize_starts_on_paid_helium_not_neon_and_not_free(mon
     budget.set_cap(None)
     monkeypatch.setattr(cs.ch, "read_catalog", lambda plat: [{"title": "t", "description": "d", "view_count": 1}])
     monkeypatch.setattr(cs.ch, "write_guide", lambda name, text: None)
-    monkeypatch.setattr(cs, "ensure_playbook", lambda: None)
     monkeypatch.setattr(cs, "_read", lambda name: "")
     _, make = _intel_factory([_entry("p1", "paid"), _entry("f", "free")])
     client = make(False)

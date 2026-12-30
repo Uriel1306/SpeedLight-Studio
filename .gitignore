@@ -240,3 +240,5 @@ frontend/src-tauri/binaries/ffmpeg/*
 !frontend/src-tauri/binaries/ffmpeg/.gitkeep
 # dev-server API keys (normally in %LOCALAPPDATA%, never in the repo)
 dev_secrets.json
+# The current editor's own profile (personal data): handed over by hand, never committed
+local_profile/

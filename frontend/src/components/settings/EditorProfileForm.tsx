@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 
+import { EpisodeLength } from "../common/EpisodeLength";
 import { Bidi, Button, Loading, NumberField, NumberRange, Panel, Skeleton } from "../common/ui";
 import { actions, useApp } from "../../stores/app";
+import { DEFAULT_CHOICES, withProfile } from "../../stores/setup";
 import defaults from "../../types/generated/decisionDefaults.json";
 
 const D = defaults.shorts;
@@ -31,6 +33,8 @@ export function EditorProfileForm() {
   const [t, setT] = useState({ dur: [D.min_duration_sec, D.max_duration_sec] as [number, number], count: [D.min_count, D.max_count] as [number, number], eps: D.episode_title_ideas_count, sps: D.short_title_ideas_count,
     dedup: Math.round(D.overlap_dedup_threshold * 100), beam: defaults.asr.beam_size, hot: "" });
   const [techSent, setTechSent] = useState(false);
+  const [show, setShow] = useState({ name: "", sponsors: "", episode: DEFAULT_CHOICES.episode });
+  const [showSent, setShowSent] = useState(false);
 
   useEffect(() => { void actions.send({ type: "get_persona", scope: "app" } as never); }, []);
   // Each group reloads only when ITS saved value changed: saving the metrics must not wipe unsaved prompt edits (and vice versa).
@@ -45,12 +49,23 @@ export function EditorProfileForm() {
     });
   }, [techKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const name = (parsed?.["show"] as P | undefined)?.["name"] ?? "";
+  const name = String((parsed?.["show"] as P | undefined)?.["name"] ?? "");
+  const savedShow = { name, sponsors: ((parsed?.["sponsors"] ?? []) as P[]).map((s) => String(s["name"] ?? "")).join("\n"), episode: withProfile(DEFAULT_CHOICES, persona).episode };
+  const showKey = JSON.stringify(savedShow);
+  useEffect(() => { if (parsed) setShow(savedShow); }, [parsed !== null, showKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const editShow = (p: Partial<typeof show>) => { setShow((s) => ({ ...s, ...p })); setShowSent(false); };
+  const showDirty = JSON.stringify(show) !== showKey;
   const dirty = prompt !== saved;
   const patch = (fields: Record<string, unknown>) => void actions.send({ type: "patch_persona", scope: "app", fields } as never);
   const savePrompt = () => { patch({ editor_prompt: prompt }); setPromptSent(true); };
   const restore = () => {
-    if (window.confirm("לשחזר את הפרומפט המקורי של «למי אכפת»? השינויים שלכם בפרומפט יוחלפו.")) { patch({ editor_prompt: null }); setPromptSent(true); }
+    if (window.confirm("לשחזר את פרומפט ברירת המחדל? השינויים שלכם בפרומפט יוחלפו.")) { patch({ editor_prompt: null }); setPromptSent(true); }
+  };
+  const saveShow = () => {                                            // only what changed: the name and the sponsors are part of every cut's key
+    const e = show.episode;
+    patch({ ...(show.name !== savedShow.name ? { "show.name": show.name.trim() } : {}), ...(show.sponsors !== savedShow.sponsors ? { sponsors: show.sponsors.split("\n").map((x) => x.trim()).filter(Boolean) } : {}),
+            ...(JSON.stringify(e) !== JSON.stringify(savedShow.episode) ? { "episode.mode": e.mode, "episode.min_minutes": e.min_min, "episode.max_minutes": e.max_min } : {}) });
+    setShowSent(true);
   };
   const saveTech = () => {
     patch({ "shorts.min_duration_sec": t.dur[0], "shorts.max_duration_sec": t.dur[1], "shorts.min_count": t.count[0], "shorts.max_count": t.count[1], "shorts.episode_title_ideas_count": t.eps, "shorts.short_title_ideas_count": t.sps,
@@ -78,7 +93,7 @@ export function EditorProfileForm() {
         </p>
         <div className="flex items-center gap-2">
           <Button onClick={savePrompt} disabled={!parsed || !dirty || !prompt.trim()}>שמור שינויים</Button>
-          <Button variant="ghost" onClick={restore} disabled={!parsed}>שחזר ברירת מחדל (למי אכפת)</Button>
+          <Button variant="ghost" onClick={restore} disabled={!parsed}>שחזר ברירת מחדל</Button>
           {dirty && <span className="text-[11px] text-yellow-300">יש שינויים שלא נשמרו</span>}
           {promptSent && !dirty && <span role="status" className="text-[11px] text-green-300">נשלח לשמירה</span>}
         </div>
@@ -86,6 +101,28 @@ export function EditorProfileForm() {
           <summary className="cursor-pointer text-slate-300">מה המנוע שומר אוטומטית</summary>
           <ul className="mt-1.5 list-disc space-y-1 ps-5">{ENGINE_CONTRACT.map((c) => <li key={c}>{c}</li>)}</ul>
         </details>
+      </section>
+
+      <section data-testid="show-block" className="space-y-2 border-t border-ink-700 pt-3">
+        <h3 className="text-[13px] font-semibold text-slate-100">הפודקאסט שלכם</h3>
+        <div className="grid gap-3 text-[12px] md:grid-cols-3">
+          <label className="block"><span className="mb-0.5 block text-slate-300">שם הפודקאסט</span>
+            <input aria-label="שם הפודקאסט" dir="auto" maxLength={80} value={show.name} onChange={(e) => editShow({ name: e.target.value })} placeholder="לא חובה"
+                   className="w-full rounded-md border border-ink-700 bg-ink-950 px-2 py-1" />
+          </label>
+          <label className="block"><span className="mb-0.5 block text-slate-300">נותני חסות</span>
+            <textarea aria-label="נותני חסות" dir="auto" rows={3} value={show.sponsors} onChange={(e) => editShow({ sponsors: e.target.value })} placeholder="שם אחד בכל שורה"
+                      className="w-full resize-y rounded-md border border-ink-700 bg-ink-950 px-2 py-1" />
+          </label>
+          <div className="space-y-1"><span className="block text-slate-300">אורך הפרק בפרויקטים חדשים</span>
+            <EpisodeLength value={show.episode} onChange={(episode) => editShow({ episode })} />
+          </div>
+        </div>
+        <p className="text-[11px] text-slate-500">אחרי שינוי השם או נותני החסות, פרקים שכבר נבדקו יסומנו כלא מעודכנים. העריכה שלהם לא תימחק.</p>
+        <div className="flex items-center gap-2">
+          <Button onClick={saveShow} disabled={!parsed || !showDirty}>שמירת פרטי הפודקאסט</Button>
+          {showSent && !showDirty && <span role="status" className="text-[11px] text-green-300">נשלח לשמירה</span>}
+        </div>
       </section>
 
       <section data-testid="tech-strip" className="space-y-2 border-t border-ink-700 pt-3">

@@ -35,9 +35,10 @@ def test_urls_are_normalised_and_the_platform_detected():
             ch.normalize_url(bad)
 
 
-def test_the_two_default_sources_are_saved_and_editable():
+def test_there_are_no_built_in_sources_and_the_saved_ones_are_editable():
+    assert ch.read_sources() == [] and not (ch.ci_dir() / "sources.json").exists()      # a read never writes
+    ch.save_sources([TT, YT])
     assert ch.read_sources() == [TT, YT]
-    assert (ch.ci_dir() / "sources.json").is_file()
     ch.save_sources([YT, YT + "&x=1", "https://www.youtube.com/watch?v=q&list=PLZPgleW4baxqGFbLkDkHlCh2I_cdENV-I"])
     assert ch.read_sources() == [YT]                                             # normalised + de-duplicated
     with pytest.raises(EngineError):
@@ -192,6 +193,7 @@ def test_ipc_status_save_and_read_commands():
 
     out: list[dict] = []
     e = Engine(out.append)
+    ch.save_sources([TT, YT])
     e.handle(m.GetIntelligenceStatus(id="1"))
     st = next(x for x in out if x["type"] == "intelligence_status")
     assert [s["platform"] for s in st["sources"]] == ["tiktok", "youtube"] and st["busy"] is False
@@ -446,7 +448,7 @@ def test_guides_are_weighted_by_rating_and_ideas_get_the_playbook_editor_prompt_
     assert [i["id"] for i in sty._top(ch.read_catalog("youtube"), 3)] == ["hit", "mid", "viral"]       # rating beats raw views
     assert "ויראלי חלש" in sty.top_titles().split("להימנע")[1]
     ch.write_guide("tiktok_shorts_insights", "# תובנות\n- הוק חזק")
-    sty.ensure_playbook()
+    ch.write_guide("editor_thinking_playbook", "# איך לחשוב כעורך")
     seen = {}
 
     class Spy(FakeClient):

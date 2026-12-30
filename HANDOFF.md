@@ -23,6 +23,16 @@
 - **Full pytest run (2026-12-30):** 944 passed, 1 skipped, 5 failed. The same 5 fail on `HEAD` `02448a6`: `test_m3_e2e` VFR (expected file list lacks `Edit_Sheet_HE.txt`), two in `test_m5_e2e` (mock lacks `BoundaryPlan` / `IdeasOut`, then outdated asserts), `test_missing_model_is_a_clean_error` (transcribes anyway), `test_h264_encoder_selection...` (its file passes alone, fails after the integration tests; probably the leftover ffmpeg thread cap).
 - **Not proven by tests:** Hebrew editorial quality, a real 2 h -> 1 h run on live models, the tooltip's place in Tauri at each text size.
 
+## System rules / settings / personal data (2026-12-30, not committed)
+- Schema, lookup order and skip behaviour: `SPEC.md` section 10. The show's old values live only in local data (`profiles/defaults/`), the git-ignored `local_profile/` hand-over package and `backend/tests/fixtures/show_*.yaml`.
+- **Another PC:** no manual file copy. After the update it starts neutral (unless it already has a saved profile); the user fills in Settings (name, sponsors, prompt, playlists) and runs Sync, which builds the catalogs and guides.
+- No stage `VERSION` was bumped; old cue files with `A` / `B` / `Wide` stay valid (tags are only compared with each other).
+- Changing the show name or the sponsors marks reviewed cuts outdated (they are part of the decide key).
+- Topic map now reads the YouTube guide and reels also read the playbook; the guides themselves are in `cut_stamp` as before, so this did not outdate existing cuts.
+- Git history still holds the show's names and playlists.
+- **Test run (2026-12-30):** unit + golden 926 passed, 1 skipped; frontend 408 passed; integration 47 passed, 4 failed (the known VFR, two `test_m5_e2e` and missing-model tests). Critic approved in round 2.
+- Tests: never call `monkeypatch.undo()` in a test; it also removes the isolated `PODCASTSTUDIO_HOME`, and the test then writes to the real app data.
+
 ## Manual verification items (not blocking autonomous work)
 - SRT in VLC + Windows player: `backend/scripts/make_player_check.py`, `docs/PLAYER_CHECK.md`.
 - Import `Edit_Timeline_Premiere.xml` into Premiere Pro; `.fcpxml` / `.otio` + `Markers_Resolve.edl` into DaVinci Resolve (cuts, handles, inserts, coloured markers). Screenshots to `docs/`.
@@ -216,7 +226,7 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - Manual: visual pass of the light theme on every screen is pending (some hard-coded hex tints may need touching up).
 
 ## M19 - Channel Style Intelligence (playlists -> guides -> decide prompt, title ideas, YouTube description)
-- Data: `<app>/profiles/channel_intelligence/` = `sources.json` (2 defaults: TikTok "למי אכפת" + YouTube playlist; URLs normalised, platform detected), `sync_state.json` (`seen_video_ids`, `failed`, `last_count`, `last_synced_at` per playlist), `youtube_catalog.json`, `tiktok_catalog.json`, and the guides `youtube_style_guide.md`, `tiktok_shorts_insights.md`, `editor_thinking_playbook.md` (seed text exists from the first run, AI refines it).
+- Data: `<app>/profiles/channel_intelligence/` = `sources.json` (no built-in playlists since SPEC section 10; URLs normalised, platform detected), `sync_state.json` (`seen_video_ids`, `failed`, `last_count`, `last_synced_at` per playlist), `youtube_catalog.json`, `tiktok_catalog.json`, and the guides `youtube_style_guide.md`, `tiktok_shorts_insights.md`, `editor_thinking_playbook.md` (no built-in text since SPEC section 10; written only by AI synthesis).
 - `intelligence/channel.py` (sources/state/catalogs/viewer), `channel_scrape.py` (flat listing -> delta -> only new ids, checkpoint per item, 1-2 s TikTok jitter, YouTube `--skip-download` metadata only, TikTok he/iw subtitles -> audio-only + local Whisper `beam 1`, temp audio deleted, per-video failures skipped, 3 strikes), `channel_style.py` (Gemini synthesis, `channel_context()` ~3 KB block appended by `auto_edit.persona_block`, title/description pass, `Edit`-style txt render). Decide cache key includes `channel_style.stamp()`.
 - Titles: `Shorts.episode_title_ideas_count` (5) / `short_title_ideas_count` (2) in persona + `ShortsRange` overrides (None = persona) + steppers in Setup, New Project, Editor form. `run_auto` runs one extra call (skipped with `W_IDEAS_SKIPPED` on failure / local-only) -> `Decisions.episode_title_ideas|youtube_description`, `shorts[i].title_ideas`; export writes `output/YouTube_Titles_And_Description.txt`; Review shows clickable ideas (episode: copy, Short: sets the title) + `העתק תקציר`.
 - IPC (generic `on_<type>` dispatch, so dev-server `/send` and Tauri `engine_send` needed no change): `get_intelligence_status`, `save_playlist_sources`, `sync_playlists {insights_only}` (shares the import slot: cancel + E_BUSY with jobs), `read_intelligence_file`; events `intelligence_status|progress|done|file`. Settings section "למידת סגנון מהפלייליסטים" with read-only tabs (3 guides + scanned items).

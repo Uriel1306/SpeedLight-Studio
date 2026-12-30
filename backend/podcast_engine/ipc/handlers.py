@@ -29,7 +29,7 @@ from ..models.persona import validate_persona_text
 from ..models.state import ProjectSummary, Selection
 from ..pipeline import jobs
 from ..pipeline.rough_cut.lexer import load_report
-from ..workspace import projects, root as ws
+from ..workspace import profiles, projects, root as ws
 
 ENGINE_VERSION = jobs.ENGINE_VERSION
 PERSONA_FILE, ASSETS_FILE = "editorial_persona.yaml", "assets_map.yaml"
@@ -541,20 +541,18 @@ class Engine:
     # ---------------------------------------------------------------- persona / assets
     def _profile_path(self, scope: str, name: str) -> Path:
         if scope == "app":
-            return paths.app_dirs().profiles / name
+            return paths.profile_dir() / name
         return projects.studio(self._project(scope)) / name
 
-    def _read_profile(self, scope: str, name: str) -> tuple[str, bool]:
-        p = self._profile_path(scope, name)
-        if p.exists():
-            return p.read_text(encoding="utf-8-sig"), False
-        example = paths.bundled_profiles_dir() / name.replace(".yaml", ".example.yaml")
-        return example.read_text(encoding="utf-8-sig"), True
+    def _read_profile(self, scope: str, name: str) -> tuple[str, bool, str]:
+        """-> (text, is it something else than this scope's own file?, where it came from: see `profiles.locate`)."""
+        f, source = profiles.locate(name, None if scope == "app" else self._project(scope))
+        return f.read_text(encoding="utf-8-sig"), f != self._profile_path(scope, name), source
 
     def on_get_persona(self, c: m.GetPersona) -> None:
-        text, default = self._read_profile(c.scope, PERSONA_FILE)      # a read never writes: an old persona keeps working until the editor saves a prompt
+        text, default, source = self._read_profile(c.scope, PERSONA_FILE)      # a read never writes: an old persona keeps working until the editor saves a prompt
         persona, errors = validate_persona_text(text)
-        self.emit("persona", re=c.id, scope=c.scope, yaml_text=text, is_default=default, errors=errors,
+        self.emit("persona", re=c.id, scope=c.scope, yaml_text=text, is_default=default, source=source, errors=errors,
                   parsed=persona.model_dump(mode="json") if persona else None)
 
     def on_validate_persona(self, c: m.ValidatePersona) -> None:
@@ -574,9 +572,9 @@ class Engine:
     def on_patch_persona(self, c: m.PatchPersona) -> None:
         from ..models.persona import patch_persona_text
 
-        text, _ = self._read_profile(c.scope, PERSONA_FILE)
+        text = self._read_profile(c.scope, PERSONA_FILE)[0]
         fields = dict(c.fields)
-        if "editor_prompt" in fields and fields["editor_prompt"] is None:      # "restore the default (למי אכפת)"
+        if "editor_prompt" in fields and fields["editor_prompt"] is None:      # "restore the default"
             from ..models.persona import default_editor_prompt
 
             fields["editor_prompt"] = default_editor_prompt()
@@ -615,7 +613,12 @@ class Engine:
         st = ch.read_state()
         stamps = [v.get("last_synced_at") for v in st.values() if isinstance(v, dict) and v.get("last_synced_at")]
         busy = self._import is not None and self._import[1].is_alive()
-        self.emit("intelligence_status", re=getattr(c, "id", None), sources=ch.sources_view(), files=ch.file_status(), youtube_items=len(ch.read_catalog("youtube")),
+        try:
+            sources = ch.sources_view()
+        except EngineError as e:                                # an unreadable list is reported, never replaced by another one
+            sources = []
+            self.emit("error", re=getattr(c, "id", None), **e.to_payload())
+        self.emit("intelligence_status", re=getattr(c, "id", None), sources=sources, files=ch.file_status(), youtube_items=len(ch.read_catalog("youtube")),
                   tiktok_items=len(ch.read_catalog("tiktok")), synced_at=max(stamps) if stamps else None, busy=busy, dir=str(ch.ci_dir()))
 
     def _emit_budget(self, c=None) -> None:
@@ -848,7 +851,6 @@ class Engine:
                                 log("intelligence", f"synthesis failed: {e.code}", level="ERROR", exc=e)
                                 warns.append(e.code if e.code in ("E_BUDGET_CAP_REACHED", "E_API_DAILY_QUOTA", "E_API_AUTH") else "W_INSIGHTS_FAILED")
                                 self.emit("warning", code="W_INSIGHTS_FAILED", args={"reason": e.code, "technical": e.to_payload()["technical_detail"]}, severity="low")
-                    channel_style.ensure_playbook()
                     self._emit_intelligence(c)
                     msg = res["he_message"] or ("התובנות עודכנו" if written else ("עדכון התובנות נכשל (הסרטונים נשארו שמורים)" if warns else "אין עדיין סרטונים שנסרקו"))
                     self.emit("intelligence_done", re=c.id, he_message=msg, up_to_date=bool(res.get("up_to_date")), new=int(res["new"]), failed=int(res["failed"]),
@@ -993,8 +995,18 @@ class Engine:
                     s3 = step_ref("sync")
                     s3["status"] = "running"
                     emit_step("sync", 3, "מסנכרן פלייליסטים מ-YouTube ו-TikTok…", percent=0)
-                    sources = ch.read_sources()
-                    if not sources:
+                    try:
+                        sources = ch.read_sources()
+                    except EngineError as e:                    # an unreadable list fails this step only, like any other sync error
+                        sources = None
+                        s3["status"], s3["detail_he"] = "error", e.he_message
+                        synced_failed += 1
+                        errors.append(f"{e.code}: {e.he_message}")
+                        warns.append(e.code)
+                        emit_step("sync", 3, e.he_message)
+                    if sources is None:
+                        pass
+                    elif not sources:
                         s3["status"] = "skipped"
                         s3["detail_he"] = "לא הוגדרו פלייליסטים לסנכרון"
                         emit_step("sync", 3, s3["detail_he"])
@@ -1047,7 +1059,6 @@ class Engine:
                     s4 = step_ref("insights")
                     s4["status"] = "running"
                     emit_step("insights", 4, "מפיק תובנות AI ומדרג סרטונים…")
-                    channel_style.ensure_playbook()
                     has_catalog = bool(ch.read_catalog("youtube") or ch.read_catalog("tiktok"))
                     client = self._intel_client(c.auto_free)
                     if client is None:
@@ -1283,7 +1294,7 @@ class Engine:
         return paths.app_dirs().root if scope == "app" else Path(scope)
 
     def on_get_assets_map(self, c: m.GetAssetsMap) -> None:
-        text, default = self._read_profile(c.scope, ASSETS_FILE)
+        text, default, _ = self._read_profile(c.scope, ASSETS_FILE)
         amap, errors, avail = validate_assets_text(text, self._assets_base(c.scope))
         self.emit("assets_map", re=c.id, scope=c.scope, yaml_text=text, is_default=default, errors=errors,
                   availability=avail, parsed=amap.model_dump(mode="json") if amap else None)

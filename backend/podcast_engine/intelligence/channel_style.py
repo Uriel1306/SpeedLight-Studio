@@ -22,16 +22,6 @@ def fix_sub_confirmation(text: str) -> str:
     """Repair incomplete YouTube subscribe links (`?sub_confirmation=` -> `?sub_confirmation=1`)."""
     return _SUB_CONFIRM_RE.sub(r"\g<1>1", text) if text else text
 
-SEED_PLAYBOOK = """# מדריך חשיבה לעורך (איך לחשוב ולא רק מה לבחור)
-1. מבחן ההוק: האם 3 השניות הראשונות יוצרות סקרנות או מתח גם למי שלא מכיר את הפרק? אם צריך הקשר כדי להבין — לא מתחילים שם.
-2. מבחן עצמאות (subtext): האם הקטע עומד לבד, בלי הרקע שלפניו? אם חסר משפט הקשר קצר — כללו אותו, אחרת דחו.
-3. עקומת מתח רגשית: פתיחה חזקה, בנייה, שיא (פאנץ׳ / וידוי / הפתעה), וסיום חד. חתכו מיד אחרי השיא, לא אחרי ההסבר שלו.
-4. תזמון "פיתיון לתגובות": סיימו על שאלה פתוחה, דעה חריפה או חצי-משפט שמזמין תגובה, ולא על סיכום מנומס.
-5. מסגור ויזואלי וכתוביות: כתובית קצרה וקריאה (עד שתי שורות), הדגשת מילת הפאנץ׳, בלי כיסוי הפנים.
-6. קצב: להסיר שתיקות, מילות מילוי וטייקים חוזרים, אך לשמור צחוק ותגובות — הם חלק מהפאנץ׳.
-7. חשיבה עצמאית: אם הקטע חזק אך שובר כלל כתוב — הסבירו בשורה אחת למה, והציעו אותו.
-"""
-
 
 class MdDoc(BaseModel):
     markdown: str = Field(max_length=7000)
@@ -63,12 +53,6 @@ def _read(name: str) -> str:
     return f.read_text(encoding="utf-8").strip() if f.is_file() else ""
 
 
-def ensure_playbook() -> None:
-    """The playbook exists from the first run (deterministic seed); AI synthesis only refines it."""
-    if not _read("editor_thinking_playbook"):
-        ch.write_guide("editor_thinking_playbook", SEED_PLAYBOOK)
-
-
 def _hash(*parts: str) -> str:
     import hashlib
 
@@ -76,12 +60,12 @@ def _hash(*parts: str) -> str:
 
 
 def cut_stamp(long: bool | None = None, selected: list[str] | None = None) -> str:
-    """Every channel input the cut's prompts really contain, so a changed guide is a changed cut. `long` = the topic pipeline (one guide per stage,
-    see STAGE_GUIDE); False = the window pass (`channel_context`: two guides + the rated examples); None = unknown, both.
+    """Every channel input the cut's prompts really contain, so a changed guide is a changed cut. `long` = the topic pipeline (its guides per stage,
+    see STAGE_GUIDE / LONG_GUIDES); False = the window pass (`channel_context`: two guides + the rated examples); None = unknown, both.
     Left out on purpose: view / engagement numbers. They move on every metrics refresh and would outdate every reviewed cut."""
     parts: list[str] = []
     if long is not False:
-        parts += [_read(name) for name, _head, _limit in STAGE_GUIDE.values()]
+        parts += [_read(name) for name in LONG_GUIDES]
     if long is not True:
         parts += [_read(name) for name in CONTEXT_CHARS]
         parts += sorted(f"{p['title']}|{p['rating']}|{p['editor']}|{p['why']}" for p in _pool(selected))
@@ -120,8 +104,7 @@ def _cut(text: str, n: int) -> str:
 
 
 def channel_context(transcript: str = "", selected: list[str] | None = None, exclude_ids=()) -> str:
-    """Compact block appended to the decide prompts (sent once per window). Empty when nothing has been learned yet (the seed playbook alone is not
-    worth tokens). The YouTube style guide is deliberately absent: it only serves title ideas / the description."""
+    """Compact block appended to the decide prompts (sent once per window). Empty when nothing has been learned yet. The YouTube style guide is deliberately absent: it only serves title ideas / the description."""
     try:
         parts = [(g, _read(g)) for g in CONTEXT_CHARS]
     except OSError:
@@ -134,18 +117,20 @@ def channel_context(transcript: str = "", selected: list[str] | None = None, exc
     return guides + ("\n\n" + pack if pack else "")
 
 
-STAGE_GUIDE = {"topic_map": ("editor_thinking_playbook", "איך לחשוב כעורך", 1200), "episode": ("youtube_style_guide", "מדריך סגנון יוטיוב", 2500),
-               "reel": ("tiktok_shorts_insights", "תובנות שורטס מטיקטוק", 1200)}
+# Long episodes: the stages that shape the EPISODE see only the YouTube guide. The playbook is distilled from TikTok, so it stays with the Shorts stage.
+STAGE_GUIDE = {"topic_map": (("youtube_style_guide", "מדריך סגנון יוטיוב", 1200),), "episode": (("youtube_style_guide", "מדריך סגנון יוטיוב", 2500),),
+               "reel": (("tiktok_shorts_insights", "תובנות שורטס מטיקטוק", 1200), ("editor_thinking_playbook", "איך לחשוב כעורך", 1200))}
+LONG_GUIDES = ("editor_thinking_playbook", "youtube_style_guide", "tiktok_shorts_insights")      # every guide named above; this order is part of the saved decide keys
 
 
 def stage_context(stage: str) -> str:
-    """The ONE learned guide a stage of the topic pipeline may see ('' when it does not exist yet)."""
-    name, head, limit = STAGE_GUIDE[stage]
+    """The learned guides a stage of the topic pipeline may see ('' when none exists yet)."""
     try:
-        text = _cut(_read(name), limit)
+        texts = [(head, _cut(_read(name), limit)) for name, head, limit in STAGE_GUIDE[stage]
+                 if name != "editor_thinking_playbook" or _read("tiktok_shorts_insights")]      # without insights it is an old install's built-in text, not something learned
     except OSError:
         return ""
-    return f"## {head}\n{text}" if text else ""
+    return "\n\n".join(f"## {head}\n{text}" for head, text in texts if text)
 
 
 # ------------------------------------------------------------------------------------------------ contrastive few-shot pack
@@ -195,8 +180,8 @@ def contrastive_pack(transcript: str = "", selected: list[str] | None = None, ex
     want = _tokens(transcript)
     for p in pool:
         p["ov"] = len(want & _tokens(p["title"] + " " + p["why"])) if want else 0
-    win = sorted((p for p in pool if p["rating"] >= 4), key=lambda p: (-p["ov"], not p["editor"], -p["rating"], -p["rel"]))[:WINNERS]
-    lose = sorted((p for p in pool if p["rating"] <= 2), key=lambda p: (-p["ov"], not p["editor"], p["rating"], p["rel"]))[:LOSERS]
+    win = sorted((p for p in pool if ch.tier_of({"editor_rating": p["rating"]}) == "top"), key=lambda p: (-p["ov"], not p["editor"], -p["rating"], -p["rel"]))[:WINNERS]
+    lose = sorted((p for p in pool if ch.tier_of({"editor_rating": p["rating"]}) == "avoid"), key=lambda p: (-p["ov"], not p["editor"], p["rating"], p["rel"]))[:LOSERS]
     if not win and not lose:
         return ""
 
@@ -325,19 +310,30 @@ def rate_catalog(client, progress: Callable[[str], None] | None = None, batch: i
 
 
 # ------------------------------------------------------------------------------------------------ synthesis
-YT_SYSTEM = ("אתה אנליסט תוכן של ערוץ יוטיוב בעברית. קיבלת כותרות ותיאורים של פרקים קיימים בערוץ. החזר JSON: markdown = מדריך סגנון בעברית (Markdown). "
+YT_SYSTEM = ("אתה אנליסט תוכן של ערוץ יוטיוב בעברית. קיבלת כותרות ותיאורים של פרקים קיימים בערוץ, מחולקים לפי דירוג: למד מהמובילים, והזהר מהדפוסים של אלה שהצליחו פחות. החזר JSON: markdown = מדריך סגנון בעברית (Markdown). "
              "פתח ב'תמצית' של עד 8 נקודות. אחר כך: דפוסי כותרות (הוקים פרובוקטיביים, מבנה, אורך, פיסוק/אימוג׳ים, פורמטים חוזרים) עם דוגמאות מהנתונים; "
              "ותבנית תקציר לפרק (סדר הסעיפים המדויק, טון, קישורים/קרדיטים/חסויות קבועים, סגנון סיום). הסתמך רק על הנתונים. אל תמציא.")
-TT_SYSTEM = ("אתה אנליסט שורטס של טיקטוק בעברית. קיבלת כותרות ותמלולים של סרטונים מצליחים בערוץ. החזר JSON: markdown = תובנות טקטיות בעברית (Markdown), מוכנות להזנה כפרומפט. "
+TT_SYSTEM = ("אתה אנליסט שורטס של טיקטוק בעברית. קיבלת כותרות ותמלולים של סרטונים מהערוץ, מחולקים לפי דירוג: למד מהמובילים, והזהר מהדפוסים של אלה שהצליחו פחות. החזר JSON: markdown = תובנות טקטיות בעברית (Markdown), מוכנות להזנה כפרומפט. "
              "פתח ב'תמצית' של עד 8 נקודות. כסה: פתיחות הוק, נושאים חוזרים, קצב הפאנץ׳, סלנג וטון ישראלי, מה מניע תגובות ושיתופים. הסתמך רק על הנתונים. אל תמציא.")
-PB_SYSTEM = ("אתה מאמן עורכים. קיבלת מדריך חשיבה קיים ותובנות שורטס. החזר JSON: markdown = מדריך חשיבה מעודכן בעברית (Markdown, עד 3500 תווים) שמלמד את ה-AI "
-             "לחשוב עצמאית ולעצב שורטס: מבחן הוק, מבחן עצמאות (subtext), עקומת מתח רגשית, תזמון חיתוך לפיתיון תגובות, מסגור ויזואלי וכתוביות. שמור על המבנה וחדד לפי התובנות.")
+PB_SYSTEM = ("אתה מאמן עורכים. קיבלת תובנות שורטס, ומדריך חשיבה קיים אם יש. החזר JSON: markdown = מדריך חשיבה מעודכן בעברית (Markdown, עד 3500 תווים) שמלמד את ה-AI "
+             "לחשוב עצמאית ולעצב שורטס: מבחן הוק, מבחן עצמאות (subtext), עקומת מתח רגשית, תזמון חיתוך לפיתיון תגובות, מסגור ויזואלי וכתוביות. אם יש מדריך קיים, שמור על המבנה שלו וחדד לפי התובנות.")
+
+
+AVOID_ROWS = 10
+TIER_HEADS = (("top", "מובילים (4-5 כוכבים)"), ("rest", "בינוניים או לא מדורגים"), ("avoid", "הצליחו פחות (1-2 כוכבים), להימנע מהדפוסים שלהם"))
+
+
+def _by_tier(items: list[dict], n: int, line: Callable[[dict], str]) -> str:
+    """The best `n` items plus a few low-rated ones, under a heading per tier, so a weak video is never presented as a model to copy."""
+    good = _top([i for i in items if ch.tier_of(i) != "avoid"], n)
+    bad = sorted((i for i in items if ch.tier_of(i) == "avoid"), key=lambda i: (ch.effective_rating(i), i.get("view_count") or 0))[:AVOID_ROWS]
+    groups = {"top": [i for i in good if ch.tier_of(i) == "top"], "rest": [i for i in good if ch.tier_of(i) != "top"], "avoid": bad}
+    return "\n\n".join(f"{head}:\n" + "\n".join(map(line, groups[k])) for k, head in TIER_HEADS if groups[k])
 
 
 def synthesize(client, progress: Callable[[str], None] | None = None, *, cancel: CancelToken | None = None) -> list[str]:
     """Rebuild the guides whose catalog has items. A failing call leaves the previous file untouched (and is reported to the caller)."""
     say = progress or (lambda _t: None)
-    ensure_playbook()
     written: list[str] = []
     errors: list[EngineError] = []
     yt, tt = ch.read_catalog("youtube"), ch.read_catalog("tiktok")
@@ -363,15 +359,15 @@ def synthesize(client, progress: Callable[[str], None] | None = None, *, cancel:
         if cancel:
             cancel.check("intelligence")
         say("מנתח את סגנון היוטיוב...")
-        titles = "\n".join(f"- {i.get('title', '')} ({i.get('view_count') or 0} צפיות" + (f", ★{r}" if (r := ch.effective_rating(i)) else "") + ")" for i in _top(yt, 80))
-        descs = "\n\n".join(f"### {i.get('title', '')}\n{fix_sub_confirmation(str(i.get('description', ''))[:2200])}" for i in sorted(yt, key=lambda i: str(i.get("upload_date") or ""), reverse=True)[:5])
+        titles = _by_tier(yt, 80, lambda i: f"- {i.get('title', '')} ({i.get('view_count') or 0} צפיות" + (f", ★{r}" if (r := ch.effective_rating(i)) else "") + ")")
+        descs = "\n\n".join(f"### {i.get('title', '')}\n{fix_sub_confirmation(str(i.get('description', ''))[:2200])}" for i in sorted([i for i in yt if ch.tier_of(i) != "avoid"] or yt, key=lambda i: str(i.get("upload_date") or ""), reverse=True)[:5])
         getattr(client, "set_tier", lambda _t: None)("paid_economy")
         step("youtube_style_guide", lambda: fix_sub_confirmation(client.generate(YT_SYSTEM, f"כותרות:\n{titles}\n\nתיאורים לדוגמה:\n{descs}", MdDoc).markdown))
     if tt:
         if cancel:
             cancel.check("intelligence")
         say("מנתח את שורטס הטיקטוק...")
-        rows = "\n".join(f"- {str(i.get('title', ''))[:120]} | {_metrics(i)} | {str(i.get('transcript') or i.get('description') or '')[:350]}" for i in _top(tt, 40))
+        rows = _by_tier(tt, 40, lambda i: f"- {str(i.get('title', ''))[:120]} | {_metrics(i)} | {str(i.get('transcript') or i.get('description') or '')[:350]}")
         getattr(client, "set_tier", lambda _t: None)("paid_economy")      # insights extraction: paid keys first, cheapest price tier first (free fallback via W_BUDGET_FALLBACK_FREE when capped)
         ok = step("tiktok_shorts_insights", lambda: client.generate(TT_SYSTEM, f"סרטונים (כותרת | מדדים | תמלול):\n{rows}", MdDoc).markdown)
         if ok or _read("tiktok_shorts_insights"):
@@ -379,7 +375,7 @@ def synthesize(client, progress: Callable[[str], None] | None = None, *, cancel:
                 cancel.check("intelligence")
             say("מעדכן את מדריך החשיבה...")
             getattr(client, "set_tier", lambda _t: None)("paid_economy")
-            step("editor_thinking_playbook", lambda: client.generate(PB_SYSTEM, f"מדריך קיים:\n{_read('editor_thinking_playbook')}\n\nתובנות:\n{_read('tiktok_shorts_insights')}", MdDoc).markdown)
+            step("editor_thinking_playbook", lambda: client.generate(PB_SYSTEM, f"מדריך קיים:\n{_read('editor_thinking_playbook') or '(אין)'}\n\nתובנות:\n{_read('tiktok_shorts_insights')}", MdDoc).markdown)
     if errors:
         raise errors[0]                                          # the guides that did succeed are already saved
     return written
@@ -421,7 +417,7 @@ def top_titles() -> str:
 
     def best(plat: str, n: int) -> list[str]:
         sel = sorted((x for x in rows if x[1]["platform"] == plat), key=lambda x: (-x[0], -(x[1].get("rel_views") or 0)))[:n]
-        return [f"- ★{r} ״{str(i['title'])[:100]}״" for r, i in sel if r >= 3]
+        return [f"- ★{r} ״{str(i['title'])[:100]}״" for r, i in sel if ch.tier_of(i) == "top"]
     yt, tt = best("youtube", 5), best("tiktok", 3)
     bad = [f"- ★{r} ״{str(i['title'])[:80]}״" for r, i in sorted((x for x in rows if x[0] <= 2), key=lambda x: (x[0], x[1].get("rel_views") or 0))[:3]]
     if not yt and not tt:

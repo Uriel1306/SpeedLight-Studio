@@ -31,7 +31,7 @@ def test_scan_finds_the_cuts_tags_the_angles_and_leaves_no_temp_files(clip, tmp_
     assert frames.shape[1:] == (cues.H, cues.W) and 23 <= len(frames) <= 25
     assert list(work.iterdir()) == []
     tags = [t["tag"] for t in cues.tag_angles(cuts, frames, 0.12)]
-    assert tags[0] == tags[2] != tags[1]
+    assert tags == ["cam_1", "cam_2", "cam_1"]                 # numbered by screen time
 
 
 def test_refine_finds_the_exact_frame(clip):

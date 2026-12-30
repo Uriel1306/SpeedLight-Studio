@@ -62,7 +62,7 @@ def parse_scdet(text: str) -> list[dict]:
 
 
 def tag_angles(cuts: list[dict], frames: np.ndarray, threshold: float) -> list[dict]:
-    """One mid-shot frame per shot, clustered greedily; the two angles with the most screen time are A and B, the others Wide."""
+    """One mid-shot frame per shot, clustered greedily: `cam_1` has the most screen time, then `cam_2`... however many cameras there are."""
     if not len(frames):
         return []
     end = len(frames) / FPS
@@ -83,7 +83,7 @@ def tag_angles(cuts: list[dict], frames: np.ndarray, threshold: float) -> list[d
         shots.append((a, b, k))
     if len(reps) < 2:
         return [{"start": 0.0, "end": round(end, 3), "tag": "single_cam"}]
-    names = {k: ("A", "B")[n] if n < 2 else "Wide" for n, k in enumerate(sorted(range(len(reps)), key=lambda k: -total[k]))}
+    names = {k: f"cam_{n}" for n, k in enumerate(sorted(range(len(reps)), key=lambda k: -total[k]), 1)}
     return [{"start": round(a, 3), "end": round(b, 3), "tag": names[k]} for a, b, k in shots]
 
 
