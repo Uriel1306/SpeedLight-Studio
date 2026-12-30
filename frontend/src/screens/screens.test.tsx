@@ -784,15 +784,42 @@ describe("Editor customisation: one prompt + four technical controls (no YAML)",
     expect(sentFields()).toEqual({ editor_prompt: "פרומפט חדש\nבשתי שורות" });         // line breaks survive
     fireEvent.change(screen.getByLabelText("פרומפט העורכת"), { target: { value: "   " } });
     expect((screen.getByRole("button", { name: "שמור שינויים" }) as HTMLButtonElement).disabled).toBe(true);   // an empty prompt cannot be saved
-    const confirm = window.confirm;
-    window.confirm = () => false;
-    fireEvent.click(screen.getByRole("button", { name: "שחזר ברירת מחדל" }));
-    expect(bridge.sent.filter((c) => c["type"] === "patch_persona")).toHaveLength(1);
-    window.confirm = () => true;
-    fireEvent.click(screen.getByRole("button", { name: "שחזר ברירת מחדל" }));
-    window.confirm = confirm;
+    const native = vi.spyOn(window, "confirm");
+    const patches = () => bridge.commands("patch_persona").length;
+    const ask = () => fireEvent.click(screen.getByRole("button", { name: "שחזר ברירת מחדל" }));
+    const draft = () => (screen.getByLabelText("פרומפט העורכת") as HTMLTextAreaElement).value;
+    fireEvent.change(screen.getByLabelText("פרומפט העורכת"), { target: { value: "טיוטה" } });
+    ask();
+    await flush();
+    expect(patches()).toBe(1);                                                          // asking alone replaces nothing
+    expect(screen.getByRole("button", { name: "ביטול" })).toHaveFocus();                // Enter cannot confirm by accident
+    fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+    expect(screen.queryByTestId("restore-confirm")).toBeNull();
+    expect(screen.getByRole("button", { name: "שחזר ברירת מחדל" })).toHaveFocus();
+    ask();
+    fireEvent.keyDown(screen.getByRole("button", { name: "ביטול" }), { key: "Escape" });
+    expect(screen.queryByTestId("restore-confirm")).toBeNull();
+    ask();
+    fireEvent.click(screen.getByRole("button", { name: "כן, לשחזר" }), { detail: 2 });     // the second half of a double click
+    await flush();
+    expect([patches(), draft()]).toEqual([1, "טיוטה"]);
+    fireEvent.click(screen.getByRole("button", { name: "כן, לשחזר" }));
+    expect(screen.queryByTestId("restore-confirm")).toBeNull();
+    expect(native).not.toHaveBeenCalled();
+    native.mockRestore();
     await flush();
     expect(sentFields()).toEqual({ editor_prompt: null });
+    const answer = (e: Record<string, unknown>) => emit({ re: bridge.commands("patch_persona").at(-1)!["id"], ...e });
+    await answer({ type: "error", code: "E_INTERNAL", he_message: "לא נשמר", retryable: false, details: {} });
+    expect(draft()).toBe("טיוטה");                                                      // a failed restore never drops the draft
+    expect(screen.getByText("לא נשמר")).toBeInTheDocument();
+    ask();
+    fireEvent.click(screen.getByRole("button", { name: "כן, לשחזר" }));
+    await flush();
+    expect(draft()).toBe("טיוטה");                                                      // not before the engine saved it
+    await answer({ type: "persona_saved", path: "p", sha256: "x" });
+    await answer({ type: "persona", yaml_text: "x", is_default: false, errors: [], parsed });
+    expect(draft()).toBe(PROMPT);                                                       // the default was already saved: the unsaved draft still goes
   });
 
   it("has exactly the four technical controls, prefilled, and saves them as engine fields", async () => {
@@ -833,6 +860,24 @@ describe("Editor customisation: one prompt + four technical controls (no YAML)",
     localStorage.setItem("ps.prefs", JSON.stringify({ shorts: { max_count: 19 }, episode: { mode: "range", min_min: 5, max_min: 6 }, provider: "anthropic", autoFree: false }));
     await act(async () => { nav.go("new"); });
     expect(useApp.getState().choices).toMatchObject({ shorts: { min_duration_sec: 30, max_duration_sec: 60, max_count: 8 }, episode: { mode: "range", min_min: 40, max_min: 50 }, provider: "anthropic", autoFree: false });
+  });
+
+  it("the metrics button is active only while something really changed", async () => {
+    await open();
+    const save = screen.getByRole("button", { name: "שמירת המדדים" }) as HTMLButtonElement;
+    const slider = screen.getByLabelText("סף מיזוג שורטס חופפים"), hot = screen.getByLabelText("מילות מפתח לתמלול");
+    expect(save.disabled).toBe(true);
+    fireEvent.change(slider, { target: { value: "60" } });
+    expect(save.disabled).toBe(false);
+    fireEvent.change(slider, { target: { value: "70" } });
+    fireEvent.change(hot, { target: { value: "גוגיאל, " } });                                        // the same keywords
+    expect(save.disabled).toBe(true);
+    fireEvent.change(slider, { target: { value: "60" } });
+    fireEvent.click(save);
+    await flush();
+    await emit({ type: "persona", yaml_text: "x", is_default: false, errors: [], parsed: { ...parsed, shorts: { ...parsed.shorts, overlap_dedup_threshold: 0.6 } } });
+    expect(save.disabled).toBe(true);
+    expect(within(screen.getByTestId("tech-strip")).getByRole("status").textContent).toBe("נשלח לשמירה");
   });
 
   it("saving the technical metrics keeps unsaved prompt edits (and the other way round)", async () => {

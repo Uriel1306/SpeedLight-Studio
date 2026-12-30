@@ -120,7 +120,8 @@ export function StarRating({ value, onChange, label, disabled = false }: { value
   );
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** `onClose` must be a stable function: a new one on every render would pull the focus out of the field being typed in. `footer` stays visible while the body scrolls. */
+export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -137,6 +138,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
           <Button variant="quiet" onClick={onClose} aria-label="סגירה">✕</Button>
         </header>
         <div className="overflow-auto p-4">{children}</div>
+        {footer && <footer className="flex shrink-0 items-center gap-2 border-t border-white/[0.05] px-4 py-2.5">{footer}</footer>}
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import { actions, useApp, type KeyCheckResult } from "../../stores/app";
 import {
   GEMINI_KEYS_NOTE, ONLY_PAID_NOTE, hydrateRows, newRow, onlyPaidKeys, rowsSignature, validCap, validateRows, type GeminiKeyRow,
 } from "../../stores/geminiKeys";
+import type { StepRef } from "../../stores/onboarding";
 import { Button } from "../common/ui";
 
 const FIELD = "rounded-lg border border-ink-700 bg-ink-950 px-3 py-2 text-sm";
@@ -19,18 +20,21 @@ export function GeminiKeyNotices({ rows }: { rows?: GeminiKeyRow[] }) {
   );
 }
 
-/** Dynamic Gemini key list: label + masked key + tier + delete per row. Saved keys are never shown or re-sent unless the user types a new one. */
-export function GeminiKeysEditor({ onTyped }: { onTyped?: (key: string) => void } = {}) {
+/** Dynamic Gemini key list: label + masked key + tier + delete per row. Saved keys are never shown or re-sent unless the user types a new one.
+ *  `step` = shown in the first-run pop-up: one row is ready to type in, a row without a key is ignored, and the pop-up's footer saves. */
+export function GeminiKeysEditor({ onTyped, step }: { onTyped?: (key: string) => void; step?: StepRef } = {}) {
   const { keys } = useApp();
   const saved = useMemo(() => hydrateRows(keys), [keys]);
   const savedSig = JSON.stringify(saved);
   const [rows, setRows] = useState<GeminiKeyRow[]>(saved);
+  const start = () => (step && !saved.length ? [newRow()] : saved);
   const baseline = useMemo(() => rowsSignature(saved), [savedSig]);          // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setRows(saved), [savedSig]);                                // eslint-disable-line react-hooks/exhaustive-deps -- a refresh after save / restart replaces the draft
+  useEffect(() => setRows(start()), [savedSig]);                              // eslint-disable-line react-hooks/exhaustive-deps -- a refresh after save / restart replaces the draft
   useEffect(() => onTyped?.(rows.find((r) => r.key.trim())?.key.trim() ?? ""), [rows]);   // eslint-disable-line react-hooks/exhaustive-deps -- the one-shot key for "test model" before saving
   const [checks, setChecks] = useState<Record<string, "busy" | KeyCheckResult>>({});
-  const errors = validateRows(rows);
-  const dirty = rowsSignature(rows) !== baseline;
+  const filled = step ? rows.filter((r) => r.saved || r.key.trim()) : rows;
+  const errors = validateRows(filled);
+  const dirty = rowsSignature(filled) !== baseline;
   const patch = (id: string, p: Partial<GeminiKeyRow>) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...p } : r)));
 
   /** Tests the TYPED key only (a saved key's raw value never reaches the UI). Nothing is saved; the result lives in this component. */
@@ -41,8 +45,19 @@ export function GeminiKeysEditor({ onTyped }: { onTyped?: (key: string) => void 
   };
 
   const save = async () => {
-    if (await actions.saveGeminiKeys(rows)) void actions.listModels("gemini", true);
+    const ok = await actions.saveGeminiKeys(filled);
+    if (ok) void actions.listModels("gemini", true);
+    return ok;
   };
+  useEffect(() => {
+    if (!step) return;
+    step.current = { dirty, save: async () => {
+      if (!dirty) return { ok: true, empty: true };
+      const bad = Object.values(errors)[0];
+      if (bad) return { ok: false, error: bad };
+      return (await save()) ? { ok: true } : { ok: false, error: "שמירת המפתחות נכשלה. אפשר לנסות שוב או לדלג ולהוסיף מפתח בהגדרות." };
+    } };
+  });
 
   return (
     <div className="space-y-2" data-testid="gemini-keys">
@@ -73,7 +88,7 @@ export function GeminiKeysEditor({ onTyped }: { onTyped?: (key: string) => void 
       ))}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" onClick={() => setRows((rs) => [...rs, newRow()])}>+ הוסף מפתח API</Button>
-        <Button variant="ghost" disabled={!dirty || Object.keys(errors).length > 0} onClick={() => void save()}>שמירת מפתחות</Button>
+        {!step && <Button variant="ghost" disabled={!dirty || Object.keys(errors).length > 0} onClick={() => void save()}>שמירת מפתחות</Button>}
       </div>
       <p className="text-[12px] text-slate-400" data-testid="gemini-keys-note">{GEMINI_KEYS_NOTE}</p>
       <GeminiKeyNotices rows={rows} />

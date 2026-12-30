@@ -105,7 +105,11 @@ Three kinds of input, never mixed. The app is local-first: nothing here leaves t
 - **`profiles/defaults/`** is this machine's own starting profile (`editorial_persona.yaml`, `assets_map.yaml`, `sources.json`). It is placed by hand and never written by the app.
 - **`profile_id`:** `paths.profile_dir("default")` is today's folder; a later id gets `profiles/by_id/<id>/`. There is no profile switcher.
 - **Nothing entered:** neutral prompt, no hotwords or sponsors, no playlists, no guides and no channel block in any prompt. A read never writes.
-- **Settings and a later onboarding dialog use the same commands:** `patch_persona`, `save_playlist_sources`, `sync_playlists`, `save_catalog_rating`, the Shorts library import. A dialog should open only on `source == "neutral"`.
+- **Settings and the first-run pop-up use the same inputs and commands:** `patch_persona`, `save_playlist_sources`, `sync_playlists` (and in Settings also `save_catalog_rating` and the Shorts library import).
+- **First-run pop-up:** opens by itself only on `source == "neutral"` and only until it was finished or closed. It asks only for what is missing; every step can be skipped.
+  - **Missing items (one answer, `getOnboardingGaps`):** AI key, show name, playlists, and the editor prompt (optional). The pop-up asks for all of them; the top-bar warning lists only the required ones.
+  - **The "already asked" flag is a UI preference:** it stays in the browser storage and never reaches the engine, the profile or the decide key. Skipping never outdates a cut; really changing the name, sponsors or prompt still does.
+  - **Playlist sync:** the pop-up waits with live progress and can be left running in the background. In Settings it always runs in the background. A failed playlist is reported and the user can continue.
 - **New projects** take the Shorts and episode numbers from the saved profile; the AI provider / model and "Shorts on" stay last-used. Existing projects keep their own numbers.
 - **Tiers** (`channel.tier_of`): effective rating (editor before AI) 4-5 = `top`, 3 = `mid`, 1-2 = `avoid`, none = unrated. Derived, never stored.
 - **Guides per platform:** YouTube guide -> topic map + episode cutter. TikTok insights + playbook -> reels. **Deferred:** a recording under 18 minutes is cut in one pass that also picks its Shorts, so there the TikTok insights and the playbook are still visible to the episode cut.

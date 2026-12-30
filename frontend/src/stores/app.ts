@@ -4,6 +4,7 @@ import { deriveAutoFree, toPayload, validateRows, type GeminiKeyRow, type Gemini
 import * as engine from "../engine";
 import type { CommandInput, RunSettings } from "../types/protocol";
 import { blankJob, defaultAutoSetupSteps, engineDown, initialData, reduce, type AppData } from "./reduce";
+import type { GapId } from "./onboarding";
 import { loadSession, saveSession } from "./session";
 import { DEFAULT_CHOICES, loadChoices, loadPrefs, saveChoices, savePrefs, toRunSettings, withProfile, type SetupChoices, type StorageLike } from "./setup";
 
@@ -43,13 +44,14 @@ interface UiState {
   jobChoices: SetupChoices | null;
   pausedForReview: boolean;     // the run stops after `decide` so a human can review before optimize/export
   launch: Launch | null;
+  onboardingSteps: GapId[] | null;      // the first-run pop-up is open with these steps (fixed when it opens: a saved step must not reorder or close it)
   outdatedCut: { dir: string; canAccept: boolean; reason?: string } | null;      // the engine refused to export a reviewed cut whose inputs changed: the editor chooses
 }
 
 export type Store = AppData & UiState;
 
 const uiDefaults = (): UiState => ({ screen: "hub", currentDir: null, choices: DEFAULT_CHOICES, inheritedFrom: null, setupLoadedFor: null, submitting: false,
-  previewReq: null, jobDir: null, jobPausedForReview: false, jobChoices: null, pausedForReview: false, launch: null, outdatedCut: null });
+  previewReq: null, jobDir: null, jobPausedForReview: false, jobChoices: null, pausedForReview: false, launch: null, onboardingSteps: null, outdatedCut: null });
 
 export const useApp = create<Store>(() => ({ ...initialData(), ...uiDefaults() }));
 
@@ -195,9 +197,15 @@ export const intelligence = {
   refreshMetrics: () => sendIntel({ type: "sync_playlists", force_refresh_metadata: true }),
   openFolder: () => engine.send({ type: "open_intelligence_folder" } as never),
   status: () => engine.send({ type: "get_intelligence_status" } as never),
-  save: (urls: string[]) => engine.send({ type: "save_playlist_sources", urls } as never),
+  /** Resolves with null once the engine saved the list, or with the reason it was refused (the saved list is then unchanged). */
+  save: (urls: string[]) => confirmed({ type: "save_playlist_sources", urls } as never, "intelligence_status"),
   sync: (insightsOnly = false) => sendIntel({ type: "sync_playlists", insights_only: insightsOnly }),
   read: (name: string) => engine.send({ type: "read_intelligence_file", name } as never),
+  /** Waits for the running sync to end: done, failed, cancelled or the engine went down (the store clears `running` in every one of them). */
+  settled: () => new Promise<void>((resolve) => {
+    if (!get().intel.running) return resolve();
+    const off = useApp.subscribe((s) => { if (!s.intel.running) { off(); resolve(); } });
+  }),
 };
 
 const BIDI_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
@@ -222,6 +230,8 @@ function clearStaleKeyErrors(): void {
 }
 
 export const actions = {
+  /** Saves profile fields and waits for the engine: null = saved, otherwise the reason in Hebrew. */
+  saveProfile: (fields: Record<string, unknown>) => confirmed({ type: "patch_persona", scope: "app", fields } as never, "persona_saved"),
   send: (c: CommandInput) => engine.send(c as never),
 
   async connect(path: string): Promise<void> {
@@ -468,9 +478,9 @@ export const actions = {
     try {
       const st = await engine.invokeNative<{ gemini?: boolean; gemini_free?: boolean; gemini_paid?: boolean; anthropic?: boolean; gemini_keys?: GeminiKeyStatus[] } | null>("api_key_status");
       const list = st?.gemini_keys ?? [];
-      set({ keys: { gemini: !!(st?.gemini || st?.gemini_free || st?.gemini_paid || list.length), anthropic: !!st?.anthropic, ...(list.length ? { gemini_keys: list } : {}) } });   // typed keys leave the legacy `gemini` flag false: any saved key counts
+      set({ keys: { gemini: !!(st?.gemini || st?.gemini_free || st?.gemini_paid || list.length), anthropic: !!st?.anthropic, ...(list.length ? { gemini_keys: list } : {}) }, keysLoaded: true });   // typed keys leave the legacy `gemini` flag false: any saved key counts
     } catch {
-      /* keychain unavailable: leave as is */
+      /* keychain unavailable: leave as is. `keysLoaded` stays false: an unread key list must never look like an empty one */
     }
   },
   async saveKey(provider: "anthropic", key: string): Promise<boolean> {
@@ -593,16 +603,32 @@ const KEY_CHECK_WHY: Record<string, string> = {
   E_API_NETWORK: "אין חיבור לרשת", E_API_OVERLOADED: "שירות Google עמוס כרגע", E_LOCAL_ONLY: "הענן חסום בפרויקט הזה",
 };
 
-const waiters = new Map<string, { ok: () => void; fail: (e: Error) => void }>();
+const waiters = new Map<string, { until?: string; ok: () => void; fail: (e: Error) => void }>();
 
-/** Send a command and wait for its `ack` (resolves) or its `error` (rejects). */
-function request(cmd: CommandInput, timeoutMs = 15000): Promise<void> {
+/** Send a command and wait for its `ack` or its own answer event `until` (resolves), or its `error` / a failed send / no answer in time (rejects).
+ *  Every way out clears the timer and the waiter. */
+function request(cmd: CommandInput, timeoutMs = 15000, until?: string): Promise<void> {
   const id = engine.nextId("rq");
-  return new Promise<void>((ok, fail) => {
-    const timer = setTimeout(() => { waiters.delete(id); fail(Object.assign(new Error("timeout"), { code: "E_PROTOCOL", he: "המנוע לא ענה בזמן" })); }, timeoutMs);
-    waiters.set(id, { ok: () => { clearTimeout(timer); ok(); }, fail: (e) => { clearTimeout(timer); fail(e); } });
-    engine.send({ ...(cmd as object), id } as never).catch((e: unknown) => { clearTimeout(timer); waiters.delete(id); fail(e as Error); });
+  return new Promise<void>((resolve, reject) => {
+    const end = () => { clearTimeout(timer); waiters.delete(id); };
+    const ok = () => { end(); resolve(); };
+    const fail = (e: Error) => { end(); reject(e); };
+    const timer = setTimeout(() => fail(Object.assign(new Error("timeout"), { code: "E_PROTOCOL", he: "המנוע לא ענה בזמן" })), timeoutMs);
+    waiters.set(id, { until, ok, fail });
+    engine.send({ ...(cmd as object), id } as never).catch((e: unknown) => fail(e as Error));
   });
+}
+
+/** `request` for a form that shows the failure next to its own field: never rejects, and the same error is not repeated as a toast. */
+async function confirmed(cmd: CommandInput, until: string): Promise<string | null> {
+  try {
+    await request(cmd, undefined, until);
+    return null;
+  } catch (e) {
+    const err = e instanceof engine.TransportError ? { code: "E_ENGINE_DOWN", he_message: "המנוע אינו זמין. הפעילו אותו מחדש ונסו שוב." } : lastErrorOf(e);
+    if (get().lastError?.code === err.code && get().lastError?.he_message === err.he_message) set({ lastError: null });
+    return err.he_message;
+  }
 }
 
 function lastErrorOf(err: unknown): { code: string; he_message: string; re: string | null } {
@@ -717,10 +743,9 @@ export async function bootstrap(): Promise<() => void> {
       keyChecks.get(e.re)!(e.type === "models" ? { ok: true, count: e.items.length } : { ok: false, why: KEY_CHECK_WHY[e.code] ?? "שגיאה לא צפויה" });
       return;
     }
-    if (e.re && waiters.has(e.re) && (e.type === "ack" || e.type === "error")) {
-      const w = waiters.get(e.re)!;
-      waiters.delete(e.re);
-      if (e.type === "ack") w.ok();
+    const w = e.re ? waiters.get(e.re) : undefined;
+    if (w && (e.type === "ack" || e.type === "error" || e.type === w.until)) {
+      if (e.type !== "error") w.ok();
       else w.fail(Object.assign(new Error(e.code), { code: e.code, he: e.he_message }));
     }
     if (e.type === "error" && e.re && restoreWsIds.delete(e.re)) {

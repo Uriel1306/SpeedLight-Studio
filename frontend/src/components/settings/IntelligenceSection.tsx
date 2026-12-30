@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { actions, intelligence, useApp } from "../../stores/app";
 import { keyTierSuffix } from "../../stores/geminiKeys";
+import type { StepRef } from "../../stores/onboarding";
 import { ErrorBanner } from "../common/ErrorBanner";
 import { Badge, Bidi, Button, Card, SyncLive } from "../common/ui";
 
@@ -55,11 +56,16 @@ function PreviewBar({ mtime, text, testId }: { mtime: number | null | undefined;
   );
 }
 
-/** Settings: the learned channel style. Playlists -> incremental sync -> three read-only guides + the scraped items. */
-export function IntelligenceSection() {
+/** Settings: the learned channel style. Playlists -> incremental sync -> three read-only guides + the scraped items.
+ *  `step` = shown in the first-run pop-up: only the playlists and the live sync. There the footer saves, syncs and waits; here a sync runs in the background. */
+export function IntelligenceSection({ step }: { step?: StepRef } = {}) {
   const { intel, autoSetup, engine, budget } = useApp();
   const busy = intel.running || autoSetup.running;
   const [url, setUrl] = useState("");
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const syncedFor = useRef<string | null>(null);         // pop-up: the playlists the last sync was asked for (a second click then moves on instead of syncing again)
   const [tab, setTab] = useState<(typeof TABS)[number]["id"] | null>(null);
   useEffect(() => { if (engine.health !== "down") void intelligence.status().catch(() => undefined); }, [engine.health]);
   const st = intel.status;
@@ -69,7 +75,7 @@ export function IntelligenceSection() {
   const open = (id: (typeof TABS)[number]["id"]) => { setTab(id); void intelligence.read(id); };
   const ready = (id: string) => id === "catalog" ? (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) > 0 : !!st?.files.some((f) => (f as unknown as { name: string; exists: boolean }).name === id && (f as unknown as { exists: boolean }).exists);
   const firstReady = TABS.find((t) => ready(t.id))?.id ?? null;
-  useEffect(() => { if (tab === null && firstReady) open(firstReady); }, [tab, firstReady]);       // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!step && tab === null && firstReady) open(firstReady); }, [tab, firstReady]);       // eslint-disable-line react-hooks/exhaustive-deps
   const statusStamp = st
     ? `${st.synced_at ?? ""}:${st.youtube_items}:${st.tiktok_items}:${st.files.map((f) => `${(f as { name?: string }).name ?? ""}=${(f as { mtime?: number | null }).mtime ?? ""}`).join(",")}`
     : "";
@@ -81,7 +87,34 @@ export function IntelligenceSection() {
     }
     prevStamp.current = statusStamp;
   }, [statusStamp, busy, tab]);
-  const add = () => { if (url.trim()) { void intelligence.save([...urls, url.trim()]); setUrl(""); } };
+  /** The engine refuses the whole list for one bad address, so the saved list stays as it was and the reason is shown here. */
+  const save = async (next: string[]) => {
+    const err = await intelligence.save(next);
+    setUrlError(err);
+    return err;
+  };
+  const add = async () => {
+    const typed = url.trim();
+    if (!typed) return null;
+    const err = await save([...urls, typed]);
+    if (!err) setUrl((cur) => (cur.trim() === typed ? "" : cur));      // a refused address stays in the box to be fixed
+    return err;
+  };
+  useEffect(() => {
+    if (!step) return;
+    step.current = { dirty: Boolean(url.trim()), save: async () => {
+      if (await add()) return { ok: false, error: null };              // the reason is already next to the address
+      if (!mounted.current) return { ok: true };                      // skipped or closed meanwhile: the address is saved, but no sync starts behind the user's back
+      const list = JSON.stringify((useApp.getState().intel.status?.sources ?? []).map((s) => (s as unknown as Src).url));
+      if (list === "[]") return { ok: true, empty: true };
+      if (syncedFor.current === list) return { ok: true };
+      syncedFor.current = list;
+      await intelligence.sync(false);
+      await intelligence.settled();
+      const { done, error } = useApp.getState().intel;
+      return done && !error && done.failed === 0 && done.warnings.length === 0 ? { ok: true } : { ok: false, error: null, canContinue: true };
+    } };
+  });
   const file = intel.file && intel.file.name === tab ? intel.file : null;
   const fileMtime = (file as unknown as { mtime?: number | null } | null)?.mtime ?? (st?.files.find((f) => (f as unknown as { name: string }).name === tab) as unknown as { mtime?: number | null } | undefined)?.mtime ?? null;
   const catalogText = items.map((i) => `${i.title || i.id}\n${i.url}`).join("\n\n");
@@ -101,20 +134,21 @@ export function IntelligenceSection() {
             <Badge tone={s.platform === "youtube" ? "info" : "warn"}>{s.platform === "youtube" ? <Bidi>YouTube</Bidi> : <Bidi>TikTok</Bidi>}</Badge>
             <span dir="ltr" className="min-w-0 flex-1 truncate font-mono text-slate-300" title={s.url}>{decodeURIComponent(s.url)}</span>
             <span className="text-slate-500"><Bidi mono>{s.seen}</Bidi>/<Bidi mono>{s.last_count}</Bidi></span>
-            <Button variant="ghost" aria-label="הסר פלייליסט" disabled={busy} onClick={() => void intelligence.save(urls.filter((u) => u !== s.url))}>✕</Button>
+            <Button variant="ghost" aria-label="הסר פלייליסט" disabled={busy} onClick={() => void save(urls.filter((u) => u !== s.url))}>✕</Button>
           </li>
         ))}
       </ul>
       <div className="flex gap-2">
-        <input aria-label="כתובת פלייליסט" dir="ltr" placeholder="הדביקו כתובת פלייליסט" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="min-w-0 flex-1 px-2 py-1.5 text-[13px]" />
-        <Button variant="ghost" disabled={!url.trim() || busy} onClick={add}>הוסף פלייליסט</Button>
+        <input aria-label="כתובת פלייליסט" dir="ltr" placeholder="הדביקו כתובת פלייליסט" value={url} onChange={(e) => { setUrl(e.target.value); setUrlError(null); }} onKeyDown={(e) => e.key === "Enter" && void add()} aria-invalid={!!urlError} className="min-w-0 flex-1 px-2 py-1.5 text-[13px]" />
+        <Button variant="ghost" disabled={!url.trim() || busy} onClick={() => void add()}>הוסף פלייליסט</Button>
       </div>
+      {urlError && <p role="alert" data-testid="playlist-url-error" className="text-[12px] text-red-300">{urlError}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button glow disabled={busy || urls.length === 0} onClick={() => void intelligence.sync(false)}>בדוק וסנכרן סרטונים חדשים</Button>
+        {!step && <><Button glow disabled={busy || urls.length === 0} onClick={() => void intelligence.sync(false)}>בדוק וסנכרן סרטונים חדשים</Button>
         <Button variant="ghost" disabled={busy} onClick={() => void intelligence.sync(true)}>רענן תובנות</Button>
         <Button variant="ghost" disabled={busy || (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) === 0} onClick={() => void intelligence.refreshMetrics()}>רענן מדדים לכל הסרטונים</Button>
-        <Button variant="ghost" onClick={() => void intelligence.openFolder()} title={st?.dir || undefined}>פתח תיקיית תובנות</Button>
+        <Button variant="ghost" onClick={() => void intelligence.openFolder()} title={st?.dir || undefined}>פתח תיקיית תובנות</Button></>}
         {intel.running && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>}
         <span role="status" data-testid="intel-progress" className="text-[12px] text-slate-300">
           {intel.running ? (intel.text || "בודק פלייליסטים...") + (budget?.active_model && !intel.text.includes(budget.active_model) ? ` · ${budget.active_model}${keyTierSuffix(budget.active_key_tier, budget.active_key_label)}` : "") : intel.done ? intel.done.he_message : ""}
@@ -133,21 +167,21 @@ export function IntelligenceSection() {
           {intel.done.errors?.length ? <pre dir="ltr" className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-yellow-100/90">{intel.done.errors.join("\n")}</pre> : null}
         </div>
       )}
-      {intel.done && intel.done.warnings.includes("E_BUDGET_CAP_REACHED") && !intel.running && <ErrorBanner testId="intel-budget" code="E_BUDGET_CAP_REACHED" message="הגעת לתקרת התקציב שהגדרת. ניתן להגדיל או לאפס בכרטיס תקרת התקציב למעלה." />}
+      {intel.done && intel.done.warnings.includes("E_BUDGET_CAP_REACHED") && !intel.running && <ErrorBanner testId="intel-budget" code="E_BUDGET_CAP_REACHED" message={step ? "הגעת לתקרת התקציב שהגדרת. אפשר להמשיך ולשנות אותה אחר כך בהגדרות." : "הגעת לתקרת התקציב שהגדרת. ניתן להגדיל או לאפס בכרטיס תקרת התקציב למעלה."} />}
       {intel.done && intel.done.warnings.includes("E_API_DAILY_QUOTA") && !intel.running && (
-        <ErrorBanner testId="intel-quota" code="E_API_DAILY_QUOTA" message="מכסת Gemini היומית (או כל המודלים החינמיים) נוצלה. הסרטונים שנסרקו נשמרו — הזינו מפתח API אחר למעלה ונסו שוב." onRetry={() => void intelligence.sync(true)} />
+        <ErrorBanner testId="intel-quota" code="E_API_DAILY_QUOTA" message={step ? "מכסת Gemini היומית (או כל המודלים החינמיים) נוצלה. הסרטונים שנסרקו נשמרו. אפשר להמשיך ולהוסיף מפתח אחר בהגדרות." : "מכסת Gemini היומית (או כל המודלים החינמיים) נוצלה. הסרטונים שנסרקו נשמרו — הזינו מפתח API אחר למעלה ונסו שוב."} onRetry={() => void intelligence.sync(true)} />
       )}
       {intel.done && intel.done.warnings.includes("E_API_AUTH") && !intel.running && (
-        <ErrorBanner testId="intel-auth" code="E_API_AUTH" message="מפתח ה-API של Gemini נדחה. הסרטונים שנסרקו נשמרו — בדקו או החליפו מפתח למעלה." />
+        <ErrorBanner testId="intel-auth" code="E_API_AUTH" message={step ? "מפתח ה-API של Gemini נדחה. הסרטונים שנסרקו נשמרו. אפשר להמשיך ולהחליף מפתח בהגדרות." : "מפתח ה-API של Gemini נדחה. הסרטונים שנסרקו נשמרו — בדקו או החליפו מפתח למעלה."} />
       )}
       {intel.done && intel.done.warnings.some((w) => !["E_BUDGET_CAP_REACHED", "E_API_DAILY_QUOTA", "E_API_AUTH"].includes(w)) && !intel.running && <p role="alert" className="text-[12px] text-yellow-200">⚠ חלק מהשלבים דולגו: ייתכן שחסר מפתח <Bidi>Gemini</Bidi> או שה-AI נכשל. הסרטונים שנסרקו נשמרו.</p>}
 
-      <div role="tablist" aria-label="קבצי הלמידה" className="flex flex-wrap gap-1">
+      {!step && <div role="tablist" aria-label="קבצי הלמידה" className="flex flex-wrap gap-1">
         {TABS.map((t) => (
           <button key={t.id} role="tab" type="button" aria-selected={tab === t.id} onClick={() => open(t.id)}
                   className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[12px] ${tab === t.id ? "bg-ink-750 text-slate-100 shadow-hair" : "text-slate-400 hover:text-slate-200"}`}>{t.label}{ready(t.id) && <span aria-hidden="true" title="מוכן" data-testid={`ready-${t.id}`} className="h-1.5 w-1.5 rounded-full bg-ok" />}</button>
         ))}
-      </div>
+      </div>}
       {tab && <PreviewBar mtime={fileMtime} text={tab === "catalog" ? catalogText : file?.text ?? ""} testId="intel-preview" />}
       {tab && tab !== "catalog" && (
         <pre data-testid="intel-viewer" dir="rtl" tabIndex={0} aria-readonly="true" className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-ink-950 p-3 text-[13px] leading-relaxed text-slate-200 shadow-hair">

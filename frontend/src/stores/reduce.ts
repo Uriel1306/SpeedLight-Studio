@@ -88,6 +88,7 @@ export interface AppData {
   modelsLoading: Record<string, boolean>;
   modelTest: Record<string, EventOf<"model_test"> | "pending" | null>;
   keys: { gemini: boolean; anthropic: boolean; gemini_keys?: GeminiKeyStatus[] };
+  keysLoaded: boolean;                                    // the keychain answered once: until then `keys` says nothing
   lastCleaned: { dir: string; freed: number } | null;
   diag: { path: string; inWorkspace: boolean } | null;                  // the last sanitized log export
   previewCleaned: { freed: number; projects: number } | null;           // the last "clean preview files" result
@@ -99,7 +100,7 @@ export interface AppData {
   libImport: { running: boolean; text: string; done: EventOf<"short_import_done"> | null };
   budget: EventOf<"budget_status"> | null;
   learning: EventOf<"learning_catalog"> | null;
-  intel: { re: string | null; status: EventOf<"intelligence_status"> | null; running: boolean; text: string; currentTitle?: string | null; itemStage?: string | null; itemPercent?: number | null; activeModel?: string | null; index?: number; total?: number; done: EventOf<"intelligence_done"> | null; file: EventOf<"intelligence_file"> | null; error: { code: string; he_message: string; technical: string | null } | null };
+  intel: { re: string | null; status: EventOf<"intelligence_status"> | null; running: boolean; text: string; currentTitle?: string | null; itemStage?: string | null; itemPercent?: number | null; activeModel?: string | null; index?: number; total?: number; done: EventOf<"intelligence_done"> | null; file: EventOf<"intelligence_file"> | null; error: { code: string; he_message: string; technical: string | null } | null; sourcesUnreadable?: boolean };
   autoSetup: AutoSetupView;
   moreShorts: { re: string; dir: string; running: boolean; percent: number; text: string; shorts: Record<string, any>[] | null; rendered: boolean } | null;      // eslint-disable-line @typescript-eslint/no-explicit-any
   inputCopy: { re: string; name: string; copied: number; total: number; phase: "copy" | "download" } | null;      // the raw video being copied/downloaded into <project>/input/
@@ -126,7 +127,7 @@ export function initialData(): AppData {
   return {
     engine: { health: "starting", reason: null, logPath: null, version: null, mode: null }, hardware: null, gpu: null, gpuPending: false,
     workspace: { path: null, id: null, marker: false, cloudSync: null }, projects: [], job: blankJob(), metrics: {}, models: {}, modelsLoading: {},
-    modelTest: {}, keys: { gemini: false, anthropic: false }, lastCleaned: null, diag: null, previewCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, budget: null, learning: null, intel: { re: null, status: null, running: false, text: "", done: null, file: null, error: null },
+    modelTest: {}, keys: { gemini: false, anthropic: false }, keysLoaded: false, lastCleaned: null, diag: null, previewCleaned: null, modelDownload: null, startReqId: null, viewer: null, persona: null, library: null, libImport: { running: false, text: "", done: null }, budget: null, learning: null, intel: { re: null, status: null, running: false, text: "", done: null, file: null, error: null },
     autoSetup: { re: null, running: false, step: null, stepIndex: 0, text: "", doneBytes: null, totalBytes: null, doneItems: null, totalItems: null, percent: null, steps: defaultAutoSetupSteps(), done: null, error: null },
     inputCopy: null, moreShorts: null, assets: null,
     lastError: null, review: null, preview: null, editor: { personaOk: null, personaErrors: [], saved: null }, rawEvents: 0, projectsLoaded: false,
@@ -225,7 +226,8 @@ export function reduce(s: AppData, e: Event): AppData {
     case "short_import_progress":
       return { ...d, libImport: { running: true, text: e.text_he, done: null } };
     case "intelligence_status":
-      return { ...d, intel: { ...d.intel, status: e, running: e.busy ? d.intel.running : false, re: e.busy ? d.intel.re : null } };
+      // An unreadable playlist list arrives as an empty one right after its own error: that is not "no playlists".
+      return { ...d, intel: { ...d.intel, sourcesUnreadable: !!e.re && d.lastError?.re === e.re && d.lastError.code === "E_STATE_CORRUPT", status: e, running: e.busy ? d.intel.running : false, re: e.busy ? d.intel.re : null } };
     case "intelligence_progress":
       return { ...d, intel: { ...d.intel, re: e.re ?? d.intel.re, running: true, text: e.text_he, currentTitle: e.current_title ?? null, itemStage: e.item_stage ?? null, itemPercent: e.item_percent ?? null, activeModel: e.active_model ?? null, index: e.index, total: e.total, done: null, error: null },
         budget: e.model && d.budget ? { ...d.budget, active_model: e.model, active_key_tier: e.active_key_tier ?? null, active_key_label: e.active_key_label ?? null } : d.budget };

@@ -168,6 +168,12 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] `long_dead_air` is only cut when the span is truly silent: `auto_edit.audible()` checks a laughter cue (`צחוק`, `חח`, laugh) within 3 words or any 50 ms window >= -45 dBFS (`wav_energy` on `audio_48k.wav`); audible spans become `needs_review` blocks labelled "לבדיקה · צחוק / תגובה". MAP/REDUCE prompts say a 4.5-7 s pause after a punchline is laughter. decide `VERSION` 5.
 - [x] `ProjectSummary.shorts_count` = `.mp4` files in `output/Shorts/`; the project card uses it (was every file under Shorts: 9 instead of 3).
 
+## First-run onboarding, Unit 1 (2026-12-31)
+- [x] `getOnboardingGaps` (`stores/onboarding.ts`) feeds both the pop-up (`OnboardingDialog.tsx`) and the top-bar `WarnTip`; flag in `localStorage` only.
+- [x] Settings components reused through an onboarding mode; saves wait for the engine's answer with a timeout; refused playlist addresses show inline.
+- [x] "שמירת המדדים" is active only when something changed.
+- [ ] Manual check in dev mode with an empty `PODCASTSTUDIO_HOME`.
+
 ## Uncommitted working tree (post-`4b968b5`, ready to review/commit)
 - [x] **One-click Full Auto Setup (`full_auto_setup`):** `AutoSetupCard` in Settings -> `on_full_auto_setup` (4 steps: `cleanup` stale `.part` files + failed sync counters via `model_download.clean_incomplete_parts`, `model` ASR download with `inject_truststore()`, `sync` playlists, `insights` guides + catalog rating); `AutoSetupProgress` / `AutoSetupDone` IPC events + `test_auto_setup.py`.
 - [x] **YouTube single-video URL import:** `import_input_video` accepts a single YouTube video URL (`projects.parse_youtube_video_url` / `import_youtube_video` via `yt-dlp`, `InputCopyProgress.phase = "download"`); frontend `lib/youtube.ts` (`validateYoutubeVideoUrl`) wired into `NewProject` & `Setup`.

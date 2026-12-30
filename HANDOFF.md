@@ -33,6 +33,14 @@
 - **Test run (2026-12-30):** unit + golden 926 passed, 1 skipped; frontend 408 passed; integration 47 passed, 4 failed (the known VFR, two `test_m5_e2e` and missing-model tests). Critic approved in round 2.
 - Tests: never call `monkeypatch.undo()` in a test; it also removes the isolated `PODCASTSTUDIO_HOME`, and the test then writes to the real app data.
 
+## First-run onboarding, Unit 1 (2026-12-31)
+- Frontend only. Behaviour: `SPEC.md` section 10.
+- The first saved field turns `source` into `saved`, so the pop-up fixes its steps when it opens (`onboardingSteps`). If the app is closed after such a save, the pop-up does not return; the top-bar warning lists the rest.
+- `request()` in `stores/app.ts` also settles on a command's own answer event. `intelligence.save` / `actions.saveProfile` return null or the Hebrew reason and never reject.
+- `Modal`'s `onClose` must be a stable function, otherwise typing inside it loses focus.
+- The pop-up takes Gemini keys only. An Anthropic key is added in Settings (`set_api_key`) and also counts as "has a key".
+- Not checked by a person yet: the look in Tauri, a real first sync.
+
 ## Manual verification items (not blocking autonomous work)
 - SRT in VLC + Windows player: `backend/scripts/make_player_check.py`, `docs/PLAYER_CHECK.md`.
 - Import `Edit_Timeline_Premiere.xml` into Premiere Pro; `.fcpxml` / `.otio` + `Markers_Resolve.edl` into DaVinci Resolve (cuts, handles, inserts, coloured markers). Screenshots to `docs/`.

@@ -5,6 +5,7 @@ import { Splash } from "./components/common/Splash";
 import { ActiveTaskPill } from "./components/common/ActiveTaskPill";
 import { BudgetPill } from "./components/common/BudgetPill";
 import { GpuPill } from "./components/common/GpuPill";
+import { OnboardingDialog, SetupWarning } from "./components/onboarding/OnboardingDialog";
 import { ThemeToggle } from "./components/settings/AppearanceCard";
 import { Hub } from "./screens/Hub";
 import { NewProject } from "./screens/NewProject";
@@ -75,6 +76,7 @@ function TopBar() {
         {project && <li className="truncate before:me-1.5 before:text-slate-600 before:content-['‹']"><Bidi>{project.display_name}</Bidi></li>}
         <li className="truncate text-slate-300 before:me-1.5 before:text-slate-600 before:content-['‹']">{SCREEN_HE[screen]}</li>
       </ol>
+      <SetupWarning />
       <ActiveTaskPill />
       <ThemeToggle />
       <BudgetPill />
@@ -153,6 +155,7 @@ export function App({ splash = true }: { splash?: boolean }) {
         {screen === "learning" && <LearningHub />}
       </main>
       <StatusBar />
+      <OnboardingDialog />
     </div>
   );
 }
