@@ -1922,6 +1922,18 @@
     "InputFileInfo": {
       "additionalProperties": false,
       "properties": {
+        "duration_sec": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Sec"
+        },
         "kind": {
           "enum": [
             "video",
@@ -5429,6 +5441,17 @@
           "title": "Id",
           "type": "string"
         },
+        "keeps": {
+          "default": [],
+          "items": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "title": "Keeps",
+          "type": "array"
+        },
         "play_sec": {
           "default": 0.0,
           "title": "Play Sec",
@@ -5993,6 +6016,88 @@
         "role"
       ],
       "title": "ShortSegment",
+      "type": "object"
+    },
+    "SourceDurations": {
+      "additionalProperties": false,
+      "description": "Follows a `project_scan`: only the lengths that were just measured, so it can never undo a newer project state.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/InputFileInfo"
+          },
+          "title": "Inputs",
+          "type": "array"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "project_dir": {
+          "title": "Project Dir",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "source_durations",
+          "default": "source_durations",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_dir",
+        "inputs"
+      ],
+      "title": "SourceDurations",
       "type": "object"
     },
     "StageEv": {
@@ -6664,6 +6769,7 @@
       "short_examples": "#/$defs/ShortExamplesEv",
       "short_import_done": "#/$defs/ShortImportDone",
       "short_import_progress": "#/$defs/ShortImportProgress",
+      "source_durations": "#/$defs/SourceDurations",
       "stage": "#/$defs/StageEv",
       "text": "#/$defs/Text",
       "titles_ready": "#/$defs/TitlesReady",
@@ -6707,6 +6813,9 @@
     },
     {
       "$ref": "#/$defs/ProjectScan"
+    },
+    {
+      "$ref": "#/$defs/SourceDurations"
     },
     {
       "$ref": "#/$defs/CacheCleaned"

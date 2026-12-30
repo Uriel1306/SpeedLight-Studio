@@ -1,10 +1,11 @@
 import type { EventOf } from "../../types/protocol";
-import { codeText, formatClock } from "../../i18n/he";
+import { codeText, formatClock, REASON_HE } from "../../i18n/he";
 import { Badge, Bidi, Card } from "../common/ui";
 
 type Review = EventOf<"review_data">;
 export type Topic = NonNullable<Review["topic_map"]>[number];
 export type SeamNote = { where: string; at_sec: number; note_he: string };
+export type TopicGap = { id: string; start_sec: number; end_sec: number; reason?: string };
 export type Picks = { dropKeeps: Set<string>; restoreGaps: Set<string> };
 
 export const TOPIC_WARNINGS = ["W_EPISODE_OVER_TARGET", "W_EPISODE_UNDER_MIN", "W_TOPIC_MAP_FALLBACK", "W_SEAM_CHECK_SKIPPED", "W_CUES_FAILED"];
@@ -26,8 +27,8 @@ export function toggleTopic(t: Topic, p: Picks): Picks {
   return { dropKeeps, restoreGaps };
 }
 
-export function TopicMap({ topics, picks, warnings, notes, onChange, onPlay }: {
-  topics: Topic[]; picks: Picks; warnings: string[]; notes: SeamNote[]; onChange: (p: Picks) => void; onPlay: (start: number, end: number) => void;
+export function TopicMap({ topics, picks, warnings, notes, gaps = [], onChange, onPlay }: {
+  topics: Topic[]; picks: Picks; gaps?: TopicGap[]; warnings: string[]; notes: SeamNote[]; onChange: (p: Picks) => void; onPlay: (start: number, end: number) => void;
 }) {
   const shown = warnings.filter((w) => TOPIC_WARNINGS.includes(w));
   return (
@@ -37,6 +38,12 @@ export function TopicMap({ topics, picks, warnings, notes, onChange, onPlay }: {
       <ul className="space-y-1">
         {topics.map((t) => {
           const on = topicIncluded(t, picks);
+          const cuts = on && t.keep_ids.length > 0 ? gaps.filter((g) => t.gap_ids.includes(g.id)) : [];      // what was cut INSIDE a topic that stayed
+          const flip = (id: string) => {
+            const restoreGaps = new Set(picks.restoreGaps);
+            if (!restoreGaps.delete(id)) restoreGaps.add(id);
+            onChange({ ...picks, restoreGaps });
+          };
           return (
             <li key={t.id} data-testid={`topic-${t.id}`} data-included={on} className={`rounded-md border-s-2 py-1.5 pe-2.5 ps-3 text-[13px] ${on ? "border-ok" : "border-bad bg-red-500/10"}`}>
               <div className="flex flex-wrap items-center gap-2">
@@ -51,6 +58,24 @@ export function TopicMap({ topics, picks, warnings, notes, onChange, onPlay }: {
                 )}
               </div>
               {t.dropped && t.drop_reason && <p dir="auto" className="mt-1 text-[12px] text-slate-300">סיבת ההסרה: {t.drop_reason}</p>}
+              {cuts.length > 0 && (
+                <details className="mt-1 text-[12px] text-slate-300" data-testid={`cuts-${t.id}`}>
+                  <summary className="cursor-pointer">הוסר בתוך הנושא (<Bidi>{cuts.length}</Bidi>)</summary>
+                  <ul className="mt-1 space-y-1 ps-3">
+                    {cuts.map((g) => {
+                      const back = picks.restoreGaps.has(g.id);
+                      return (
+                        <li key={g.id} className="flex flex-wrap items-center gap-2">
+                          <Bidi mono>{formatClock(g.start_sec)}–{formatClock(g.end_sec)}</Bidi>
+                          <span className="min-w-0 flex-1">{back ? "הוחזר לפרק" : REASON_HE[g.reason ?? ""] ?? "הוסר"}</span>
+                          <button type="button" aria-label={`נגן ${g.id} מתוך הנושא`} onClick={() => onPlay(g.start_sec, g.end_sec)} className="rounded-md bg-ink-800 px-2 py-0.5 shadow-hair hover:bg-ink-750">נגן</button>
+                          <button type="button" aria-pressed={back} aria-label={`${back ? "ביטול החזרת" : "החזרת"} ${g.id}`} onClick={() => flip(g.id)} className="rounded-md bg-ink-800 px-2 py-0.5 shadow-hair hover:bg-ink-750">{back ? "הסר שוב" : "החזר"}</button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </details>
+              )}
             </li>
           );
         })}

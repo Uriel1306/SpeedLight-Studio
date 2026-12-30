@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,8 +13,9 @@ from podcast_engine.core.procs import CancelToken, Cancelled
 from podcast_engine.intelligence import auto_edit as ae
 from podcast_engine.intelligence import llm_client as lc
 from podcast_engine.models import ipc as m
-from podcast_engine.models.state import LlmRef, RunSettings
-from podcast_engine.pipeline import decide, jobs
+from podcast_engine.models.persona import patch_persona_text
+from podcast_engine.models.state import EpisodeTarget, LlmRef, RunSettings, ShortsRange
+from podcast_engine.pipeline import decide, ingest, jobs
 from podcast_engine.pipeline import review_data as rd
 from podcast_engine.workspace import projects
 from tests.unit.test_auto_edit import transcript
@@ -134,3 +136,152 @@ def test_an_unfinished_rerun_refuses_a_submission_and_says_so_in_the_review(run,
     assert rd.overrides_path(run.studio).read_bytes() == old
     run.fail = None
     assert run(from_stage="decide", fresh_ai=True) == "done" and submit()["type"] == "ack"
+
+
+# ---------------------------------------------------------------- exporting a reviewed cut: it is THE cut the human approved, or nothing runs
+EXAMPLE = (Path(__file__).resolve().parents[2] / "profiles" / "editorial_persona.example.yaml").read_text(encoding="utf-8")
+SETUP = {"auto_free": False, "llm": LlmRef(provider="anthropic", model="m"), "preflight_settle_sec": 0}
+
+
+@pytest.fixture
+def flow(run, monkeypatch):
+    """The whole job on the `run` project: real ingest key, real decide, counted stand-ins for the heavy stages. `flow.ran` = stages that ran."""
+    persona = run.studio / "editorial_persona.yaml"
+    persona.write_text(EXAMPLE, encoding="utf-8")
+    audio = run.studio / "audio.wav"
+
+    def stage(name, artifact=None):
+        def go(ctx):
+            flow_.ran.append(name)
+            if artifact is None:
+                return {}
+            artifact.write_bytes(artifact.read_bytes() if artifact.exists() else b"audio")
+            return {artifact.stem: ctx.rel(artifact)}
+        return go
+
+    def real_decide(ctx):
+        flow_.ran.append("decide")
+        return decide.IMPL.run(ctx)
+    monkeypatch.setattr(jobs, "registry", lambda: {
+        "ingest": jobs.StageImpl("1", ingest.cache_key, stage("ingest", audio)),
+        "transcribe": jobs.StageImpl("1", lambda ctx: flow_.transcribe_key, stage("transcribe", run.studio / "transcript.json")),
+        "decide": jobs.StageImpl("1", decide.cache_key, real_decide),
+        **{n: jobs.StageImpl("1", lambda ctx, n=n: f"{n}:{len(flow_.events)}", stage(n)) for n in ("review", "optimize", "export")}})
+
+    def flow_(settings=None, **kw) -> str:
+        flow_.ran, flow_.events = [], []
+        return jobs.execute_job(run.pdir, job_id="t", emit=lambda t, **k: flow_.events.append({"type": t, **k}), cancel=CancelToken(),
+                                keys={"anthropic": "KEY-123456"}, settings=RunSettings(**{**SETUP, **(settings or {})}), **{"mode": "auto", **kw})
+    flow_.error = lambda: next(e for e in flow_.events if e["type"] == "error")
+    flow_.files = lambda: {n: (run.studio / n).read_bytes() for n in ("decisions.json", "transcript.json", rd.overrides_path(run.studio).name)}
+    flow_.stage = lambda n: projects.load_state(run.pdir).stages[n]
+    flow_.transcribe_key, flow_.persona, flow_.audio, flow_.run, flow_.ran, flow_.events = "T", persona, audio, run, [], []
+    assert flow_(until="decide") == "done" and flow_.ran == ["ingest", "transcribe", "decide"]
+    save_edits(run)
+    return flow_
+
+
+def change_persona(flow) -> None:
+    flow.persona.write_text(patch_persona_text(flow.persona.read_text(encoding="utf-8"), {"editor_profile.humor_tolerance": "high"}), encoding="utf-8")
+
+
+def test_new_setup_choices_never_touch_a_reviewed_cut(flow):
+    before, saved = flow.files(), projects.load_state(flow.run.pdir).settings
+    changed = {"shorts": ShortsRange(min_count=1, max_count=2, min_duration_sec=10, max_duration_sec=30), "episode": EpisodeTarget(min_min=5, max_min=9),
+               "llm": LlmRef(provider="gemini"), "auto_free": True, "outputs": ["master"]}
+    assert flow(changed, mode="rough_cut", from_stage="review") == "done"
+    assert flow.ran == ["review", "optimize", "export"] and flow.files() == before and flow.run.asked == 1
+    st = projects.load_state(flow.run.pdir)
+    assert st.mode == "auto" and st.settings.outputs == ["master"]                       # only what to render is taken from the request
+    assert st.settings.model_copy(update={"outputs": saved.outputs}) == saved
+
+
+def test_a_changed_persona_stops_the_export_until_the_editor_accepts(flow):
+    before, key = flow.files(), flow.stage("decide").cache_key
+    change_persona(flow)
+    assert flow(from_stage="review") == "failed" and flow.ran == [] and flow.run.asked == 1
+    assert flow.error()["code"] == "E_CUT_OUTDATED" and flow.error()["details"]["can_accept"] is True
+    st = projects.load_state(flow.run.pdir)
+    assert flow.files() == before and st.stages["decide"].status == "done" and st.last_error is None       # still a reviewable project
+    assert flow(from_stage="review", accept_outdated_cut=True) == "done" and flow.ran == ["review", "optimize", "export"]
+    assert flow.files() == before and flow.stage("decide").cache_key == key
+    assert rd.read_overrides(flow.run.studio, key)["drop_keeps"] == ["K03"]              # the edits still belong to the cut that was exported
+
+
+def test_a_changed_transcript_key_also_stops_the_export(flow):
+    before, flow.transcribe_key = flow.files(), "T2"
+    assert flow(from_stage="review") == "failed" and flow.ran == [] and flow.error()["code"] == "E_CUT_OUTDATED"
+    assert flow.files() == before
+    assert flow(from_stage="review", accept_outdated_cut=True) == "done" and "transcribe" not in flow.ran
+
+
+@pytest.mark.parametrize("status", ["stale", "failed", "pending", "running"])
+def test_an_unfinished_decide_is_never_exported_even_when_accepted(flow, status):
+    st = projects.load_state(flow.run.pdir)
+    st.stages["decide"].status = status
+    projects.save_state(flow.run.pdir, st)
+    before = flow.files()
+    assert flow(from_stage="review", accept_outdated_cut=True) == "failed" and flow.ran == [] and flow.files() == before
+    assert flow.error()["code"] == "E_CUT_OUTDATED" and not flow.error()["details"].get("can_accept")
+
+
+@pytest.mark.parametrize("kw", [{"from_stage": "review"}, {}])
+def test_a_cleaned_cache_only_re_extracts_the_audio_of_the_same_video(flow, kw):
+    before = flow.files()
+    flow.audio.unlink()
+    assert flow(**kw) == "done" and flow.ran == ["ingest", "review", "optimize", "export"]
+    assert flow.files() == before and flow.run.asked == 1
+
+
+def test_a_replaced_video_is_never_taken_for_a_cleaned_cache(flow):
+    before = flow.files()
+    flow.audio.unlink()
+    (flow.run.pdir / "input" / "פרק.mp4").write_bytes(b"another video")
+    assert flow(from_stage="review", accept_outdated_cut=True) == "failed" and flow.error()["code"] == "E_SOURCE_CHANGED"
+    assert flow(from_stage="review", accept_outdated_cut=True) == "failed" and flow.error()["details"]["reason"] == "source"      # the new fingerprint is saved by now
+    assert flow.ran == [] and flow.files() == before
+    assert flow(until="decide") == "done" and flow.ran == ["ingest", "transcribe", "decide"]          # a normal run starts over on the new video
+
+
+def test_later_stages_survive_ingest_only_for_a_verified_unchanged_source():
+    def same(key="K", sources=(SimpleNamespace(fingerprint="f"),)) -> bool:
+        ctx = SimpleNamespace(state=SimpleNamespace(inputs=SimpleNamespace(video=list(sources), audio=[])))
+        return jobs._same_source(ctx, SimpleNamespace(cache_key="K"), key)
+    assert same() is True
+    assert same(key="K2") is False and same(sources=()) is False
+    assert same(sources=(SimpleNamespace(fingerprint="f"), SimpleNamespace(fingerprint=None))) is False
+
+
+def test_start_job_carries_the_acceptance_to_the_job(run, monkeypatch):
+    from podcast_engine.ipc.handlers import Engine
+
+    seen: list = []
+    monkeypatch.setattr(jobs, "execute_job", lambda pdir, **kw: seen.append(kw["accept_outdated_cut"]))
+    e = Engine(lambda _x: None)
+    monkeypatch.setattr(e, "_project", lambda d: run.pdir)
+    for cmd in (m.StartJob(project_dir="p", from_stage="review"), m.StartJob(project_dir="p", from_stage="review", accept_outdated_cut=True)):
+        e.on_start_job(cmd)
+        e._job[2].join(10)
+    assert seen == [False, True]
+
+
+def test_submitted_edits_make_a_finished_export_stale_even_when_the_run_is_refused(flow, monkeypatch):
+    from podcast_engine.ipc.handlers import Engine
+    from podcast_engine.models import ipc as m
+
+    assert flow(from_stage="review") == "done" and flow.stage("export").status == "done"
+    out: list[dict] = []
+    e = Engine(out.append)
+    monkeypatch.setattr(e, "_project", lambda d: flow.run.pdir)
+    submit = lambda edges: e.handle(m.SubmitReview(id="s", review={"project_dir": "p", "drop_keeps": [], "drop_shorts": [], "edges": edges}))  # noqa: E731
+    keep = json.loads((flow.run.studio / "decisions.json").read_text(encoding="utf-8"))["keeps"][0]
+    submit({})
+    assert flow(from_stage="review") == "done" and flow.stage("export").status == "done"
+    submit({})
+    assert out[-1]["type"] == "ack" and flow.stage("export").status == "done"             # the edits the master was made with: nothing to do
+    submit({keep["id"]: {"end": keep["w_end"] - 1}})
+    assert out[-1]["type"] == "ack" and flow.stage("export").status == "stale"
+    change_persona(flow)
+    assert flow(from_stage="review") == "failed" and flow.error()["code"] == "E_CUT_OUTDATED"
+    assert flow.stage("export").status == "stale" and projects.summarize(flow.run.pdir).stage != "done"      # Review keeps offering the export, also after a restart
+    assert flow(from_stage="review", accept_outdated_cut=True) == "done" and flow.stage("export").status == "done"

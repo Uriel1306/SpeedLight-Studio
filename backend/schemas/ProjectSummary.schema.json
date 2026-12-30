@@ -3,6 +3,18 @@
     "InputFileInfo": {
       "additionalProperties": false,
       "properties": {
+        "duration_sec": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Sec"
+        },
         "kind": {
           "enum": [
             "video",

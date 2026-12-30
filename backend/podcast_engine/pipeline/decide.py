@@ -22,7 +22,7 @@ from .rough_cut.executor import ExecResult, execute
 from .rough_cut.lexer import load_report, structure
 from .rough_cut.snapper import Word
 
-VERSION = "5"
+VERSION = "6"
 
 
 def load_transcript(ctx: jobs.JobContext) -> Transcript:
@@ -36,21 +36,42 @@ def _fsha(p: Path) -> str:
     return jobs.sha(p.read_bytes().hex()) if p.exists() else ""
 
 
+# The key covers EVERYTHING by default. Only what is named here cannot change a cut; a new field therefore re-cuts until someone excludes it.
+KEY_EXCLUDED_SETTINGS = {
+    "shorts", "episode", "llm",                           # already merged into `effective()`
+    "persona_path", "persona_sha256", "assets_map_path", "assets_map_sha256",      # the content is hashed instead (the sha fields are written after the key is made)
+    "outputs", "asr_chunk_sec", "preflight_settle_sec",   # export / transcribe / preflight only
+}
+KEY_EXCLUDED_PERSONA: dict = {"schema_version": True, "asr": True, "subtitles": True, "transcript_txt": True,      # transcribe / export own these
+                              "shorts": {"aspect", "crop_9x16", "export_nle_per_short"}}
+
+
+def _is_long(ctx: jobs.JobContext, persona) -> bool | None:
+    """Which auto pipeline this transcript takes (None = no readable transcript yet)."""
+    from ..intelligence import auto_edit
+
+    try:
+        words = load_transcript(ctx).words
+    except (EngineError, OSError, ValueError, AttributeError, KeyError):
+        return None
+    return auto_edit.uses_topic_pipeline(words[-1].end, persona) if words else None
+
+
 def cache_key(ctx: jobs.JobContext) -> str:
     st, s = ctx.state, ctx.state.settings
     rep = st.inputs.report
     persona = profiles.find(ctx.project_dir, profiles.PERSONA_FILE, s.persona_path)
     assets = profiles.find(ctx.project_dir, profiles.ASSETS_FILE, s.assets_map_path)
-    llm = None
-    if st.mode == "auto":                                 # a different provider/model/privacy switch is a different plan
+    if st.mode == "auto":
         from ..intelligence import auto_edit, channel_style
 
         ep = auto_edit.effective(profiles.load_persona(ctx.project_dir, s.persona_path).persona, s)
-        p = ep.llm
-        llm = [s.allow_cloud, p.provider, p.gemini.model if p.provider == "gemini" else p.anthropic.model, ep.shorts.model_dump(), s.auto_free,
-               profiles.library_stamp(profiles.selected_ids(ctx.project_dir)), channel_style.cut_stamp()]
+        ids = profiles.selected_ids(ctx.project_dir)
+        return jobs.sha("decide", VERSION, st.mode, ctx.state.stages["transcribe"].cache_key,
+                        ep.model_dump(mode="json", exclude=KEY_EXCLUDED_PERSONA), s.model_dump(mode="json", exclude=KEY_EXCLUDED_SETTINGS),
+                        profiles.library_stamp(ids), channel_style.cut_stamp(_is_long(ctx, ep), ids))
     return jobs.sha("decide", VERSION, st.mode, ctx.state.stages["transcribe"].cache_key,
-                    _fsha(ctx.abs(rep.path)) if rep and st.mode == "rough_cut" else None, _fsha(persona), _fsha(assets), llm)
+                    _fsha(ctx.abs(rep.path)) if rep else None, _fsha(persona), _fsha(assets))
 
 
 def _word_at_or_before(starts: list[float], t: float) -> int:
@@ -187,7 +208,7 @@ def run_auto(ctx: jobs.JobContext) -> dict[str, str]:
     dec, warns = auto_edit.run(tr, persona, client, progress=lambda f: ctx.progress("decide", 20 + 65 * f), check=ctx.check_cancel,
                            thought=lambda t: ctx.thought("decide", t, every=0), energy=energy,
                            selected=profiles.selected_ids(ctx.project_dir),
-                           cues=cues.ensure(ctx) if client is not None and tr.words and tr.words[-1].end > auto_edit.TOPIC_PIPELINE_MIN_SEC else None)
+                           cues=cues.ensure(ctx) if client is not None and tr.words and auto_edit.uses_topic_pipeline(tr.words[-1].end, persona) else None)
     if not dec.keeps:
         raise EngineError("E_TIMELINE_EMPTY")
     ctx.progress("decide", 90)

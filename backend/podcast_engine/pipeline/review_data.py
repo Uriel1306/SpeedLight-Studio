@@ -12,7 +12,7 @@ from pathlib import Path
 from ..core.atomic import replace_with_retry, write_json_atomic
 from ..core.errors import EngineError
 from ..intelligence import channel_style, rationale
-from ..models.timeline import Decisions, Keep, Provenance
+from ..models.timeline import Decisions, gaps_of, Keep, Provenance
 from ..models.transcript import Transcript
 
 OVERRIDES = "review_overrides.json"
@@ -29,21 +29,6 @@ EMPTY: dict = {"drop_keeps": [], "drop_shorts": [], "edges": {}, "short_titles":
 def block_at(dec: Decisions, w: int) -> dict:
     """The scored narrative block holding word `w` ({} when the cut was not scored)."""
     return next((b for b in dec.blocks if b["w_start"] <= w <= b["w_end"]), {})
-
-
-def gaps_of(dec: Decisions, n: int) -> list[dict]:
-    """The stretches of words the cut removed (before, between and after the keeps), in order: `G01`.. = what the Review list shows as 'הוסר'."""
-    spans, prev = [], -1
-    for k in sorted(dec.keeps, key=lambda k: k.w_start):
-        if k.w_start > prev + 1:
-            spans.append((prev + 1, k.w_start - 1))
-        prev = max(prev, k.w_end)
-    if n and prev < n - 1:
-        spans.append((prev + 1, n - 1))
-    edges = [t.w_start for t in dec.topic_map]                       # a mapped episode: a gap never spans two topics, so one topic can be put back alone
-    if edges:
-        spans = [(x, y - 1) for a, b in spans for cuts in [[a, *[e for e in edges if a < e <= b], b + 1]] for x, y in zip(cuts, cuts[1:])]
-    return [{"id": f"G{i:02d}", "w_start": a, "w_end": b} for i, (a, b) in enumerate(spans, 1)]
 
 
 def overrides_path(studio: Path) -> Path:
@@ -337,7 +322,8 @@ def build(dec: Decisions, tr: Transcript, original: Decisions | None = None, ove
                "start_opts": opts(base.get(s["id"], s)["w_start"], t0, SHORT_CTX_WORDS), "end_opts": opts(base.get(s["id"], s)["w_end"], t1, SHORT_CTX_WORDS),
                "start_sec": round(t0(s["w_start"]), 3), "end_sec": round(t1(s["w_end"]), 3),
                "fit": s.get("fit", s.get("rationale", {}).get("fit", "in_range")), "rationale_line": rationale.one_line(s),
-               "title_ideas": list(s.get("title_ideas", [])), "segments": list(s.get("segments") or []), "play_sec": float(s.get("play_sec") or 0)}
+               "title_ideas": list(s.get("title_ideas", [])), "segments": list(s.get("segments") or []), "keeps": [list(k) for k in base.get(s["id"], s).get("keeps") or []],
+               "play_sec": float(s.get("play_sec") or 0) or round(sum(t1(b) - t0(a) for a, b in s.get("keeps") or [[s["w_start"], s["w_end"]]]), 3)}
               for s in dec.shorts]
     src = original or dec
     gaps = gaps_of(src, n)

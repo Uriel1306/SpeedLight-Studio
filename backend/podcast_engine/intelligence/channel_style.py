@@ -75,10 +75,17 @@ def _hash(*parts: str) -> str:
     return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
-def cut_stamp() -> str:
-    """The ONLY channel input of the expensive cut/Shorts/chapters cache: the editor's thinking playbook. Rating videos or refreshing the style
-    guide must never re-run a full cut."""
-    return _hash(_read("editor_thinking_playbook") or "")
+def cut_stamp(long: bool | None = None, selected: list[str] | None = None) -> str:
+    """Every channel input the cut's prompts really contain, so a changed guide is a changed cut. `long` = the topic pipeline (one guide per stage,
+    see STAGE_GUIDE); False = the window pass (`channel_context`: two guides + the rated examples); None = unknown, both.
+    Left out on purpose: view / engagement numbers. They move on every metrics refresh and would outdate every reviewed cut."""
+    parts: list[str] = []
+    if long is not False:
+        parts += [_read(name) for name, _head, _limit in STAGE_GUIDE.values()]
+    if long is not True:
+        parts += [_read(name) for name in CONTEXT_CHARS]
+        parts += sorted(f"{p['title']}|{p['rating']}|{p['editor']}|{p['why']}" for p in _pool(selected))
+    return _hash(*parts)
 
 
 def ideas_stamp() -> str:

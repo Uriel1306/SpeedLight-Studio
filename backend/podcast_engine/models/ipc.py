@@ -11,7 +11,7 @@ from pydantic import Field, TypeAdapter
 
 from ..hardware import HardwareProfile
 from .base import Model
-from .state import Mode, ProjectMeta, ProjectSummary, RunSettings, Selection, SummaryStage
+from .state import InputFileInfo, Mode, ProjectMeta, ProjectSummary, RunSettings, Selection, SummaryStage
 from .timeline import ShortSegment, TopicBlock
 from .transcript import Transcript  # noqa: F401  (re-export for schema bundling)
 
@@ -343,6 +343,7 @@ class StartJob(Msg):
     from_stage: Literal["ingest", "transcribe", "decide", "review", "optimize", "export"] | None = None
     force: bool = False                      # ignore cache keys
     fresh_ai: bool = False                   # the explicit "re-run AI decisions" button: ask the model again instead of replaying saved `llm/` replies
+    accept_outdated_cut: bool = False        # with from_stage after `decide`: the human chose to export the reviewed cut although its inputs changed since
 
 
 class SubmitReview(Msg):
@@ -451,6 +452,13 @@ class ProjectMetaEv(Ev):
 class ProjectScan(Ev):
     type: Literal["project_scan"] = "project_scan"
     summary: ProjectSummary
+
+
+class SourceDurations(Ev):
+    """Follows a `project_scan`: only the lengths that were just measured, so it can never undo a newer project state."""
+    type: Literal["source_durations"] = "source_durations"
+    project_dir: str                      # = ProjectSummary.dir
+    inputs: list[InputFileInfo]
 
 
 class InputCopyProgress(Ev):
@@ -574,6 +582,7 @@ class ReviewShort(Model):
     start_opts: list[dict] = []           # {w, t}: words around the start / end the UI may trim to (about +-6 s, so -1 s / +1 s steps always exist)
     end_opts: list[dict] = []
     segments: list[ShortSegment] = []     # multi-cut Short: its pieces in playback order ([] = one continuous range)
+    keeps: list[list[int]] = []           # the engine's own played word ranges, before the editor's edges (`w_start` / `w_end`) clip them
     play_sec: float = 0.0                 # what really plays (the start-end span of a multi-cut Short is much longer)
 
 
@@ -949,7 +958,7 @@ class Heartbeat(Ev):
 
 
 Event = Annotated[Union[Hello, Hardware, Ack, Pong, WorkspaceInfo, WorkspaceFound, WorkspaceNotFound, Projects,
-                        ProjectCreated, ProjectMetaEv, ProjectScan, CacheCleaned, ProjectDeleted, DiagnosticsExported, PreviewCacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
+                        ProjectCreated, ProjectMetaEv, ProjectScan, SourceDurations, CacheCleaned, ProjectDeleted, DiagnosticsExported, PreviewCacheCleaned, EpisodeMetricsEv, ReviewDataEv, PreviewReady, ModelDownloadEv, ModelsEv, ModelTestEv, InputsSelected, Text, PersonaEv,
                         PersonaValidation, PersonaSaved, InputCopyProgress, InputCopied, MoreShortsProgress, MoreShortsReady, TitlesReady, ShortExamplesEv, ShortImportProgress, ShortImportDone, IntelligenceStatusEv, LearningCatalogEv, BudgetStatusEv, IntelligenceProgress, IntelligenceDone, IntelligenceFileEv, AutoSetupProgress, AutoSetupDone, AssetsMapEv, AssetsMapSaved, JobAccepted, StageEv,
                         Progress, LiveThought, Log, Warning_, Artifact, JobDone, JobCancelled, ErrorEv, Heartbeat],
                   Field(discriminator="type")]

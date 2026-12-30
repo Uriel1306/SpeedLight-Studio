@@ -13,6 +13,7 @@ from podcast_engine.pipeline.cues import Cues
 from tests.unit.test_auto_edit import long_transcript, persona
 
 MIN = 60.0
+P60_90 = persona(shorts={"min_duration_sec": 60, "max_duration_sec": 90})
 
 
 def block(i: int, start: float, minutes: float, prio: int = 5, value: float = 5, sponsor: bool = False) -> TopicBlock:
@@ -64,6 +65,18 @@ def test_marked_topics_keep_going_only_down_to_the_target():
     v = [tp.CutVerdict(id=f"B{i:02d}", action="drop", cut_priority=p) for i, p in ((2, 9), (3, 8), (4, 7))]
     b = drop(row(50, 12, 6, 6), v)                                                 # 74 -> 62 fits; another 6 would land under 60
     assert [x.id for x in b if x.dropped] == ["B02"] and kept_min(b) == 62
+
+
+def test_inside_the_range_the_target_never_removes_a_topic_marked_keep():
+    """Range 55-70, target 60: dropping the weak 6 min gives 67, and the 9 min rated 10 stays although 58 is closer to 60."""
+    b = row(20, 18, 20, 9, 6, prio=[1] * 5, value=[7, 7, 7, 10, 2])
+    v = [tp.CutVerdict(id=f"B{i:02d}", action="drop" if i == 5 else "keep", cut_priority=9 if i == 5 else 1) for i in range(1, 6)]
+    out = drop(b, v)
+    assert [x.id for x in out if x.dropped] == ["B05"] and kept_min(out) == 67
+    v[3] = tp.CutVerdict(id="B04", action="drop", cut_priority=1)                  # the same topic marked `drop` still goes toward the target
+    assert [x.id for x in drop(b, v) if x.dropped] == ["B04", "B05"]
+    above = drop(row(30, 30, 20, prio=[1] * 3), [tp.CutVerdict(id=f"B{i:02d}", cut_priority=i) for i in (1, 2, 3)])
+    assert [x.id for x in above if x.dropped] == ["B03"] and kept_min(above) == 60  # above the maximum a `keep` topic may still go
 
 
 # ------------------------------------------------------------------------------------------------ whole pipeline
@@ -190,8 +203,8 @@ def seg(t, a: int, b: int, role: str) -> tp.ReelSegmentOut:
     return tp.ReelSegmentOut(from_id=t.sentences[a].id, to_id=t.sentences[b].id, role=role)
 
 
-def make(t, *segs, shield=()):
-    return tp.assemble_reel(t, tp.ReelPlan(segments=list(segs), virality=90, title_he="א"), one_block(t), list(shield), set(), persona())
+def make(t, *segs, shield=(), p=P60_90, blocked=frozenset()):
+    return tp.assemble_reel(t, tp.ReelPlan(segments=list(segs), virality=90, title_he="א", hook_quote_he="הציטוט"), one_block(t), list(shield), set(), p, blocked)
 
 
 def test_a_reel_plays_the_hook_first_without_overlap_and_within_60_to_90_seconds():
@@ -211,9 +224,9 @@ def test_short_and_long_plans_are_fitted_to_the_length(size):
     assert why == "" and 60 <= r["play_sec"] <= 95 and 4 <= len(r["segments"]) <= 10
 
 
-def test_too_few_segments_are_rejected_and_too_many_are_reduced():
+def test_no_usable_segment_is_rejected_and_too_many_are_reduced():
     t = long_transcript(20)
-    assert make(t, seg(t, 0, 10, "hook"), seg(t, 20, 30, "punchline"))[1] == "reel_segments"
+    assert make(t)[1] == "reel_segments" and make(t, tp.ReelSegmentOut(from_id="U9999", to_id="U9999"))[1] == "reel_segments"
     r, _ = make(t, *[seg(t, a * 10, a * 10 + 2, "hook" if a == 0 else "punchline" if a == 13 else "escalation") for a in range(14)])
     assert len(r["segments"]) <= 10 and r["segments"][-1]["role"] == "punchline"
 
@@ -228,7 +241,7 @@ def test_a_reel_never_touches_a_sponsor():
 def test_unverifiable_seams_are_marked_and_the_length_rule_survives():
     t = long_transcript(10)
     r, _ = make(t, *[seg(t, a, a + 5, x) for a, x in ((60, "hook"), (0, "setup"), (12, "escalation"), (24, "escalation"), (40, "punchline"))])
-    out = tp.check_reel_seams(t, r, one_block(t), [], persona(), Cues())
+    out = tp.check_reel_seams(t, r, one_block(t), [], P60_90, Cues())
     assert [m["segment"] for m in out["markers"]] == [1, 2, 3, 4] and {m["category"] for m in out["markers"]} == {"JUMP_CUT_CHECK"}
     assert out["play_sec"] == r["play_sec"]
 
@@ -324,3 +337,136 @@ def test_length_warnings_are_recomputed_after_the_seam_check(monkeypatch, cut_se
     assert seen == [pytest.approx(cut_sec, abs=1)] and tp.kept_sec(t, dec.keeps) == pytest.approx(final_sec, abs=1)
     assert {w for w in warns if w.startswith("W_EPISODE_")} == expected
     assert "W_LLM_UNKNOWN_ID" in warns                                               # other warnings are left alone
+
+
+# ------------------------------------------------------------------------------------------------ aiming at the target
+def test_the_cut_aims_at_the_target_not_at_the_maximum():
+    b = drop(row(30, 20, 8, 7, 10, prio=[1, 9, 5, 4, 2]))                          # 75 -> 55 is exactly the minimum
+    assert kept_min(b) == 55
+    b = drop(row(20, 20, 20, 5, 8, 7, prio=[1, 1, 1, 9, 8, 7]))                    # 80 -> 75 -> 67 fits the maximum, and 60 is closer still
+    assert [x.id for x in b if x.dropped] == ["B04", "B05", "B06"] and kept_min(b) == 60
+
+
+@pytest.mark.parametrize("marked, expected", [((), []), ((2, 4), ["B02", "B04"]), ((1, 2, 3, 4), ["B02", "B04"])])
+def test_ai_decides_drops_only_marked_topics_and_never_more_than_half(marked, expected):
+    t = long_transcript(80)
+    cut = tp.EpisodeCut(blocks=[tp.CutVerdict(id=f"B{i:02d}", action="drop" if i in marked else "keep", cut_priority=9 if i in (2, 4) else 6) for i in range(1, 5)])
+    cl = Client(TopicMap=topics(t, [0, 20, 40, 60]), EpisodeCut=cut)
+    dec, warns = tp.run(t, persona(episode={"mode": "ai_decides"}), cl)
+    assert [b.id for b in dec.topic_map if b.dropped] == expected
+    assert not any(w.startswith("W_EPISODE_") for w in warns)
+    system = next(s for n, s, _ in cl.prompts if n == "EpisodeCut")
+    assert tp.FREE_LENGTH in system and "היעד:" not in system and not any(tp.TANGENT_ASK in s for _, s, _ in cl.prompts)
+
+
+def test_ai_decides_never_drops_a_sponsor():
+    b = tp.free_drop(row(20, 5, 20, 20, sponsor=[False, True, False, False]), [tp.CutVerdict(id="B02", action="drop", cut_priority=10)], {f"B{i:02d}": 1200.0 for i in range(1, 5)})
+    assert not any(x.dropped for x in b)
+
+
+def test_a_chosen_range_under_18_minutes_uses_the_topic_pipeline():
+    t = long_transcript(16)
+    p = persona(episode={"min_minutes": 6, "target_minutes": 8, "max_minutes": 10})
+    dec, warns = ae.run(t, p, Client(TopicMap=topics(t, [0, 4, 8, 12])))
+    assert 6 * MIN <= tp.kept_sec(t, dec.keeps) <= 10 * MIN and sum(b.dropped for b in dec.topic_map) == 2
+
+
+def test_the_sample_reaches_the_end_of_the_topic_in_whole_sentences():
+    texts = [f"משפט מספר {i} " + "א" * 60 for i in range(200)]
+    out = tp.sample_sentences(texts)
+    got = out.split(" … ")
+    assert len(out) <= tp.SAMPLE_CHARS and got[0] == texts[0] and got[-1] == texts[-1] and set(got) <= set(texts) and len(got) > 25
+    assert tp.sample_sentences(["א", "ב"]) == "א … ב" and tp.sample_sentences([]) == ""
+    assert len(tp.sample_sentences(["א" * 9000, "ב" * 9000])) <= tp.SAMPLE_CHARS + 3
+
+
+def test_only_the_first_kept_topic_is_asked_about_the_warm_up():
+    t = long_transcript(50)
+    cl = Client(TopicMap=topics(t, [0, 3, 20, 35], ads=(0,)))
+    tp.run(t, persona(), cl)
+    asked = [(tp.INTRO_ASK in s) for n, s, _ in cl.prompts if n == "TopicCleanup"]
+    assert asked == [True, False, False]
+
+
+# ------------------------------------------------------------------------------------------------ endings, length and removed words
+def sents(t, r) -> list[tuple[int, int]]:
+    return [(s["w_start"] // 6, s["w_end"] // 6) for s in r["segments"]]
+
+
+def test_the_punchline_plays_last_and_its_end_is_never_trimmed():
+    t = long_transcript(20)
+    for size in (6, 12, 40):
+        r, why = make(t, seg(t, 200, 200 + size - 1, "punchline"), seg(t, 0, size - 1, "hook"), seg(t, 60, 60 + size - 1, "setup"), seg(t, 120, 120 + size - 1, "escalation"))
+        assert why == "" and r["segments"][-1]["role"] == "punchline" and sents(t, r)[-1][1] == 200 + size - 1
+        assert r["segments"][0]["role"] == "hook" and sents(t, r)[0][0] == 0
+
+
+def test_a_short_reel_never_grows_past_its_punchline():
+    t = long_transcript(20)
+    r, why = make(t, seg(t, 50, 50, "hook"), seg(t, 100, 100, "punchline"))
+    assert why == "" and 60 <= r["play_sec"] <= 95 and sents(t, r)[-1][1] == 100
+
+
+def test_the_punchline_wins_an_overlap():
+    t = long_transcript(20)
+    r, _ = make(t, seg(t, 0, 5, "hook"), seg(t, 20, 32, "escalation"), seg(t, 28, 36, "punchline"))
+    assert sents(t, r)[-1][0] <= 28 and sents(t, r)[-1][1] == 36
+
+
+def test_one_strong_continuous_story_is_a_reel():
+    t = long_transcript(20)
+    r, why = make(t, seg(t, 30, 51, "hook"))                                        # 66 s in one piece
+    assert why == "" and sents(t, r) == [(30, 51)] and r["hook_quote_he"] == "הציטוט"
+    r, why = make(t, seg(t, 0, 99, "hook"))                                         # 300 s: the start goes, the ending stays, and the quote follows the new opening
+    assert why == "" and sents(t, r)[0][1] == 99 and r["hook_quote_he"] == t.sentences[sents(t, r)[0][0]].text
+
+
+def test_the_runs_own_short_range_is_the_reel_length():
+    t = long_transcript(20)
+    p = persona(shorts={"min_duration_sec": 30, "max_duration_sec": 60})
+    assert tp.reel_bounds(p) == (30, 60)
+    r, why = make(t, *[seg(t, a, a + 19, x) for a, x in ((100, "hook"), (0, "setup"), (50, "punchline"))], p=p)
+    assert why == "" and 30 <= r["play_sec"] <= 65
+
+
+def test_removed_words_never_play_in_a_reel():
+    t = long_transcript(20)
+    gone = set(range(8 * 6, 12 * 6)) | set(range(100 * 6, 103 * 6)) | {30 * 6 + 5}
+    r, why = make(t, seg(t, 0, 20, "hook"), seg(t, 25, 30, "escalation"), seg(t, 100, 112, "punchline"), blocked=gone)
+    played = {i for s in r["segments"] for a, b in s["keeps"] for i in range(a, b + 1)}
+    assert why == "" and not played & gone and sents(t, r)[-1] == (103, 112)
+    out = tp.check_reel_seams(t, r, one_block(t), [], P60_90, Cues(), gone)
+    assert not {i for s in out["segments"] for a, b in s["keeps"] for i in range(a, b + 1)} & gone
+
+
+@pytest.mark.parametrize("allowed", [False, True])
+def test_a_dropped_topic_and_removed_small_talk_reach_a_reel_only_when_allowed(allowed):
+    t = long_transcript(100)
+    cl = Client(TopicMap=topics(t, [0, 20, 40, 60, 80], scores=[5, 9, 5, 5, 5]), ReelPlan=lambda u: reel_plan(u),
+                EpisodeCut=tp.EpisodeCut(blocks=[tp.CutVerdict(id=f"B{i:02d}", cut_priority=10 if i == 2 else 5) for i in range(1, 6)]),
+                TopicCleanup=lambda u: tp.TopicCleanup(removals=[ae.Removal(from_id=_ids(u)[13], to_id=_ids(u)[20], reason="dry_small_talk")]))
+    dec, _ = tp.run(t, persona(shorts={"allow_from_dropped": allowed}), cl)
+    assert dec.topic_map[1].dropped and dec.shorts
+    kept = {i for k in dec.keeps for i in range(k.w_start, k.w_end + 1)}
+    played = {i for s in dec.shorts for a, b in s["keeps"] for i in range(a, b + 1)}
+    assert (played <= kept) is not allowed and any(s["topic_id"] == "B02" for s in dec.shorts) is allowed
+
+
+def test_too_many_seams_are_thinned_evenly_not_cut_off():
+    t = long_transcript(100)
+    n = tp.MAX_SEAM_LINES + 60
+    size = len(t.words) // n
+    dec = Decisions(mode="auto", keeps=[Keep(id=f"K{i + 1:03d}", w_start=i * size, w_end=i * size + size - 3, confidence="green") for i in range(n)])
+    cl = Client()
+    tp.narrative_check(t, dec, cl)
+    lines = cl.prompts[0][2].split("\n")
+    assert len(lines) == tp.MAX_SEAM_LINES and lines[0].startswith("K001:") and lines[-1].startswith(f"K{n - 1:03d}:")
+
+
+def test_a_hook_taken_by_the_ending_is_replaced_and_quoted_correctly():
+    t = long_transcript(20)
+    r, why = make(t, seg(t, 35, 35, "hook"), seg(t, 5, 15, "setup"), seg(t, 28, 36, "punchline"))
+    assert why == "" and [s["role"] for s in r["segments"]] == ["hook", "punchline"] and sents(t, r)[-1][1] == 36
+    assert r["hook_quote_he"] == t.sentences[sents(t, r)[0][0]].text != "הציטוט"
+    r, why = make(t, seg(t, 5, 15, "hook"), seg(t, 28, 38, "punchline"), blocked=set(range(5 * 6, 7 * 6)))      # the hook's first sentences were removed
+    assert why == "" and r["hook_quote_he"] == t.sentences[7].text

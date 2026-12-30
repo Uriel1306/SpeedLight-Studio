@@ -27,6 +27,7 @@ export type TangentStrictness = "strict" | "balanced" | "loose";
 export type EditorPrompt = string;
 export type MaxMinutes = number;
 export type MinMinutes = number;
+export type Mode = "range" | "ai_decides";
 export type TargetMinutes = number;
 export type DurationSec = number | null;
 export type Excerpt = string;
@@ -50,6 +51,7 @@ export type WindowMinutes = number;
 export type Pacing1 = "fast" | "balanced" | "relaxed";
 export type RedLines = string[];
 export type SchemaVersion = number;
+export type AllowFromDropped = boolean;
 export type ApplyCleanup = boolean;
 export type Aspect = "16:9";
 export type H = number;
@@ -154,10 +156,12 @@ export interface EditorProfile {
 }
 /**
  * Final length of a long episode (auto mode). A recording already at or under `max_minutes` is never compressed.
+ * `ai_decides` = no length target: only topics the model itself marks for removal go.
  */
 export interface Episode {
   max_minutes?: MaxMinutes;
   min_minutes?: MinMinutes;
+  mode?: Mode;
   target_minutes?: TargetMinutes;
 }
 /**
@@ -195,6 +199,7 @@ export interface GeminiCfg {
   thinking?: Thinking;
 }
 export interface Shorts {
+  allow_from_dropped?: AllowFromDropped;
   apply_cleanup?: ApplyCleanup;
   aspect?: Aspect;
   crop_9x16?: Crop9X16;

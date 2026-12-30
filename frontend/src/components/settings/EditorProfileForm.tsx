@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 
 import { Bidi, Button, Loading, NumberField, NumberRange, Panel, Skeleton } from "../common/ui";
 import { actions, useApp } from "../../stores/app";
+import defaults from "../../types/generated/decisionDefaults.json";
+
+const D = defaults.shorts;
 
 type P = Record<string, any>;   // eslint-disable-line @typescript-eslint/no-explicit-any
 const toList = (s: string) => s.split(/[\n,،]/).map((x) => x.trim()).filter(Boolean);
@@ -25,7 +28,8 @@ export function EditorProfileForm() {
   const saved = String(parsed?.["editor_prompt"] ?? "");
   const [prompt, setPrompt] = useState("");
   const [promptSent, setPromptSent] = useState(false);
-  const [t, setT] = useState({ dur: [30, 60] as [number, number], count: [3, 8] as [number, number], eps: 5, sps: 2, dedup: 70, beam: 5, hot: "" });
+  const [t, setT] = useState({ dur: [D.min_duration_sec, D.max_duration_sec] as [number, number], count: [D.min_count, D.max_count] as [number, number], eps: D.episode_title_ideas_count, sps: D.short_title_ideas_count,
+    dedup: Math.round(D.overlap_dedup_threshold * 100), beam: defaults.asr.beam_size, hot: "" });
   const [techSent, setTechSent] = useState(false);
 
   useEffect(() => { void actions.send({ type: "get_persona", scope: "app" } as never); }, []);
@@ -36,8 +40,8 @@ export function EditorProfileForm() {
   useEffect(() => {
     if (!parsed) return;
     setT({
-      dur: [sh["min_duration_sec"] ?? 30, sh["max_duration_sec"] ?? 95], count: [sh["min_count"] ?? 3, sh["max_count"] ?? 8], eps: sh["episode_title_ideas_count"] ?? 5, sps: sh["short_title_ideas_count"] ?? 2,
-      dedup: Math.round((sh["overlap_dedup_threshold"] ?? 0.7) * 100), beam: asr["beam_size"] ?? 5, hot: ((asr["hotwords"] ?? []) as string[]).join(", "),
+      dur: [sh["min_duration_sec"] ?? D.min_duration_sec, sh["max_duration_sec"] ?? D.max_duration_sec], count: [sh["min_count"] ?? D.min_count, sh["max_count"] ?? D.max_count], eps: sh["episode_title_ideas_count"] ?? D.episode_title_ideas_count, sps: sh["short_title_ideas_count"] ?? D.short_title_ideas_count,
+      dedup: Math.round((sh["overlap_dedup_threshold"] ?? D.overlap_dedup_threshold) * 100), beam: asr["beam_size"] ?? defaults.asr.beam_size, hot: ((asr["hotwords"] ?? []) as string[]).join(", "),
     });
   }, [techKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 

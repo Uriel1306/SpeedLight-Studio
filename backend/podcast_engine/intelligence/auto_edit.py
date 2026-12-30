@@ -90,6 +90,9 @@ HUMOR = {"low": "נמוכה — לקצץ בדיחות צדדיות", "medium": "
 TANGENT = {"strict": "קפדנית — לחתוך כל סטייה", "balanced": "מאוזנת", "loose": "רפויה — לשמור סטיות מעניינות"}
 
 
+LENGTH_RULE = "היעד הזה גובר על כל אורך אחר שמופיע בהנחיות."      # the run's own numbers win over a length written in the free-text editor prompt
+
+
 PRIORITY_RULE = ("<priority_rule>הנחיות העורך (editor_prompt), הפרופיל והקווים האדומים גוברים תמיד על הקשר הערוץ שלהלן. "
                  "הקשר הערוץ הוא השראה סגנונית בלבד: כשיש סתירה, העורך קובע ולא הקשר הערוץ.</priority_rule>")
 
@@ -174,22 +177,36 @@ def sponsor_spans(tr: Transcript, persona: Persona, llm: list[SponsorOut], range
 MAX_LLM_REMOVED_FRACTION = 0.5
 
 
+CAP_ORDER = ("sponsor_mistake", "major_stutter_retake", "long_dead_air", "dry_small_talk")      # what goes first when not everything may go
+
+
 def removed_words(tr: Transcript, plan: AutoEditPlan, ranges: dict[str, tuple[int, int]], shield: list[tuple[int, int]],
-                  unknown: list[str]) -> set[int]:
-    gone: set[int] = set()
-    for r in plan.removals:
+                  unknown: list[str], dropped: set[int] = frozenset()) -> tuple[set[int], list[Removal]]:
+    """-> (words that go, the removals that were accepted, in the plan's order). A hallucinated / injected plan must not gut the episode: removals are
+    accepted by `CAP_ORDER`, the longer first, while they take at most half of what plays (`dropped` = whole topics already out); the rest are skipped."""
+    def sec(words) -> float:
+        return sum(max(0.0, tr.words[i].end - tr.words[i].start) for i in words)
+    safe = {i for x, y in shield for i in range(x, y + 1)}      # Sponsor Shield: LLM removals never touch a protected block
+    asked: list[tuple[int, Removal, set[int]]] = []
+    for n, r in enumerate(plan.removals):
         a, b = ranges.get(r.from_id), ranges.get(r.to_id)
         if a is None or b is None or a[0] > b[1]:
             unknown.append(f"{r.from_id}-{r.to_id}")
             continue
-        gone.update(range(a[0], b[1] + 1))
-    for x, y in shield:                                   # Sponsor Shield: LLM removals never touch a protected block
-        gone.difference_update(range(x, y + 1))
-    total = sum(max(0.0, w.end - w.start) for w in tr.words) or 1.0
-    if sum(max(0.0, tr.words[i].end - tr.words[i].start) for i in gone if 0 <= i < len(tr.words)) / total > MAX_LLM_REMOVED_FRACTION:
-        unknown.append("removal_cap_exceeded")            # a hallucinated/injected plan must not gut the episode: ignore it
-        return set()
-    return gone
+        asked.append((n, r, set(range(a[0], b[1] + 1)) - safe))
+    limit = MAX_LLM_REMOVED_FRACTION * sec(i for i in range(len(tr.words)) if i not in dropped)
+    rank = {r: n for n, r in enumerate(CAP_ORDER)}
+    gone: set[int] = set()
+    used, accepted = 0.0, []
+    for n, r, words in sorted(asked, key=lambda x: (rank.get(x[1].reason, len(rank)), -sec(x[2]), x[0])):
+        extra = sec(words - gone - dropped)
+        if used + extra > limit + 1e-6:
+            unknown.append("removal_cap_exceeded")
+            continue
+        used += extra
+        gone |= words
+        accepted.append((n, r))
+    return gone, [r for _, r in sorted(accepted, key=lambda x: x[0])]
 
 
 def cleanup_removals(tr: Transcript, persona: Persona, protected: set[int]) -> set[int]:
@@ -370,14 +387,15 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
         plan = plan.model_copy(update={"removals": [r for r in plan.removals if r.reason not in skip]})
     shield = sponsor_spans(tr, persona, plan.sponsors, ranges)
     protected = {i for a, b in shield for i in range(a, b + 1)}
-    gone = removed_words(tr, plan, ranges, shield, unknown)
+    topic_gone = {i for a, b in drop_spans for i in range(a, b + 1)} - protected
+    gone, accepted = removed_words(tr, plan, ranges, shield, unknown, topic_gone)
+    plan = plan.model_copy(update={"removals": accepted})
     strong = [(ranges[b.from_id][0], ranges[b.to_id][1]) for b in plan.blocks if b.score >= 8 and b.action == "keep" and b.from_id in ranges and b.to_id in ranges]
     for x, y in strong:                                   # a block scored 8-10 stays 100% intact
         gone.difference_update(range(x, y + 1))
     fillers = cleanup_removals(tr, persona, protected | gone)
     gone |= fillers
     gone = enforce_min_cut(tr, gone, plan, ranges)          # the 8 s floor runs AFTER every cleanup: a 0.6 s "אה" must not slice the episode
-    topic_gone = {i for a, b in drop_spans for i in range(a, b + 1)} - protected
     gone |= topic_gone
     if "removal_cap_exceeded" in unknown:
         warns.append("W_LLM_REMOVAL_CAP")
@@ -419,12 +437,20 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
     rejected_out: list[dict] = []
     if shorts and sp.max_count > 0:
         cands = []
+        blocked = set() if sp.allow_from_dropped else gone       # a Short never plays what the episode removed
+        lost: list[dict] = []
         for s in shorts.shorts:
             a, b = ranges.get(s.from_id), ranges.get(s.to_id)
+            if a and b and a[0] <= b[1] and blocked:
+                left = [i for i in range(a[0], b[1] + 1) if i not in blocked]
+                if not left:
+                    lost.append({"title_he": s.title_he, "virality": s.virality, "reason": "removed_from_episode"})
+                    continue
+                a, b = (left[0], left[0]), (left[-1], left[-1])
             if a and b and a[0] <= b[1] and (s.virality >= sp.quality_floor or sp.fill_policy == "fill_flagged"):
                 cands.append(guardrails.Candidate(a[0], b[1], s.virality, s.title_he, meta={"hook": s.hook, "why_he": s.why_he, "archetype": s.archetype,
-                                                                                   "hook_quote_he": s.hook_quote_he}))
-        short_gone = fillers if sp.apply_cleanup else set()
+                                                                                   "hook_quote_he": s.hook_quote_he, "from": s.from_id}))
+        short_gone = (fillers if sp.apply_cleanup else set()) | blocked
         max_gap = persona.cleanup.max_silence_ms / 1000
         res = guardrails.fit(tr, cands, min_count=sp.min_count, max_count=sp.max_count, min_sec=sp.min_duration_sec,
                              max_sec=sp.max_duration_sec, sponsor_blocks=shield, floor=sp.quality_floor,
@@ -433,15 +459,19 @@ def build(tr: Transcript, persona: Persona, plan: AutoEditPlan | None, shorts: S
             d = s.as_dict()
             d["archetype"], d["hook_quote_he"] = s.meta.get("archetype", "story"), s.meta.get("hook_quote_he", "")
             hook, why = s.meta.get("hook", ""), s.meta.get("why_he", "")
-            inside = range(s.w_start, s.w_end + 1)
-            sk = to_keeps(tr, fillers if sp.apply_cleanup else set(), persona.cleanup.max_silence_ms / 1000, s.w_start, s.w_end)
+            inside = [i for i in range(s.w_start, s.w_end + 1) if i not in blocked]
+            d["w_start"], d["w_end"] = inside[0], inside[-1]
+            opening = next((x for x in tr.sentences if x.w0 - 1 <= inside[0] <= x.w1 - 1), None)
+            if opening is not None and opening.id != s.meta.get("from"):         # the opening moved: the old quote is no longer what the Short starts with
+                d["hook_quote_he"] = opening.text
+            sk = to_keeps(tr, short_gone, max_gap, d["w_start"], d["w_end"])
             d["keeps"] = [[x, y] for x, y in sk]                     # what the Short really plays (fillers/long pauses cut)
             d["rationale"] = {"hook": hook, "why_he": why,
-                              "trimmed_fillers": sum(1 for i in inside if i in fillers) if sp.apply_cleanup else 0,
+                              "trimmed_fillers": sum(1 for i in range(d["w_start"], d["w_end"] + 1) if i in fillers) if sp.apply_cleanup else 0,
                               "trimmed_pauses": max(0, len(sk) - 1), "fit": s.fit,
                               "flagged_below_floor": s.virality < sp.quality_floor}
             out_shorts.append(d)
-        rejected = sorted(res.dropped, key=lambda r: -int(r.get("virality", 0)))[:3]
+        rejected = sorted(res.dropped + lost, key=lambda r: -int(r.get("virality", 0)))[:3]
         rejected_out = [{"title_he": r.get("title_he", ""), "virality": r.get("virality", 0), "reason": r["reason"]} for r in rejected]
         rejected_out += list(extra_rejected or [])
         warns += res.warnings
@@ -497,7 +527,7 @@ class GlobalPlan(Model):
 
 SHORT_EDGE_RULES = ("הידוק גבולות חובה: (1) פתיחה תוך חצי שנייה: זרוק מבוא שיחתי (למשל ״אז תקשיבי מה קרה...״) כך שההתחלה נוחתת ישר על הטענה הפרובוקטיבית, "
                     "השאלה הישירה או שיא העימות; (2) עצמאי בלי הקשר: אל תתחיל במשפט שנשען על כינוי גוף לא מפורש (״ואז הוא אמר לה על זה״): דחה את ההתחלה; "
-                    "(3) סיום שמעורר תגובות: זרוק 1-2 משפטי ריכוך/סיכום אחרונים כך שהסיום נוחת על הפאנץ', שיא הצחוק או הדעה המקוטבת. "
+                    "(3) סיום שמעורר תגובות: הקליפ נגמר על הפאנץ', שיא הצחוק או הדעה המקוטבת. הפאנץ' והתגובה אליו תמיד בפנים, במשפט שלם; אל תחתוך לפניהם, ואל תוסיף אחריהם ריכוך או סיכום. "
                     "גוון את הארכיטיפים ואת מיקומם בפרק (לא כמה קליפים בטווח של 5 דקות).")
 
 
@@ -555,7 +585,14 @@ BOUNDARY_SYSTEM = ("אתה עורך וידאו מנוסה. לכל חיבור ב�
                    "reordered_blocks: כשיש 3 בלוקים או יותר חובה לבנות קשת שימור צופים חזקה יותר מהסדר הכרונולוגי ולא להחזיר אותו כמו שהוא: "
                    "[{block_id, role: body, reason_he}] של 1-2 בלוקי שיא (8-10) מסוף הפרק שכדאי להקדים, ובלוקים של אותו נושא שפוזרו ושכדאי לקבץ יחד, "
                    "לפי הסדר שאתה מציע. בלוק נשאר שלם (לא לפצל באמצע משפט). אסור לגעת בבלוקי חסות.")
-MAX_JOINS, MAX_BLOCKS, MAX_RESTORES = 40, 60, 8
+MAX_JOINS, MAX_BLOCKS, MAX_RESTORES, MAX_STRONG = 200, 300, 30, 20      # sized for a 3 h episode; anything above is thinned evenly, never cut off at the end
+
+
+def spread(items: list, most: int) -> list:
+    """At most `most` items, evenly over the whole list (first and last included), in order."""
+    if len(items) <= most:
+        return items
+    return [items[round(i * (len(items) - 1) / (most - 1))] for i in range(most)]
 COLD_OPEN_SEC = (10.0, 30.0)
 
 
@@ -634,18 +671,17 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
         i = min(bisect.bisect_left(ends, a.w_end), len(S) - 1)
         j = max(0, bisect.bisect_right(starts, b.w_start) - 1)
         joins.append(f"{a.id}: לפני החיתוך: {' '.join(s.text for s in S[max(0, i - 1):i + 1])} || אחרי החיתוך: {' '.join(s.text for s in S[j:j + 2])}")
-        if len(joins) >= MAX_JOINS:
-            break
+    joins = spread(joins, MAX_JOINS)
     blocks: list[str] = []
     if len(keeps) >= 3:
-        for k in keeps[:MAX_BLOCKS]:
+        for k in spread(keeps, MAX_BLOCKS):
             j = max(0, bisect.bisect_right(starts, k.w_start) - 1)
             dur = tr.words[k.w_end].end - tr.words[k.w_start].start
             sc = next((x for x in dec.blocks if x["w_start"] <= k.w_start <= x["w_end"]), None)
             star = f" ★{sc['score']}" if sc else ""
             blocks.append(f"{k.id} [{mmss(tr.words[k.w_start].start)}] {dur:.0f}s{star}{' [חסות]' if 'sponsor' in k.tags else ''}: {S[j].text[:70]}")
     strong = [f"[{mmss(tr.words[x['w_start']].start)}-{mmss(tr.words[x['w_end']].end)}] ★{x['score']} {x['category']}: {x.get('reason_he', '')[:60]}"
-              for x in sorted(dec.blocks, key=lambda x: -x["score"]) if x["score"] >= 8][:10]
+              for x in sorted(dec.blocks, key=lambda x: -x["score"]) if x["score"] >= 8][:MAX_STRONG]
     if not joins and not blocks and not long_ep:
         return dec, []
     if check:
@@ -664,7 +700,7 @@ def coherence_pass(tr: Transcript, dec: Decisions, persona: Persona, client: Llm
         return dec, []
     ok_ids = {k.id for k in keeps}
     restore = {v.after_keep for v in plan.joins if v.verdict == "restore" and v.after_keep in ok_ids and v.after_keep not in locked}
-    restore = set(sorted(restore)[:MAX_RESTORES])
+    restore = set(spread([k.id for k in keeps if k.id in restore], MAX_RESTORES))      # in episode order, not by id text ("K100" < "K11")
     out: list[Keep] = []
     i = 0
     while i < len(keeps):
@@ -766,8 +802,12 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
     ask = f"\nבקש עד {max(3, persona.shorts.max_count) if single else 3} מועמדי קליפים." if want_shorts else "\nאל תחזיר קליפים (shorts ריק)."
     ask += "\nהחזר גם chapters." if single else "\nאל תחזיר chapters."
     total_sec = tr.words[-1].end if tr.words else 0.0
-    if total_sec >= 3600:
-        ask += "\nפרק מלא: יעד אורך סופי 50-70 דקות (קיצוץ של כ-35-40%) באמצעות הסרת בלוקים שלמים וחלשים של dry_small_talk בלבד."
+    ep = persona.episode
+    if want_shorts:
+        ask += f"\nאורך כל קליפ: {persona.shorts.min_duration_sec}-{persona.shorts.max_duration_sec} שניות."
+    if ep.mode == "range" and total_sec > ep.max_minutes * 60:
+        ask += (f"\nיעד אורך סופי: {ep.min_minutes:g}-{ep.max_minutes:g} דקות (קיצוץ של כ-{100 * (1 - ep.target_minutes * 60 / total_sec):.0f}%) "
+                "באמצעות הסרת בלוקים שלמים וחלשים של dry_small_talk בלבד. " + LENGTH_RULE)
     elif total_sec < 1800:
         ask += "\nקליפ קצר: אל תכריח קיצוץ. הסר רק מקרים ברורים מארבע הסיבות, והשאר את השאר."
     ask += extra_ask
@@ -887,13 +927,19 @@ def map_reduce(tr: Transcript, persona: Persona, client: LlmClient, progress=Non
 TOPIC_PIPELINE_MIN_SEC = 18 * 60.0      # above this an episode goes through the topic map -> cutter -> reels pipeline; a clip keeps the window pass
 
 
+def uses_topic_pipeline(end_sec: float, persona: Persona) -> bool:
+    """Which pipeline cuts this episode: the topic pipeline from 18 minutes on, or as soon as the recording is longer than the chosen maximum."""
+    ep = persona.episode
+    return end_sec > TOPIC_PIPELINE_MIN_SEC or (ep.mode == "range" and end_sec > ep.max_minutes * 60)
+
+
 def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=None, check=None, thought=None, energy=None,
         selected: list[str] | None = None, cues=None) -> tuple[Decisions, list[str]]:
     """`client=None` = local-only: deterministic cleanup, no Shorts."""
     if client is None:
         dec, warns = build(tr, persona, None, None, energy=energy)
         return dec, warns + ["W_AUTO_LOCAL_ONLY"]
-    if tr.words and tr.words[-1].end > TOPIC_PIPELINE_MIN_SEC:
+    if tr.words and uses_topic_pipeline(tr.words[-1].end, persona):
         from . import topic_pipeline
 
         return topic_pipeline.run(tr, persona, client, cues=cues, progress=progress, check=check, thought=thought, energy=energy)
@@ -904,7 +950,7 @@ def run(tr: Transcript, persona: Persona, client: LlmClient | None, progress=Non
 
 
 def effective(persona: Persona, settings) -> Persona:
-    """The persona with this run's overrides (Setup screen: Shorts range, provider/model) applied."""
+    """The persona with this run's overrides (Setup screen: Shorts range, episode length, provider/model) applied: the ONE object every stage reads."""
     upd: dict = {}
     if settings.shorts is not None:
         try:
@@ -914,6 +960,14 @@ def effective(persona: Persona, settings) -> Persona:
             upd["shorts"] = merged
         except ValidationError as e:
             raise EngineError("E_INVALID_ARGUMENT", details={"field": "shorts", "error": str(e)[:200]}) from None
+    want = getattr(settings, "episode", None)
+    if want is not None:
+        ep = persona.episode
+        lo, hi = ep.min_minutes if want.min_min is None else want.min_min, ep.max_minutes if want.max_min is None else want.max_min
+        if lo > hi:
+            raise EngineError("E_INVALID_ARGUMENT", details={"field": "episode", "error": "min exceeds max"})
+        target = ep.target_minutes if lo < ep.target_minutes < hi else (lo + hi) / 2
+        upd["episode"] = type(ep)(mode=want.mode, min_minutes=lo, target_minutes=target, max_minutes=hi)
     if settings.llm is not None:
         llm = persona.llm.model_copy(update={"provider": settings.llm.provider})
         sub = "gemini" if settings.llm.provider == "gemini" else "anthropic"

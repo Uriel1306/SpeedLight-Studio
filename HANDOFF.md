@@ -7,10 +7,21 @@
 - **M6 Rust code-complete, NOT compiled** (no cargo here). Static guarantees are tested by `backend/tests/unit/test_rust_shell_static.py`. M8 packaging scripts written and unit-tested with a mocked PyInstaller.
 
 ## Multi-Cut Shorts & Episode Compression (2026-12-28, not committed)
-- Auto episodes over 18 min (`auto_edit.TOPIC_PIPELINE_MIN_SEC`) go through `intelligence/topic_pipeline.py`; whole topics are dropped only above 70 min. Shorter clips and More Shorts keep the window pass.
+- Auto episodes over 18 min (`auto_edit.TOPIC_PIPELINE_MIN_SEC`) go through `intelligence/topic_pipeline.py`; whole topics are dropped only above the chosen maximum. Shorter clips and More Shorts keep the window pass.
 - Stage `VERSION`s were not bumped on purpose: ingest would re-transcribe and decide would re-cut old projects. An old project gets the new flow by re-running the AI decisions; missing cue files are made then.
 - Calibration: `persona.continuity` (`scdet_threshold` 10, `same_angle_threshold` 0.12, `snap_window_sec` 1.5), all tested on synthetic video only. Padding = `cleanup.pads`.
 - `quality` means the second-lowest price tier, so it is neon only while hydrogen is not priced above helium.
+
+## Phase-1 pass: lengths, endings, safe submit (2026-12-30, not committed)
+- **Defaults** live only in `models/persona.py`. `gen_schemas.py` also writes `frontend/src/types/generated/decisionDefaults.json`; the UI has no numbers of its own. `RunSettings.shorts/episode` fields: `None` = the persona's value. `cleanup.remove_tangents` is now on by default.
+- **Decide key**: everything in `effective()` + `RunSettings` except `decide.KEY_EXCLUDED_*`, plus `channel_style.cut_stamp(long)` (all guides the cut's prompts read; view counts excluded on purpose). decide `VERSION` 6: every older reviewed cut shows the "outdated" dialog once.
+- **Submit is pinned**: a run from `review` or later keeps the cut's own mode/settings and stops with `E_CUT_OUTDATED` when its inputs changed. `StartJob.accept_outdated_cut` exports it anyway (never on a changed video or an unfinished decide). A cleaned cache only re-extracts audio when the source key is unchanged. `submit_review` marks a finished export `stale` when the edits differ, so a refused run never leaves them looking exported.
+- **Episode**: `macro_drop` aims at the target (inside `[min, max]` a topic marked `keep` is never dropped just for that; above the maximum it still can be), `free_drop` serves `ai_decides`, `uses_topic_pipeline` = over 18 min or above the chosen maximum. The removal cap accepts what fits in 50 % instead of discarding everything.
+- **Shorts**: length = the run's range, 1-10 segments, start trimmed before the ending, punchline last, nothing from dropped topics / removed words. More Shorts (`more_shorts.hunt`) does NOT filter dropped topics yet (Phase 2).
+- **Coherence**: up to 200 joins / 300 blocks / 30 restores, thinned evenly above that.
+- **UI**: `EpisodeLength.tsx` (Setup + New Project), `InputFileInfo.duration_sec` (own `source_durations` event, probed off the dispatcher thread; it carries only lengths, so it cannot undo newer project state), live `shortCoverage` badge with `WarnTip.tsx`, restorable cuts inside a kept topic in `TopicMap.tsx`.
+- **Full pytest run (2026-12-30):** 944 passed, 1 skipped, 5 failed. The same 5 fail on `HEAD` `02448a6`: `test_m3_e2e` VFR (expected file list lacks `Edit_Sheet_HE.txt`), two in `test_m5_e2e` (mock lacks `BoundaryPlan` / `IdeasOut`, then outdated asserts), `test_missing_model_is_a_clean_error` (transcribes anyway), `test_h264_encoder_selection...` (its file passes alone, fails after the integration tests; probably the leftover ffmpeg thread cap).
+- **Not proven by tests:** Hebrew editorial quality, a real 2 h -> 1 h run on live models, the tooltip's place in Tauri at each text size.
 
 ## Manual verification items (not blocking autonomous work)
 - SRT in VLC + Windows player: `backend/scripts/make_player_check.py`, `docs/PLAYER_CHECK.md`.
@@ -268,7 +279,7 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
 - New warning `W_IDEAS_QUOTA` (daily quota) next to `W_IDEAS_SKIPPED` (other failures). Both show on the Review screen. The `generate_titles` command (`titles_ready` event) runs in the job slot; Review shows "צור כותרות" when a finished cut has no ideas.
 
 ## M28 — age-normalised ratings, split cache, coherence pass, block order, Review editing
-- Ratings: `views_per_day = views / max(age_days, 7)` drives `rel_views`, neighbour context and the fixed 1-5 rubric; videos under 7 days are `is_new` and skipped by `unrated()`. Decide cache keys on `channel_style.cut_stamp()` (playbook only); `ideas_stamp()` marks stale ideas (`ideas_stale`, banner + `generate_titles`, no re-cut).
+- Ratings: `views_per_day = views / max(age_days, 7)` drives `rel_views`, neighbour context and the fixed 1-5 rubric; videos under 7 days are `is_new` and skipped by `unrated()`. Decide cache keys on `channel_style.cut_stamp()` (since the Phase-1 pass: every guide the cut's prompts read); `ideas_stamp()` marks stale ideas (`ideas_stale`, banner + `generate_titles`, no re-cut).
 - Prompts: `<priority_rule>` (editor prompt + red lines beat channel context); `contrastive_pack(transcript)` ranks by keyword overlap; `generate_ideas` uses `chapter_digest` + `top_titles` (5 YouTube / 3 TikTok).
 - `auto_edit.coherence_pass` (one call after reduce, 2 sentences either side): restores cuts that break flow (`W_BOUNDARY_SKIPPED` on failure) and proposes `reordered_blocks`/`suggested_order`; export order = `Decisions.ordered_block_ids` from review `order_ids` (chronological default; offset map, captions, video runs and `check_invariants(ordered=True)` handle it).
 - Review: `gaps` (removed stretches, `restore_gaps`), Short `short_edges` (-1/+1 s trims from `start_opts`/`end_opts`), order toggle + arrows, fixed caption overlay; Settings clamps min<=max (`NumberRange clamp`). Shorts now also get a `.ass` (1080x1920, WrapStyle 2, MarginV 260, 56 pt, 2 short lines) via `captions_writer.write_ass`; no `.ass` writer existed before.

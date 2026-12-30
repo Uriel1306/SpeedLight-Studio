@@ -3,7 +3,7 @@
 As everywhere in `intelligence`, the model answers in sentence ids and Python owns every number on the timeline:
  * whole topics are dropped by `cut_priority` until the episode fits, never a sponsor and never below the minimum length,
  * removals inside the kept topics go through `auto_edit.build` (allowed reasons, minimum lengths, laughter guard, removal cap),
- * a reel is 4-10 non-overlapping pieces of ONE topic, 60-90 s of real played time.
+ * a reel is 1-10 non-overlapping pieces of ONE topic that stayed in the episode, as long as the run's own Shorts range, and it ends on its punchline.
 Precedence of guidance: these rules > persona > the stage's platform guide > playbook > library examples.
 """
 from __future__ import annotations
@@ -16,15 +16,18 @@ from pydantic import Field
 from ..core.errors import EngineError
 from ..models.base import Model
 from ..models.persona import Persona
-from ..models.timeline import Decisions, Keep, MarkerDecision, TopicBlock
+from ..models.timeline import Decisions, Keep, MarkerDecision, TopicBlock, gaps_of
 from ..models.transcript import Transcript
 from ..pipeline.cues import Cues
 from . import auto_edit as ae, channel_style, continuity
 
 MIN_TOPIC_SEC, SPLIT_TOPIC_SEC, FALLBACK_TOPIC_SEC = 120.0, 25 * 60.0, 600.0     # shorter: joins its neighbour; longer: split evenly; no usable map
-REEL_MIN_SEC, REEL_MAX_SEC, REEL_TAIL_SEC = 60.0, 90.0, 5.0                       # the tail only lets the last sentence finish
-REEL_SEGMENTS = (4, 10)
-MAX_SEAM_LINES = 80
+REEL_TAIL_SEC = 5.0                                                               # the tail only lets the last sentence finish
+REEL_SEGMENTS = (1, 10)            # one strong continuous story is a reel too
+REEL_FULL = 4                      # up to this many pieces, sentences are trimmed before a whole piece goes
+MAX_SEAM_LINES = 200
+MAX_AI_DROP_FRACTION = 0.5         # `ai_decides`: at least half of the episode stays whatever the model marks
+SAMPLE_CHARS = 2500                # of each topic, for the Episode Cutter
 
 
 # ------------------------------------------------------------------------------------------------ LLM contracts
@@ -86,7 +89,7 @@ MAP_SYSTEM = ("אתה עורך ראשי של פודקאסט בעברית. קיב
               "חלק את הפרק כולו לבלוקים רציפים לפי נושא, בגבולות טבעיים של השיחה: 8-18 בלוקים, כל אחד 5-15 דקות (בפרק קצר: פחות בלוקים). החזר JSON בלבד: "
               "topics = לפי הסדר {from_id (המשפט הראשון של הנושא), topic (כותרת קצרה בעברית), summary_he (משפט או שניים), value_score 0-10 (ערך לצופה), is_sponsor (true רק כשכל הבלוק חסות)}; "
               "sponsors = טווחי משפטים מדויקים של קריאות חסות {from_id,to_id,name}. השתמש רק במזהים מהתמלול.")
-CUT_SYSTEM = ("אתה עורך ראשי של פרק יוטיוב. קיבלת מפת נושאים של פרק ארוך מדי. החזר JSON בלבד: blocks = לכל בלוק {id, action: keep או drop, "
+CUT_SYSTEM = ("אתה עורך ראשי של פרק יוטיוב. קיבלת מפת נושאים של פרק ארוך. החזר JSON בלבד: blocks = לכל בלוק {id, action: keep או drop, "
               "cut_priority 1-10 (10 = הראשון להסרה), drop_reason (משפט קצר בעברית)}. נושאים מוסרים רק בשלמותם. העדף להסיר חזרות, לוגיסטיקה ונושאים חלשים, "
               "ושמור על הנושאים החזקים ועל רצף הגיוני. לעולם אל תסיר חסות.")
 CLEAN_SYSTEM = ("אתה עורך וידאו מנוסה לפודקאסט בעברית. קיבלת נושא אחד מתוך פרק. שמור הכול כברירת מחדל (כימיה, בדיחות, צחוק, תגובות). "
@@ -94,8 +97,11 @@ CLEAN_SYSTEM = ("אתה עורך וידאו מנוסה לפודקאסט בעבר
                 "long_dead_air (שתיקה מעל 4.5 שניות שאינה צחוק), major_stutter_retake (התחלה מחדש של 2.5 שניות ומעלה), sponsor_mistake (טייק פגום של פרסומת). "
                 "רגע גבולי: borderline_small_talk (יסומן לבדיקה ולא יוסר). השתמש רק במזהים שקיבלת.")
 TANGENT_ASK = " הפרק עדיין ארוך מהיעד: סמן גם סטיות שלמות מהנושא ב-dry_small_talk, בלי לשבור משפט או פאנץ׳."
-REEL_SYSTEM = ("אתה עורך רילס/טיקטוק. מנושא אחד בפודקאסט הרכב רילס אחד מודבק מ-4 עד 10 קטעים קצרים, 60-90 שניות בסך הכול. "
-               "החזר JSON בלבד: segments = לפי סדר ההשמעה {from_id,to_id,role}: hook (המשפט החזק ביותר, מותר לקחת אותו מהמשך הנושא), setup, escalation, punchline בסוף; "
+INTRO_ASK = (" זה תחילת הפרק: סמן ב-dry_small_talk לוגיסטיקה, בדיקות סאונד ופטפוט חימום שלפני הנושא האמיתי הראשון. "
+             "השאר את ברכת הפתיחה הקצרה של המגישים ואת הצגת הפרק.")
+FREE_LENGTH = (" אין יעד אורך לפרק הזה, גם אם מופיע אורך בהנחיות: סמן drop רק נושא שבאמת לא מוסיף לצופה, וכל השאר keep. מותר לא להסיר כלום.")
+REEL_SYSTEM = ("אתה עורך רילס/טיקטוק. מנושא אחד בפודקאסט הרכב רילס אחד מ-{pieces} קטעים, {seconds} שניות בסך הכול. סיפור רציף וחזק עדיף כקטע אחד או שניים; הדבק עוד קטעים רק כשזה מחזק אותו. "
+               "החזר JSON בלבד: segments = לפי סדר ההשמעה {from_id,to_id,role}: hook (המשפט החזק ביותר, מותר לקחת אותו מהמשך הנושא), setup, escalation, punchline תמיד אחרון, שלם ועם התגובה אליו; "
                "title_he, virality 0-100, hook, hook_quote_he (משפט הפתיחה המדויק), why_he, archetype (story|hot_take|dilemma|banter). "
                "בלי חפיפה בין קטעים, משפטים שלמים בלבד, וכל קטע מובן אחרי הקודם לו. השתמש רק במזהים שקיבלת.")
 SEAM_SYSTEM = ("אתה בודק רצף. לכל חיבור קיבלת את הטקסט לפני החיתוך ואחריו. החזר JSON בלבד: flags = רק חיבורים בעייתיים "
@@ -131,8 +137,18 @@ def _ask(client, tier: str, system: str, user: str, schema):
     return client.generate(system, user, schema)
 
 
-def _lines(tr: Transcript, w0: int, w1: int) -> str:
-    return ae.transcript_block(tr.model_copy(update={"sentences": [s for s in tr.sentences if w0 <= s.w0 - 1 and s.w1 - 1 <= w1]}))
+def _lines(tr: Transcript, w0: int, w1: int, blocked: set[int] = frozenset()) -> str:
+    return ae.transcript_block(tr.model_copy(update={"sentences": [s for s in tr.sentences if w0 <= s.w0 - 1 and s.w1 - 1 <= w1 and not blocked.issuperset(range(s.w0 - 1, s.w1))]}))
+
+
+def sample_sentences(texts: list[str], budget: int = SAMPLE_CHARS) -> str:
+    """As many whole sentences as fit in `budget` characters, evenly spread over the topic, always with its first and last one."""
+    for n in range(len(texts), 1, -1):
+        picked = ae.spread(texts, n)
+        if sum(map(len, picked)) + 3 * (n - 1) <= budget:
+            return " … ".join(picked)
+    ends = texts if len(texts) < 2 else [texts[0], texts[-1]]              # sentences longer than the whole budget (a transcript without punctuation)
+    return " … ".join(x[:budget // 2] for x in ends)
 
 
 # ------------------------------------------------------------------------------------------------ 1. topic map
@@ -222,7 +238,8 @@ def _best_drop(order: list[TopicBlock], sec: dict[str, float], least: float, mos
 def macro_drop(blocks: list[TopicBlock], verdicts: list[CutVerdict], lo: float, target: float, hi: float, played: dict[str, float] | None = None) -> list[TopicBlock]:
     """Pure (seconds). Whole non-sponsor blocks go, highest `cut_priority` first, until the total is at most `hi`; a drop that would land under
     `lo` is skipped; when that gets stuck above `hi`, the cheapest combination that does fit is taken. `played` = seconds per block id after the
-    automatic cleanup (default: the raw length). Then blocks the model marked `drop` may still go while the total stays at `target` or more."""
+    automatic cleanup (default: the raw length). Then, in the same order, a block still goes when that brings the total closer to `target` (never
+    under `lo`), except one the model marked `keep`: inside the range the target alone never removes it. An episode already at or under `hi` is left alone."""
     by = {v.id: v for v in verdicts}
     blocks = [b.model_copy(update={"cut_priority": by[b.id].cut_priority, "drop_reason": ""}) if b.id in by and not b.is_sponsor else b for b in blocks]
     sec = {b.id: (played or {}).get(b.id, b.end - b.start) for b in blocks}
@@ -237,13 +254,33 @@ def macro_drop(blocks: list[TopicBlock], verdicts: list[CutVerdict], lo: float, 
             total -= sec[b.id]
     if total > hi and (combo := _best_drop(order, sec, full - hi, full - lo)):
         gone, total = combo, full - sum(sec[i] for i in combo)
-    if gone:
+    if gone and total <= hi:
         for b in order:
-            if b.id not in gone and b.id in by and by[b.id].action == "drop" and total - sec[b.id] >= target:
+            left = total - sec[b.id]
+            if b.id in by and by[b.id].action == "keep":
+                continue
+            if b.id not in gone and left >= lo and abs(left - target) < abs(total - target):
                 gone.add(b.id)
-                total -= sec[b.id]
-    return [b.model_copy(update={"dropped": True, "drop_reason": (by[b.id].drop_reason if b.id in by else "")[:200] or "הוסר כדי להגיע לאורך היעד"})
+                total = left
+    return _dropped(blocks, gone, by, "הוסר כדי להגיע לאורך היעד")
+
+
+def _dropped(blocks: list[TopicBlock], gone: set[str], by: dict[str, CutVerdict], why: str) -> list[TopicBlock]:
+    return [b.model_copy(update={"dropped": True, "drop_reason": (by[b.id].drop_reason if b.id in by else "")[:200] or why})
             if b.id in gone else b for b in blocks]
+
+
+def free_drop(blocks: list[TopicBlock], verdicts: list[CutVerdict], played: dict[str, float]) -> list[TopicBlock]:
+    """`ai_decides`: only the topics the model itself marked go, most droppable first; never a sponsor, and at least half of the episode stays."""
+    by = {v.id: v for v in verdicts}
+    blocks = [b.model_copy(update={"cut_priority": by[b.id].cut_priority, "drop_reason": ""}) if b.id in by and not b.is_sponsor else b for b in blocks]
+    full = total = sum(played.values())
+    gone: set[str] = set()
+    for b in sorted((b for b in blocks if not b.is_sponsor and b.id in by and by[b.id].action == "drop"), key=lambda b: (-b.cut_priority, b.value_score, b.start)):
+        if total - played[b.id] >= full * (1 - MAX_AI_DROP_FRACTION):
+            gone.add(b.id)
+            total -= played[b.id]
+    return _dropped(blocks, gone, by, "ה-AI בחר להסיר את הנושא")
 
 
 def kept_sec(tr: Transcript, keeps: list[Keep]) -> float:
@@ -267,10 +304,11 @@ def split_keeps(dec: Decisions) -> Decisions:
 
 def cut_episode(tr: Transcript, persona: Persona, client, blocks: list[TopicBlock], shield: list[tuple[int, int]], summaries: dict[str, str],
                 energy=None, check=None, thought=None) -> tuple[Decisions, list[str]]:
-    """Macro (whole topics, only above `max_minutes`), then one cleanup call per kept topic through the gates of `auto_edit.build`."""
+    """Macro (whole topics: above `max_minutes` toward the target, or what the model marks in `ai_decides`), then one cleanup call per kept topic through the gates of `auto_edit.build`."""
     ep = persona.episode
     lo, target, hi = ep.min_minutes * 60, ep.target_minutes * 60, ep.max_minutes * 60
-    long_ep = _sec(tr, 0, len(tr.words) - 1) > hi
+    free = ep.mode == "ai_decides"
+    long_ep = not free and _sec(tr, 0, len(tr.words) - 1) > hi
     guide = "\n\n" + persona_slice(persona, "episode") + _with_guide("episode")
     sponsors: list[ae.SponsorOut] = []                                      # one entry per unbroken read
     prev = None
@@ -289,23 +327,24 @@ def cut_episode(tr: Transcript, persona: Persona, client, blocks: list[TopicBloc
         d = split_keeps(d.model_copy(update={"topic_map": blocks}))
         return d, w, kept_sec(tr, d.keeps)
     played: dict[str, float] = {}
-    if long_ep:                                                            # budget with what will play: long silences go anyway
+    if long_ep or free:                                                    # budget with what will play: long silences go anyway
         base = make(persona, blocks, [])[0].keeps
         played = {b.id: kept_sec(tr, [k for k in base if b.w_start <= k.w_start <= b.w_end]) for b in blocks}
-    if long_ep and sum(played.values()) > hi:
+    if free or (long_ep and sum(played.values()) > hi):
         rows = []
         for b in blocks:
             texts = [s.text for s in tr.sentences if b.w_start <= s.w0 - 1 <= b.w_end]
-            sample = " … ".join(texts[:: max(1, len(texts) // 8)])[:700]
             rows.append(f"{b.id} [{ae.mmss(b.start)}-{ae.mmss(b.end)}] {(b.end - b.start) / 60:.1f} דק׳ ערך={b.value_score:g}{' [חסות: לא להסיר]' if b.is_sponsor else ''} "
-                        f"{b.topic}: {summaries.get(b.id, '')}\n  מדגם: {sample}")
-        v = _ask(client, "quality", CUT_SYSTEM + f" היעד: {ep.min_minutes:g}-{ep.max_minutes:g} דקות, רצוי {ep.target_minutes:g}." + guide, "\n".join(rows), EpisodeCut)
-        blocks = macro_drop(blocks, v.blocks, lo, target, hi, played)
+                        f"{b.topic}: {summaries.get(b.id, '')}\n  מדגם: {sample_sentences(texts)}")
+        length = FREE_LENGTH if free else f" היעד: {ep.min_minutes:g}-{ep.max_minutes:g} דקות, רצוי {ep.target_minutes:g}. {ae.LENGTH_RULE}"
+        v = _ask(client, "quality", CUT_SYSTEM + length + guide, "\n".join(rows), EpisodeCut)
+        blocks = free_drop(blocks, v.blocks, played) if free else macro_drop(blocks, v.blocks, lo, target, hi, played)
     over = long_ep and sum(played[b.id] for b in blocks if not b.dropped) > hi
     kept = [b for b in blocks if not b.dropped]
     ranges = ae.sentence_ranges(tr)
     removals: list[ae.Removal] = []
     bad = 0
+    opening = next((b.id for b in kept if not b.is_sponsor), None)
     for n, b in enumerate(kept, 1):
         if b.is_sponsor:
             continue
@@ -313,7 +352,7 @@ def cut_episode(tr: Transcript, persona: Persona, client, blocks: list[TopicBloc
             check()
         if thought:
             thought(f"מנקה נושא {n}/{len(kept)}: {b.topic}")
-        for r in _ask(client, "quality", CLEAN_SYSTEM + (TANGENT_ASK if over else "") + guide, f"נושא: {b.topic}\n{_lines(tr, b.w_start, b.w_end)}", TopicCleanup).removals:
+        for r in _ask(client, "quality", CLEAN_SYSTEM + (INTRO_ASK if b.id == opening else "") + (TANGENT_ASK if over else "") + guide, f"נושא: {b.topic}\n{_lines(tr, b.w_start, b.w_end)}", TopicCleanup).removals:
             x, y = ranges.get(r.from_id), ranges.get(r.to_id)
             if x and y and b.w_start <= x[0] <= y[1] <= b.w_end:
                 removals.append(r)
@@ -345,43 +384,55 @@ def cut_episode(tr: Transcript, persona: Persona, client, blocks: list[TopicBloc
 
 # ------------------------------------------------------------------------------------------------ 3. reels
 def reel_bounds(persona: Persona) -> tuple[float, float]:
-    """60-90 s; the user's own range may only narrow it."""
-    lo, hi = max(REEL_MIN_SEC, persona.shorts.min_duration_sec), min(REEL_MAX_SEC, persona.shorts.max_duration_sec)
-    return (lo, hi) if hi - lo >= 10 else (REEL_MIN_SEC, REEL_MAX_SEC)
+    """The run's own Short length (Setup over persona, see `auto_edit.effective`)."""
+    return float(persona.shorts.min_duration_sec), float(persona.shorts.max_duration_sec)
 
 
 def assemble_reel(tr: Transcript, plan: ReelPlan, block: TopicBlock, shield: list[tuple[int, int]], fillers: set[int],
-                  persona: Persona) -> tuple[dict | None, str]:
-    """Pure: one model plan -> a Short dict with `segments` in playback order, or (None, reject reason)."""
+                  persona: Persona, blocked: set[int] = frozenset()) -> tuple[dict | None, str]:
+    """Pure: one model plan -> a Short dict with `segments` in playback order, or (None, reject reason). `blocked` = words the episode removed:
+    they never play. The last piece is the punchline: it is placed last, its end is never trimmed and nothing is added after it."""
     S = tr.sentences
     idx = {s.id: j for j, s in enumerate(S)}
-    free = {j for j, s in enumerate(S) if block.w_start <= s.w0 - 1 and s.w1 - 1 <= block.w_end and not any(a <= s.w1 - 1 and s.w0 - 1 <= b for a, b in shield)}
-    segs: list[list] = []                                                  # [first sentence, last sentence, role]
-    for o in plan.segments:
-        a, b = idx.get(o.from_id), idx.get(o.to_id)
-        if a is None or b is None or a > b:
-            continue
-        a = next((j for j in range(a, b + 1) if j in free), None)          # overlaps an earlier piece / a sponsor: keep the first free run
-        if a is None:
-            continue
-        end = next((j - 1 for j in range(a, b + 1) if j not in free), b)
-        segs.append([a, end, o.role])
-        free -= set(range(a, end + 1))
-    h = next((i for i, s in enumerate(segs) if s[2] == "hook"), None)
+    silent = fillers | blocked
+    free = {j for j, s in enumerate(S) if block.w_start <= s.w0 - 1 and s.w1 - 1 <= block.w_end and not any(a <= s.w1 - 1 and s.w0 - 1 <= b for a, b in shield)
+            and not blocked.issuperset(range(s.w0 - 1, s.w1))}
+    asked = [[idx[o.from_id], idx[o.to_id], o.role] for o in plan.segments if o.from_id in idx and o.to_id in idx and idx[o.from_id] <= idx[o.to_id]]
+    h = next((i for i, s in enumerate(asked) if s[2] == "hook"), None)
     if h:
-        segs.insert(0, segs.pop(h))
-    elif h is None and segs:
-        segs[0][2] = "hook"
+        asked.insert(0, asked.pop(h))
+    if (p := next((i for i in range(len(asked) - 1, -1, -1) if asked[i][2] == "punchline"), None)) is not None:
+        asked.append(asked.pop(p))
+    if h is None and asked:
+        asked[0][2] = "hook"
+    first = asked[0][0] if asked else None                                 # the sentence the model's quote belongs to
+    segs: list[list] = []                                                  # [first sentence, last sentence, role]
+    for n in [len(asked) - 1, *range(len(asked) - 1)] if asked else []:    # the ending claims its sentences first, then the others in order
+        a, b, role = asked[n]
+        want = [j for j in range(a, b + 1) if j in free]
+        if not want:                                                       # taken by an earlier piece / a sponsor / removed from the episode
+            segs.append([])
+            continue
+        open_ = lambda j: j in free or blocked.issuperset(range(S[j].w0 - 1, S[j].w1))  # noqa: E731 - a removed sentence is skipped over, as in the episode
+        if n == len(asked) - 1:                                            # the ending keeps its last run, every other piece its first one
+            b = want[-1]
+            a = next((j + 1 for j in range(b, a - 1, -1) if not open_(j)), a)
+        else:
+            a = want[0]
+            b = next((j - 1 for j in range(a, b + 1) if not open_(j)), b)
+        segs.append([a, b, role])
+        free -= set(range(a, b + 1))
+    segs = [s for s in [*segs[1:], *segs[:1]] if s]
     max_gap = persona.cleanup.max_silence_ms / 1000
 
     def pieces(s: list) -> list[tuple[int, int]]:
-        return ae.to_keeps(tr, fillers, max_gap, S[s[0]].w0 - 1, S[s[1]].w1 - 1)
+        return ae.to_keeps(tr, silent, max_gap, S[s[0]].w0 - 1, S[s[1]].w1 - 1)
 
     def dur(ss: list[list]) -> float:
         return sum(continuity.out_time(tr, y, persona) - continuity.in_time(tr, x, persona) for s in ss for x, y in pieces(s))
 
     def drop_middle() -> bool:
-        mid = [i for i, s in enumerate(segs) if s[2] in ("escalation", "setup") and 0 < i < len(segs) - 1]
+        mid = [i for i in range(1, len(segs) - 1)]
         if not mid:
             return False
         s = segs.pop(min(mid, key=lambda i: (segs[i][2] == "setup", dur([segs[i]]))))
@@ -391,22 +442,31 @@ def assemble_reel(tr: Transcript, plan: ReelPlan, block: TopicBlock, shield: lis
     while len(segs) > REEL_SEGMENTS[1] and drop_middle():
         pass
     lo, hi = reel_bounds(persona)
-    while dur(segs) > hi:                                                  # too long: last sentence of the longest middle piece, then whole pieces, then any tail
-        longish = [i for i, s in enumerate(segs) if s[1] > s[0]]
-        mid = [i for i in longish if 0 < i < len(segs) - 1] or ([] if len(segs) > REEL_SEGMENTS[0] else longish)
-        if mid:
-            i = max(mid, key=lambda i: dur([segs[i]]))
-            trial = [*segs[:i], [segs[i][0], segs[i][1] - 1, segs[i][2]], *segs[i + 1:]]
-            if dur(trial) < lo:
-                break
-            free.add(segs[i][1])
-            segs = trial
-        elif len(segs) <= REEL_SEGMENTS[0] or not drop_middle():
-            break
-    while dur(segs) < lo:                                                  # too short: the shortest piece that can grow takes the next (else previous) sentence
+
+    def shorter() -> bool:
+        """One sentence less, without falling under the minimum: the longest middle piece's tail, then the hook's tail, then the START of the ending."""
+        middle = sorted((i for i in range(1, len(segs) - 1) if segs[i][1] > segs[i][0]), key=lambda i: -dur([segs[i]]))
+        if middle or len(segs) <= REEL_FULL:
+            ends = [0] if len(segs) > 1 else []
+            for i in [*middle, *ends, len(segs) - 1]:
+                a, b, role = segs[i]
+                if a == b:
+                    continue
+                at_start = i == len(segs) - 1
+                trial = [*segs[:i], [a + 1, b, role] if at_start else [a, b - 1, role], *segs[i + 1:]]
+                if dur(trial) >= lo and pieces(trial[i]):
+                    free.add(a if at_start else b)
+                    segs[:] = trial
+                    return True
+        mid = range(1, len(segs) - 1)
+        return any(dur([*segs[:i], *segs[i + 1:]]) >= lo for i in mid) and drop_middle()
+    while segs and dur(segs) > hi and shorter():
+        pass
+    while segs and dur(segs) < lo:                                         # too short: the shortest piece that can grow takes the next (else previous) sentence
         for i in sorted(range(len(segs)), key=lambda i: dur([segs[i]])):
             a, b, role = segs[i]
-            grown = next((g for j, g in ((b + 1, [a, b + 1, role]), (a - 1, [a - 1, b, role])) if j in free and dur([*segs[:i], g, *segs[i + 1:]]) <= hi + REEL_TAIL_SEC), None)
+            ways = [(a - 1, [a - 1, b, role])] if i == len(segs) - 1 else [(b + 1, [a, b + 1, role]), (a - 1, [a - 1, b, role])]      # nothing plays after the punchline
+            grown = next((g for j, g in ways if j in free and dur([*segs[:i], g, *segs[i + 1:]]) <= hi + REEL_TAIL_SEC), None)
             if grown:
                 free -= set(range(grown[0], grown[1] + 1))
                 segs[i] = grown
@@ -418,11 +478,14 @@ def assemble_reel(tr: Transcript, plan: ReelPlan, block: TopicBlock, shield: lis
         return None, "reel_segments"
     if not lo <= dur(segs) <= hi + REEL_TAIL_SEC:
         return None, "too_short" if dur(segs) < lo else "cannot_fit_max_duration"
+    if len(segs) > 1:
+        segs[0][2] = "hook"                                                # the planned hook was taken by the ending / removed: what opens now is the hook
     out = []
     for s in segs:
         kp = pieces(s)
         out.append({"role": s[2], "keeps": [list(x) for x in kp], "w_start": kp[0][0], "w_end": kp[-1][1], "snap_in": None, "snap_out": None, "angle_tag": ""})
-    short = {"virality": plan.virality, "title_he": " ".join(plan.title_he.split())[:80] or block.topic[:80], "archetype": plan.archetype, "hook_quote_he": plan.hook_quote_he,
+    quote = plan.hook_quote_he if segs[0][0] == first else S[segs[0][0]].text      # the opening moved: quote what really plays first
+    short = {"virality": plan.virality, "title_he": " ".join(plan.title_he.split())[:80] or block.topic[:80], "archetype": plan.archetype, "hook_quote_he": quote,
              "fit": "in_range", "segments": out, "markers": [], "topic_id": block.id,
              "rationale": {"hook": plan.hook, "why_he": plan.why_he, "trimmed_fillers": sum(1 for s in out for i in range(s["w_start"], s["w_end"] + 1) if i in fillers),
                            "trimmed_pauses": sum(len(s["keeps"]) - 1 for s in out), "fit": "in_range", "flagged_below_floor": plan.virality < persona.shorts.quality_floor}}
@@ -453,8 +516,8 @@ def _refresh(tr: Transcript, short: dict, persona: Persona) -> dict:
             "w_end": max(s["w_end"] for s in segs), "keeps": [k for s in segs for k in s["keeps"]], "play_sec": float(play), "duration_sec": f"{play.numerator}/{play.denominator}"}
 
 
-def check_reel_seams(tr: Transcript, short: dict, block: TopicBlock, shield: list[tuple[int, int]], persona: Persona, cues: Cues) -> dict:
-    """Snap or mark every visible cut of a reel; a snap never breaks the overlap, sponsor, topic or length rules."""
+def check_reel_seams(tr: Transcript, short: dict, block: TopicBlock, shield: list[tuple[int, int]], persona: Persona, cues: Cues, blocked: set[int] = frozenset()) -> dict:
+    """Snap or mark every visible cut of a reel; a snap never breaks the overlap, sponsor, topic, length or removed-from-the-episode rules."""
     segs = [dict(s) for s in short["segments"]]
     lo, hi = reel_bounds(persona)
     markers: list[dict] = []
@@ -472,6 +535,8 @@ def check_reel_seams(tr: Transcript, short: dict, block: TopicBlock, shield: lis
             if in_w > y:
                 return None
             b["keeps"], b["w_start"] = [[in_w, y], *b["keeps"][1:]], in_w
+        if blocked and any(i in blocked for s in (a, b) for x, y in s["keeps"] for i in range(x, y + 1)):
+            return None
         by = sorted((s["w_start"], s["w_end"]) for s in ss)
         if any(q[0] <= p[1] for p, q in zip(by, by[1:])) or by[0][0] < block.w_start or by[-1][1] > block.w_end:
             return None
@@ -497,15 +562,18 @@ def check_reel_seams(tr: Transcript, short: dict, block: TopicBlock, shield: lis
 
 
 def make_reels(tr: Transcript, persona: Persona, client, blocks: list[TopicBlock], shield: list[tuple[int, int]], cues: Cues, check=None,
-               thought=None) -> tuple[list[dict], list[dict], list[str]]:
+               thought=None, removed: set[int] = frozenset()) -> tuple[list[dict], list[dict], list[str]]:
+    """`removed` = the words the final cut took out; unless `allow_from_dropped`, neither they nor a dropped topic ever reach a Short."""
     sp = persona.shorts
+    blocked = frozenset() if sp.allow_from_dropped else removed
     if sp.max_count <= 0:
         return [], [], []
     protected = {i for a, b in shield for i in range(a, b + 1)}
     fillers = ae.cleanup_removals(tr, persona, protected) if sp.apply_cleanup else set()
     ex = reel_examples(persona)
-    system = REEL_SYSTEM + "\n\n" + persona_slice(persona, "reel") + _with_guide("reel") + (f"\n\nדוגמאות מהספרייה:\n{ex}" if ex else "")
-    cands = sorted((b for b in blocks if not b.is_sponsor and b.end - b.start >= 2 * REEL_MIN_SEC), key=lambda b: (-b.value_score, b.start))[: sp.max_count + 2]
+    lo, hi = reel_bounds(persona)
+    system = REEL_SYSTEM.replace("{pieces}", f"{REEL_SEGMENTS[0]} עד {REEL_SEGMENTS[1]}").replace("{seconds}", f"{lo:g}-{hi:g}") + "\n\n" + persona_slice(persona, "reel") + _with_guide("reel") + (f"\n\nדוגמאות מהספרייה:\n{ex}" if ex else "")
+    cands = sorted((b for b in blocks if not b.is_sponsor and (sp.allow_from_dropped or not b.dropped) and b.end - b.start >= 2 * lo), key=lambda b: (-b.value_score, b.start))[: sp.max_count + 2]
     made: list[dict] = []
     rejected: list[dict] = []
     for b in cands:
@@ -516,12 +584,12 @@ def make_reels(tr: Transcript, persona: Persona, client, blocks: list[TopicBlock
         if thought:
             thought(f"מרכיב רילס מהנושא: {b.topic}")
         loud = ", ".join(ae.mmss(x["start"]) for x in cues.peaks.get("laughter", []) if b.start <= x["start"] <= b.end)[:400]
-        plan = _ask(client, "quality", system, f"נושא: {b.topic}\nשיאי צחוק/עוצמה: {loud or '(אין)'}\n{_lines(tr, b.w_start, b.w_end)}", ReelPlan)
-        reel, why = assemble_reel(tr, plan, b, shield, fillers, persona)
+        plan = _ask(client, "quality", system, f"נושא: {b.topic}\nשיאי צחוק/עוצמה: {loud or '(אין)'}\n{_lines(tr, b.w_start, b.w_end, blocked)}", ReelPlan)
+        reel, why = assemble_reel(tr, plan, b, shield, fillers, persona, blocked)
         if reel is None:
             rejected.append({"title_he": plan.title_he or b.topic, "virality": plan.virality, "reason": why})
         else:
-            made.append(check_reel_seams(tr, reel, b, shield, persona, cues))
+            made.append(check_reel_seams(tr, reel, b, shield, persona, cues, blocked))
     made.sort(key=lambda s: -s["virality"])
     good = [s for n, s in enumerate(made) if s["virality"] >= sp.quality_floor or (sp.fill_policy == "fill_flagged" and n < sp.min_count)]
     rejected += [{"title_he": s["title_he"], "virality": s["virality"], "reason": "below_floor"} for s in made if s not in good]
@@ -569,7 +637,7 @@ def narrative_check(tr: Transcript, dec: Decisions, client) -> tuple[list[dict],
             seams[a.id] = (a.w_end, b.w_start, "episode")
     if not seams:
         return [], []
-    lines = [f"{k}: לפני: {text(o - 24, o)} || אחרי: {text(i, i + 24)}" for k, (o, i, _) in list(seams.items())[:MAX_SEAM_LINES]]
+    lines = [f"{k}: לפני: {text(o - 24, o)} || אחרי: {text(i, i + 24)}" for k, (o, i, _) in ae.spread(list(seams.items()), MAX_SEAM_LINES)]
     try:
         rep = _ask(client, "paid_economy", SEAM_SYSTEM, "\n".join(lines), SeamReport)
     except EngineError as e:
@@ -593,7 +661,7 @@ def run(tr: Transcript, persona: Persona, client, *, cues: Cues | None = None, p
     dec, w = cut_episode(tr, persona, client, blocks, shield, summaries, energy, check, thought)
     warns += w
     step(0.5)
-    before, hi = dec, persona.episode.max_minutes * 60
+    before, hi = dec, float("inf") if persona.episode.mode == "ai_decides" else persona.episode.max_minutes * 60      # no length limit, no length warnings
     dec, w = ae.coherence_pass(tr, dec, persona, client, check)
     if kept_sec(tr, dec.keeps) > hi >= kept_sec(tr, before.keeps):         # its restored joins may not undo the length limit
         dec = dec.model_copy(update={"keeps": before.keeps, "reordered_blocks": [], "suggested_order": [],
@@ -605,7 +673,8 @@ def run(tr: Transcript, persona: Persona, client, *, cues: Cues | None = None, p
         warns = [x for x in warns if x not in ("W_EPISODE_UNDER_MIN", "W_EPISODE_OVER_TARGET")]
         warns += ["W_EPISODE_UNDER_MIN"] if total < persona.episode.min_minutes * 60 else ["W_EPISODE_OVER_TARGET"] if total > hi else []
     step(0.6)
-    shorts, rejected, w = make_reels(tr, persona, client, dec.topic_map, shield, cues, check, thought)
+    shorts, rejected, w = make_reels(tr, persona, client, dec.topic_map, shield, cues, check, thought,
+                                    {i for g in gaps_of(dec, len(tr.words)) for i in range(g["w_start"], g["w_end"] + 1)})
     warns += w
     dec = dec.model_copy(update={"shorts": shorts, "rejected_shorts": rejected})
     step(0.9)

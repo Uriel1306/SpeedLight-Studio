@@ -367,8 +367,16 @@ class Engine:
         self.emit("project_meta", re=c.id, meta=meta.model_dump(mode="json"))
 
     def on_scan_project(self, c: m.ScanProject) -> None:
-        s: ProjectSummary = projects.summarize(self._project(c.project_dir))
+        pdir = self._project(c.project_dir)
+        s: ProjectSummary = projects.summarize(pdir)
         self.emit("project_scan", re=c.id, summary=s.model_dump(mode="json"))
+
+        def work() -> None:                                  # the source length follows in its own event, only when a video was not measured before
+            if found := projects.probe_durations(pdir, s.inputs):
+                self.emit("source_durations", re=c.id, project_dir=s.dir, inputs=[i.model_dump(mode="json") for i in found])
+        work.cmd_id = c.id                                                              # type: ignore[attr-defined]
+        if any(i.kind == "video" and i.settled and i.duration_sec is None for i in s.inputs):
+            self._in_thread("probe_duration", work)
 
     def on_clean_project_cache(self, c: m.CleanProjectCache) -> None:
         pdir = self._project(c.project_dir)
@@ -1306,7 +1314,7 @@ class Engine:
             def work() -> None:
                 try:
                     jobs.execute_job(pdir, job_id=job_id, cancel=token, mode=c.mode, settings=c.settings,
-                                     until=c.until_stage, from_stage=c.from_stage, force=c.force, fresh_ai=c.fresh_ai, keys=self._client_keys(),
+                                     until=c.until_stage, from_stage=c.from_stage, force=c.force, fresh_ai=c.fresh_ai, accept_outdated_cut=c.accept_outdated_cut, keys=self._client_keys(),
                                      emit=lambda t, **kw: self.emit(t, job=job_id, re=c.id, **kw))
                 finally:
                     lock.release()
@@ -1463,7 +1471,12 @@ class Engine:
             raise EngineError("E_INVALID_ARGUMENT", "הרצת ה-AI האחרונה לא הושלמה. יש להריץ מחדש את החלטות ה-AI לפני הייצוא", details={"reason": "decide_not_done"})
         rel = state.stages["transcribe"].artifacts.get("transcript")
         n_words = len(Transcript.model_validate_json(projects.resolve_path(pdir, rel).read_text(encoding="utf-8")).words) if rel else None
-        review_data.write_overrides(projects.studio(pdir), c.review, self._decisions(pdir), state.stages["decide"].cache_key, n_words)
+        studio, key = projects.studio(pdir), state.stages["decide"].cache_key
+        before = review_data.read_overrides(studio, key)
+        review_data.write_overrides(studio, c.review, self._decisions(pdir), key, n_words)
+        if state.stages["export"].status == "done" and review_data.read_overrides(studio, key) != before:
+            state.stages["export"].status = "stale"           # the files on disk no longer show these edits, also when the export run is refused or never starts
+            projects.save_state(pdir, state)
         self.ack(c)
 
     def on_preview_request(self, c: m.PreviewRequest) -> None:

@@ -43,12 +43,13 @@ interface UiState {
   jobChoices: SetupChoices | null;
   pausedForReview: boolean;     // the run stops after `decide` so a human can review before optimize/export
   launch: Launch | null;
+  outdatedCut: { dir: string; canAccept: boolean; reason?: string } | null;      // the engine refused to export a reviewed cut whose inputs changed: the editor chooses
 }
 
 export type Store = AppData & UiState;
 
 const uiDefaults = (): UiState => ({ screen: "hub", currentDir: null, choices: DEFAULT_CHOICES, inheritedFrom: null, setupLoadedFor: null, submitting: false,
-  previewReq: null, jobDir: null, jobPausedForReview: false, jobChoices: null, pausedForReview: false, launch: null });
+  previewReq: null, jobDir: null, jobPausedForReview: false, jobChoices: null, pausedForReview: false, launch: null, outdatedCut: null });
 
 export const useApp = create<Store>(() => ({ ...initialData(), ...uiDefaults() }));
 
@@ -117,6 +118,8 @@ export const nav = {
 export type ReviewEdges = Record<string, { start?: number; end?: number }>;
 
 let lastFromStage: string | undefined;
+let acceptedDir: string | null = null;      // the last export run was an accepted outdated cut of this project (its retry must not ask again)
+let submittedWhilePaused = false;      // where Review stood when the export was sent: restored if the engine refuses it
 
 /** The sidecar may still be starting when the app boots: retry a refused send every 0.5 s for up to 5 s, silently, before giving up. */
 async function sendWithRetry(msg: object, totalMs = 5000): Promise<void> {
@@ -422,7 +425,7 @@ export const actions = {
   /** Human edits from Review: engine stores them in review.json, then optimize+export re-run from the saved decisions. */
   async submitReview(dropKeeps: string[], dropShorts: string[], edges: ReviewEdges = {}, shortTitles: Record<string, string> = {},
                      extra: { restore_gaps?: string[]; short_edges?: Record<string, { start?: number; end?: number }>; order_ids?: string[] } = {}): Promise<void> {
-    const { currentDir, choices, submitting } = get();
+    const { currentDir, submitting } = get();
     if (!currentDir || submitting) return;
     set({ submitting: true });
     try {
@@ -432,15 +435,25 @@ export const actions = {
       set({ submitting: false, lastError: lastErrorOf(err) });
       return;
     }
+    submittedWhilePaused = get().pausedForReview;
+    await actions.exportReviewed();
+  },
+  /** Render the reviewed cut. `acceptOutdated` = the editor's explicit "export it as it is" after E_CUT_OUTDATED. The engine keeps the settings the cut was made with. */
+  async exportReviewed(acceptOutdated = false): Promise<void> {
+    const { currentDir, choices } = get();
+    if (!currentDir) return;
     const id = engine.nextId("job");
-    set({ submitting: false, pausedForReview: false, jobDir: currentDir, jobPausedForReview: false, jobChoices: choices,
+    set({ outdatedCut: null, submitting: false, pausedForReview: false, jobDir: currentDir, jobPausedForReview: false, jobChoices: choices,
           startReqId: id, screen: "processing", modelDownload: null });
     useApp.setState({ job: { ...blankJob(), status: "starting" } });
     lastFromStage = "review";
-    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(resolveChoices(choices)), from_stage: "review" });
+    acceptedDir = acceptOutdated ? currentDir : null;
+    await sendJob({ type: "start_job", id, project_dir: currentDir, mode: choices.mode, settings: toRunSettings(resolveChoices(choices)), from_stage: "review",
+                    ...(acceptOutdated ? { accept_outdated_cut: true } : {}) });
   },
   async resume(): Promise<void> {
     if (lastFromStage === "decide") return actions.rerunDecide();      // same stop in Review + fresh AI replies. In memory only: after an app restart the retry kind is not known
+    if (lastFromStage === "review" && acceptedDir && acceptedDir === get().currentDir) return actions.exportReviewed(true);      // a retry of an export the editor already accepted
     await actions.start(undefined, lastFromStage);
   },
 
@@ -536,7 +549,7 @@ export const actions = {
     const { currentDir, choices } = get();
     if (!currentDir) return;
     const id = engine.nextId("job");
-    set({ screen: "processing", jobDir: currentDir, jobPausedForReview: true, jobChoices: choices, startReqId: id,
+    set({ outdatedCut: null, screen: "processing", jobDir: currentDir, jobPausedForReview: true, jobChoices: choices, startReqId: id,
           modelDownload: null, pausedForReview: true, review: null, preview: null, previewReq: null });
     useApp.setState({ job: { ...blankJob(), status: "starting" } });
     lastFromStage = "decide";
@@ -568,6 +581,7 @@ export const actions = {
     set({ previewReq: { a, b }, preview: null });                                     // never keep showing the previous clip while the new one is cut
     void engine.send({ type: "preview_request", project_dir: dir, src_in: a, src_out: b } as never);
   },
+  dismissOutdatedCut: () => set({ outdatedCut: null }),
   dismissError: () => set({ lastError: null }),
   dismissIntelError: () => useApp.setState((s) => ({ intel: { ...s.intel, error: null }, ...(s.lastError?.code === s.intel.error?.code ? { lastError: null } : {}) })),
 };
@@ -770,6 +784,13 @@ export async function bootstrap(): Promise<() => void> {
     if (e.type === "job_cancelled" || (e.type === "error" && e.job)) {                 // the stage changed on disk: reopening must not read the cached "done"
       const dir = get().jobDir;
       if (dir) void Promise.resolve(actions.scan(dir)).catch(() => undefined);
+    }
+    if (e.type === "error" && e.job && e.code === "E_CUT_OUTDATED" && (!get().job.id || get().job.id === e.job)) {                    // nothing ran: back to Review with the saved edits, and ask
+      const dir = get().jobDir;
+      if (dir && get().screen === "processing") {
+        set({ screen: "review", currentDir: dir, pausedForReview: submittedWhilePaused, lastError: null, outdatedCut: { dir, canAccept: Boolean((e.details as { can_accept?: boolean }).can_accept), reason: (e.details as { reason?: string }).reason } });
+        void engine.send({ type: "get_review", project_dir: dir } as never);
+      }
     }
     if (e.type === "job_done") {
       const dir = get().jobDir ?? get().currentDir;

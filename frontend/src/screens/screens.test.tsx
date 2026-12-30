@@ -199,7 +199,7 @@ describe("Setup + KISS-5", () => {
   it("is ONE flow: no mode, offline or pause-for-review controls, and Shorts on by default", async () => {
     await mountWithProject();
     await act(async () => { await nav.open("C:/ws/פרק 81"); });
-    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("name"))).toEqual(["episode-length", "episode-length"]);      // the only choice of its kind
     expect(screen.queryByText(/Rough-Cut/)).toBeNull();
     expect(screen.queryByLabelText(/אופליין מלא/)).toBeNull();
     expect(screen.queryByLabelText(/עצירה לבדיקה אנושית/)).toBeNull();

@@ -94,3 +94,14 @@ def test_stale_cleanup_never_deletes_the_editors_own_timelines(tmp_path):
         (d / n).write_text("x", encoding="utf-8")
     export.remove_stale_shorts(tmp_path)
     assert sorted(p.name for p in d.iterdir()) == ["Short_01 v2.xml", "client_cut.edl", "my_premiere_edit.xml", "notes.txt"]
+
+
+def test_a_one_range_short_reports_what_plays_and_the_engines_own_ranges():
+    t = transcript()
+    s = {"id": "Short_01", "title_he": "א", "virality": 90, "w_start": 0, "w_end": 119, "keeps": [[0, 29], [90, 119]]}
+    dec = Decisions(mode="auto", keeps=[Keep(id="K01", w_start=0, w_end=len(t.words) - 1, confidence="green")], shorts=[s])
+    cut = rd._trim_short(s, {"start": 6}, None)
+    d = rd.build(dec.model_copy(update={"shorts": [cut]}), t, dec)["shorts"][0]
+    sec = lambda a, b: t.words[b].end - t.words[a].start  # noqa: E731
+    assert d["play_sec"] == pytest.approx(sec(6, 29) + sec(90, 119), abs=0.01) and d["w_start"] == 6
+    assert d["keeps"] == [[0, 29], [90, 119]]                                                    # so that moving the edge back out is not a false "missing" warning

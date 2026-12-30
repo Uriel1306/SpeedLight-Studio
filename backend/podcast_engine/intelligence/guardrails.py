@@ -103,11 +103,11 @@ def fit(tr: Transcript, candidates: list[Candidate], *, min_count: int, max_coun
         if hits_shield(sents[si][0], sents[ei][1]):
             res.dropped.append({"w_start": c.w_start, "w_end": c.w_end, "reason": "sponsor_shield", "title_he": c.title_he, "virality": c.virality})
             continue
-        while dur(si, ei) > hi_t and si < ei:                      # too long: drop whole sentences, the last one first
-            if dur(si, ei - 1) >= lo_t:
-                ei -= 1
-            elif dur(si + 1, ei) >= lo_t:
+        while dur(si, ei) > hi_t and si < ei:                      # too long: drop whole sentences from the start; the ending (the punchline) only when nothing else fits
+            if dur(si + 1, ei) >= lo_t:
                 si += 1
+            elif dur(si, ei - 1) >= lo_t:
+                ei -= 1
             else:
                 break                                              # no whole-sentence trim lands in range
         if dur(si, ei) > hi_t:

@@ -9,6 +9,13 @@ Legend: `[x]` done and Critic-approved. Workflow: Builder -> Critic -> tests -> 
 - [x] 4. Playback-order render, per-Short `.xml` / `.fcpxml` / `.edl`, topic list in Review.
 - [ ] 5. Calibrate `persona.continuity` on real footage; import the per-Short timelines into Premiere / Resolve; one run on real paid models.
 
+## Phase-1 MVP pass (lengths, Short endings, safe submit)
+- [x] 1. One source for defaults (`decisionDefaults.json`), full decide key, pinned submit with `E_CUT_OUTDATED`.
+- [x] 2. Episode cut aims at the target, `ai_decides`, graceful 50 % removal cap, wider coherence caps.
+- [x] 3. Shorts: punchline preserved and last, run's own length, 1-10 segments, nothing from dropped topics.
+- [x] 4. Episode-length card, source duration, live Short coverage warning, restorable cuts inside a topic.
+- [ ] 5. Real 2 h -> 1 h run on live models; tooltip check in Tauri at every text size (manual).
+
 ## M30 — scored narrative blocks, teaser options, retention order
 - [x] 1. Scored narrative blocks (score 1-10, category, action) in `MAP_SYSTEM` + deterministic `MIN_CUT_SECONDS = 8.0` guard in `auto_edit.py`.
 - [x] 2. `teaser_options` (2-3 cold-open candidates of 12-22 s, default #1, or none) from the coherence/reorder step.

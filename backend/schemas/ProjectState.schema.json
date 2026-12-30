@@ -1,5 +1,50 @@
 {
   "$defs": {
+    "EpisodeTarget": {
+      "additionalProperties": false,
+      "description": "Per-project final length of the episode, in minutes. None = the persona's `episode` value.",
+      "properties": {
+        "max_min": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 600,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Min"
+        },
+        "min_min": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 600,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Min"
+        },
+        "mode": {
+          "default": "range",
+          "enum": [
+            "range",
+            "ai_decides"
+          ],
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "title": "EpisodeTarget",
+      "type": "object"
+    },
     "FileFingerprint": {
       "additionalProperties": false,
       "properties": {
@@ -286,6 +331,17 @@
           "title": "Auto Free",
           "type": "boolean"
         },
+        "episode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EpisodeTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "llm": {
           "anyOf": [
             {
@@ -362,6 +418,7 @@
     },
     "ShortsRange": {
       "additionalProperties": false,
+      "description": "Per-run override of `Persona.shorts`. None = the persona's value: the defaults live in `models/persona.py` and nowhere else.",
       "properties": {
         "episode_title_ideas_count": {
           "anyOf": [
@@ -378,32 +435,60 @@
           "title": "Episode Title Ideas Count"
         },
         "max_count": {
-          "default": 8,
-          "maximum": 50,
-          "minimum": 0,
-          "title": "Max Count",
-          "type": "integer"
+          "anyOf": [
+            {
+              "maximum": 50,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Count"
         },
         "max_duration_sec": {
-          "default": 60,
-          "maximum": 180,
-          "minimum": 5,
-          "title": "Max Duration Sec",
-          "type": "integer"
+          "anyOf": [
+            {
+              "maximum": 180,
+              "minimum": 5,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Duration Sec"
         },
         "min_count": {
-          "default": 3,
-          "maximum": 50,
-          "minimum": 0,
-          "title": "Min Count",
-          "type": "integer"
+          "anyOf": [
+            {
+              "maximum": 50,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Count"
         },
         "min_duration_sec": {
-          "default": 30,
-          "maximum": 180,
-          "minimum": 5,
-          "title": "Min Duration Sec",
-          "type": "integer"
+          "anyOf": [
+            {
+              "maximum": 180,
+              "minimum": 5,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Duration Sec"
         },
         "short_title_ideas_count": {
           "anyOf": [
@@ -655,6 +740,7 @@
         "assets_map_path": null,
         "assets_map_sha256": null,
         "auto_free": true,
+        "episode": null,
         "llm": null,
         "outputs": [
           "master",

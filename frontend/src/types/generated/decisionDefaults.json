@@ -1,0 +1,43 @@
+{
+ "episode": {
+  "mode": "range",
+  "min_minutes": 55,
+  "target_minutes": 60,
+  "max_minutes": 70
+ },
+ "shorts": {
+  "min_count": 3,
+  "episode_title_ideas_count": 5,
+  "short_title_ideas_count": 2,
+  "max_count": 8,
+  "min_duration_sec": 30,
+  "max_duration_sec": 95,
+  "quality_floor": 60,
+  "overlap_dedup_threshold": 0.7,
+  "fill_policy": "fill_flagged",
+  "apply_cleanup": true,
+  "allow_from_dropped": false,
+  "hook_rules": [],
+  "aspect": "16:9",
+  "crop_9x16": {},
+  "export_nle_per_short": true
+ },
+ "cleanup": {
+  "max_silence_ms": 700,
+  "target_pause_ms": 250,
+  "filler_words": [],
+  "filler_policy": "trim_isolated",
+  "remove_retakes": true,
+  "remove_tangents": true,
+  "pads": {
+   "before_ms": 150,
+   "after_ms": 200
+  },
+  "jcut_frames": 2,
+  "crossfade_ms": 25
+ },
+ "asr": {
+  "hotwords": [],
+  "beam_size": 5
+ }
+}

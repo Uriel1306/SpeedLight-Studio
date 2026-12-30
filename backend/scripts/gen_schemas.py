@@ -23,7 +23,7 @@ from podcast_engine.models.state import ProjectMeta, ProjectState, ProjectSummar
 from podcast_engine.models.transcript import Transcript  # noqa: E402
 
 OUT = ROOT / "schemas"
-CATALOG_OUT = ROOT.parent / "frontend" / "src" / "types" / "generated" / "errorCatalog.json"
+GENERATED = ROOT.parent / "frontend" / "src" / "types" / "generated"
 
 
 def catalog_text() -> str:
@@ -31,6 +31,14 @@ def catalog_text() -> str:
     from podcast_engine.core.errors import CATALOG, WARNINGS
 
     d = {"errors": {k: {"he": v[0], "retryable": v[1]} for k, v in sorted(CATALOG.items())}, "warnings": dict(sorted(WARNINGS.items()))}
+    return json.dumps(d, ensure_ascii=False, indent=1) + "\n"
+
+
+def defaults_text() -> str:
+    """The editing defaults of `models/persona.py` for the UI, so no screen keeps numbers of its own."""
+    from podcast_engine.models.persona import Asr, Cleanup, Episode, Shorts
+
+    d = {"episode": Episode().model_dump(), "shorts": Shorts().model_dump(), "cleanup": Cleanup().model_dump(), "asr": Asr().model_dump()}
     return json.dumps(d, ensure_ascii=False, indent=1) + "\n"
 
 
@@ -68,13 +76,12 @@ def main() -> int:
                 stale.append(fname)
         else:
             f.write_text(text, encoding="utf-8", newline="\n")
-    cat = catalog_text()
-    if CATALOG_OUT.parent.is_dir():
-        if check:
-            if not CATALOG_OUT.exists() or CATALOG_OUT.read_text(encoding="utf-8").replace("\r\n", "\n") != cat:
-                stale.append("errorCatalog.json")
-        else:
-            CATALOG_OUT.write_text(cat, encoding="utf-8", newline="\n")
+    for name, text in (("errorCatalog.json", catalog_text()), ("decisionDefaults.json", defaults_text())) if GENERATED.is_dir() else ():
+        f = GENERATED / name
+        if not check:
+            f.write_text(text, encoding="utf-8", newline="\n")
+        elif not f.exists() or f.read_text(encoding="utf-8").replace("\r\n", "\n") != text:
+            stale.append(name)
     if check:
         extra = [p.name for p in OUT.glob("*.schema.json") if p.name not in wanted]
         if stale or extra:

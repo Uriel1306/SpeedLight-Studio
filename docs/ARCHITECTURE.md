@@ -255,7 +255,7 @@ sequenceDiagram
 | `optimize` | decisions + review + media info | `timeline.json`, `offset_map.json` | whole stage (seconds) |
 | `export` | timeline, offset map, sources, assets | `output/*` | **per output item** |
 
-`cache_key = sha256(stage_version, input artifact hashes, relevant settings)`. When the user changes the Shorts range, the keys for `decide` (call B only), `review`, `optimize` and the Shorts export items change. Transcription is untouched, which is what the PRD's "Resume / Re-run with new settings" means.
+`cache_key = sha256(stage_version, input artifact hashes, relevant settings)`. When the user changes the Shorts range, the keys for `decide` (call B only), `review`, `optimize` and the Shorts export items change. `decide` hashes the whole merged persona + run settings except the fields named in `decide.KEY_EXCLUDED_*`, so a new field invalidates by default. Transcription is untouched, which is what the PRD's "Resume / Re-run with new settings" means.
 
 ### 5.3 Crash and resume
 
@@ -343,7 +343,8 @@ CI and the pre-commit check regenerate both and fail on any diff.
   "settings": {                                  // effective settings snapshot for this run
     "persona_path": "profiles/editorial_persona.yaml", "persona_sha256": "…",   // absolute, or relative to the app profiles dir
     "assets_map_path": "profiles/assets_map.yaml", "assets_map_sha256": "…",
-    "shorts": { "min_count": 3, "max_count": 8, "min_duration_sec": 30, "max_duration_sec": 60 },
+    "shorts": { "min_count": 3, "max_count": 8, "min_duration_sec": 30, "max_duration_sec": 95 },
+    "episode": { "mode": "range", "min_min": 55, "max_min": 70 },
     "outputs": ["master", "srt_full", "transcript_txt", "xmeml", "fcpxml", "otio", "edl_markers", "report", "shorts"],
     "allow_cloud": true,                         // SNAPSHOT of project.json.allow_cloud at job start (never the source of truth)
     "llm": { "provider": "gemini", "model": "gemini-3.8-flash" }
@@ -464,7 +465,7 @@ Every message is one line with the envelope `{"v":1, "type":"…", "id":"<uuid>"
 | `list_projects` | `root?: str \| None = None` (default: the connected workspace root) | `projects{items}` |
 | `create_project` | `root?` (default as above), `display_name` | `project_created` |
 | `update_project_meta` | `project_dir`, `display_name?`, `allow_cloud?` (the NDA toggle) | `project_meta{meta}` |
-| `scan_project` | `project_dir` | `project_scan{inputs, outputs, summary}` |
+| `scan_project` | `project_dir` | `project_scan{inputs, outputs, summary}`, then `source_durations{project_dir, inputs}` when a video is measured for the first time |
 | `select_inputs` | `project_dir`, `video[]`, `audio[]?`, `audio_stream?`, `report?` | persists `.studio/selection.json` → `inputs_selected{inputs}` |
 | `preview_text` | `path` | `text{content}` (.docx → text, for the viewer) |
 | `get_persona` | `scope: "app" \| project_dir` | `persona{yaml_text, parsed}` (text kept byte-exact for comment-preserving edits) |
@@ -513,7 +514,7 @@ shorts:
   min_count: 3        # 0 = skip Shorts
   max_count: 8
   min_duration_sec: 30
-  max_duration_sec: 60
+  max_duration_sec: 95
   aspect: "16:9"      # v1 renders 16:9 only
   crop_9x16:          # OPTIONAL static per-speaker crop boxes (normalized 0–1), written into the per-short NLE files
     A: { x: 0.05, y: 0.0, w: 0.316, h: 1.0 }

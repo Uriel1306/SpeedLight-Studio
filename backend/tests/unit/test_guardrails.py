@@ -89,3 +89,8 @@ def test_kill_tree_survives_a_process_that_vanishes_mid_walk(monkeypatch):
 
     monkeypatch.setattr(psutil, "Process", lambda pid: Gone())
     procs.kill_tree(12345)                                  # must not raise
+
+
+def test_a_too_long_short_loses_its_start_before_its_ending():
+    r = run([(0, 299, 90)], min_count=1)                                    # 150 s
+    assert r.shorts[0].w_end == 299 and r.shorts[0].fit == "trimmed" and 30 <= duration(r.shorts[0]) <= 60

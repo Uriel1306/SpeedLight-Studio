@@ -183,9 +183,33 @@ def _refresh_fingerprints(ctx: JobContext, force: bool) -> None:
         raise EngineError("E_SOURCE_CHANGED")
 
 
+CUT = STAGES.index("decide")
+
+
+def _same_source(ctx: JobContext, st: StageState, key: str) -> bool:
+    """Ingest runs again only because its scratch files were cleaned: every source has a verified fingerprint and the key made of them is unchanged."""
+    srcs = (*ctx.state.inputs.video, *ctx.state.inputs.audio)
+    return st.cache_key == key and bool(srcs) and all(s.fingerprint is not None for s in srcs)
+
+
+def _reviewed_input(ctx: JobContext, stage: str, impl: StageImpl, key: str, accept: bool) -> bool:
+    """A pinned run at a stage up to `decide`: True = use what the review was made from, False = ingest must re-extract its cleaned files. Anything
+    else stops the run before a file is touched: re-running these stages would replace the reviewed cut and set the edits aside."""
+    st = ctx.state.stages[stage]
+    if stage == "ingest":
+        if st.cache_key != key:                         # another video: the word times of the cut mean nothing on it
+            raise EngineError("E_CUT_OUTDATED", details={"reason": "source"})
+        return st.status == "done" and impl.artifacts_exist(ctx, st.artifacts)
+    if st.status != "done" or not st.cache_key or not impl.artifacts_exist(ctx, st.artifacts):
+        raise EngineError("E_CUT_OUTDATED", details={"reason": "not_ready"})
+    if st.cache_key != key and not accept:
+        raise EngineError("E_CUT_OUTDATED", details={"reason": "inputs", "can_accept": True})
+    return True                                         # accepted: the stored key stays, so the saved edits still match their cut
+
+
 def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelToken, mode: str | None = None,
                 settings: RunSettings | None = None, until: str | None = None, from_stage: str | None = None,
-                force: bool = False, fresh_ai: bool = False, keys: dict[str, str | None] | None = None,
+                force: bool = False, fresh_ai: bool = False, accept_outdated_cut: bool = False, keys: dict[str, str | None] | None = None,
                 ram_probe: Callable[[], float | None] | None = None, llm_factory: Callable | None = None) -> str:
     """-> 'done' | 'cancelled' | 'failed'. Never raises (everything becomes an event)."""
     project_dir = Path(project_dir)
@@ -208,10 +232,18 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
                                          audio_stream=state.inputs.audio_stream, report=auto.report)
                 projects.select_inputs(project_dir, cur)
                 state = projects.load_state(project_dir)
-        if mode:
-            state.mode = mode  # type: ignore[assignment]
-        if settings is not None:
-            state.settings = settings
+        # A run that starts after `decide` exports THE cut the human reviewed: the settings that made it stay, whatever Setup says by now.
+        pinned = from_stage in STAGES and STAGES.index(from_stage) > CUT and not force
+        if pinned:
+            if state.stages["decide"].status != "done" or state.stages["transcribe"].status != "done":
+                raise EngineError("E_CUT_OUTDATED", details={"reason": "not_ready"})
+            if settings is not None:
+                state.settings = state.settings.model_copy(update={"outputs": settings.outputs})
+        else:
+            if mode:
+                state.mode = mode  # type: ignore[assignment]
+            if settings is not None:
+                state.settings = settings
         state.settings = state.settings.model_copy(update={"allow_cloud": meta.allow_cloud})
         for name, st in state.stages.items():   # a "running" stage from a dead run is stale
             if st.status == "running":
@@ -276,14 +308,19 @@ def execute_job(project_dir: Path, *, job_id: str, emit: Emit, cancel: CancelTok
             st = ctx.state.stages[stage_name]
             key = impl.cache_key(ctx)
             forced = force or i >= ctx.force_from
+            if pinned and i <= CUT and _reviewed_input(ctx, stage_name, impl, key, accept_outdated_cut):
+                emit("stage", stage=stage_name, status="skipped_cached")
+                ctx.cached_stages.append(stage_name)
+                continue
             if (not forced and st.status == "done" and st.cache_key == key and impl.artifacts_exist(ctx, st.artifacts)):
                 emit("stage", stage=stage_name, status="skipped_cached")
                 ctx.cached_stages.append(stage_name)
                 continue
             if i > 0 and ctx.state.stages[STAGES[i - 1]].status not in ("done", "approved"):
                 raise EngineError("E_INTERNAL", f"שלב קודם לא הושלם: {STAGES[i - 1]}")
-            for later in STAGES[i + 1:]:        # an upstream re-run invalidates everything after it
-                if ctx.state.stages[later].status in ("done", "approved"):
+            rebuilt = stage_name == "ingest" and not forced and _same_source(ctx, st, key)
+            for later in STAGES[i + 1:]:        # an upstream re-run invalidates everything after it, except audio re-extracted from the very same video
+                if not rebuilt and ctx.state.stages[later].status in ("done", "approved"):
                     ctx.state.stages[later].status = "stale"
             st.status, st.cache_key, st.started_at, st.finished_at = "running", key, _now(), None
             st.warnings, st.progress = [], {"percent": 0.0}
@@ -353,7 +390,7 @@ def _mark(ctx: JobContext | None, stage: str | None, err: EngineError | None) ->
     try:
         if stage and ctx.state.stages[stage].status == "running":
             ctx.state.stages[stage].status = "failed" if err else "pending"
-        if err:
+        if err and err.code != "E_CUT_OUTDATED":          # nothing ran and nothing failed: the project stays where it was, waiting in Review
             ctx.state.last_error = LastError(code=err.code, stage=stage, at=_now(), details=err.details)
         ctx.save()
     except Exception:  # noqa: BLE001

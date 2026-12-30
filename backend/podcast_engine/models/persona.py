@@ -54,7 +54,7 @@ class Cleanup(Model):
     filler_words: list[str] = []
     filler_policy: Literal["keep", "trim_isolated", "trim_all"] = "trim_isolated"
     remove_retakes: bool = True
-    remove_tangents: bool = False
+    remove_tangents: bool = True                   # dry small talk (e.g. the warm-up before the first topic); every removal stays restorable in Review
     pads: Pads = Pads()
     jcut_frames: int = Field(2, ge=0, le=12)
     crossfade_ms: int = Field(25, ge=0, le=200)
@@ -78,6 +78,7 @@ class Shorts(Model):
     overlap_dedup_threshold: float = Field(0.7, ge=0.5, le=0.9)   # overlapping candidates from adjacent windows collapse above this overlap
     fill_policy: Literal["strict", "fill_flagged"] = "fill_flagged"
     apply_cleanup: bool = True
+    allow_from_dropped: bool = False                   # False = a Short never plays anything the episode cut removed
     hook_rules: list[str] = []
     aspect: Literal["16:9"] = "16:9"                   # v1 renders 16:9 only
     crop_9x16: dict[str, CropBox] = {}                 # optional static per-speaker boxes for the NLE files
@@ -141,7 +142,9 @@ class FewShot(Model):
 
 
 class Episode(Model):
-    """Final length of a long episode (auto mode). A recording already at or under `max_minutes` is never compressed."""
+    """Final length of a long episode (auto mode). A recording already at or under `max_minutes` is never compressed.
+    `ai_decides` = no length target: only topics the model itself marks for removal go."""
+    mode: Literal["range", "ai_decides"] = "range"
     min_minutes: float = Field(55, gt=0)
     target_minutes: float = Field(60, gt=0)
     max_minutes: float = Field(70, gt=0)
@@ -226,6 +229,7 @@ EDITABLE_PERSONA_FIELDS = {"editor_prompt", "audience", "pacing", "red_lines", "
                            "editor_profile.tangent_strictness", "editor_profile.hook_style", "editor_profile.conventions",
                            "cleanup.max_silence_ms", "cleanup.target_pause_ms", "cleanup.remove_tangents",
                            "shorts.overlap_dedup_threshold", "shorts.min_duration_sec", "shorts.max_duration_sec", "shorts.min_count", "shorts.max_count",
+                           "shorts.episode_title_ideas_count", "shorts.short_title_ideas_count",
                            "asr.beam_size", "asr.hotwords"}
 
 

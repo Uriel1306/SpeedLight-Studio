@@ -1,11 +1,14 @@
 // Per-project Setup choices + "inherit from the most recent project" (KISS-5). Pure helpers over a Storage-like object.
+import defaults from "../types/generated/decisionDefaults.json";
 import type { RunSettings } from "../types/protocol";
 
 export type Mode = "rough_cut" | "auto";
+export interface EpisodeChoice { mode: "range" | "ai_decides"; min_min: number; max_min: number }
 export interface SetupChoices {
   mode: Mode;
   allowCloud: boolean;
   shorts: { min_count: number; max_count: number; min_duration_sec: number; max_duration_sec: number; episode_title_ideas_count?: number; short_title_ideas_count?: number };
+  episode: EpisodeChoice;     // final length of the full episode
   shortsOn: boolean;
   provider: "gemini" | "anthropic";
   model: string | null;
@@ -14,7 +17,12 @@ export interface SetupChoices {
 }
 
 export const DEFAULT_CHOICES: SetupChoices = {
-  mode: "auto", allowCloud: true, shorts: { min_count: 3, max_count: 8, min_duration_sec: 30, max_duration_sec: 95, episode_title_ideas_count: 5, short_title_ideas_count: 2 }, shortsOn: true,
+  mode: "auto", allowCloud: true, shortsOn: true,
+  shorts: {                                              // every number comes from the engine's persona defaults (backend/scripts/gen_schemas.py)
+    min_count: defaults.shorts.min_count, max_count: defaults.shorts.max_count, min_duration_sec: defaults.shorts.min_duration_sec, max_duration_sec: defaults.shorts.max_duration_sec,
+    episode_title_ideas_count: defaults.shorts.episode_title_ideas_count, short_title_ideas_count: defaults.shorts.short_title_ideas_count,
+  },
+  episode: { mode: defaults.episode.mode as EpisodeChoice["mode"], min_min: defaults.episode.min_minutes, max_min: defaults.episode.max_minutes },
   provider: "gemini", model: null, pauseForReview: true, autoFree: true,
 };
 
@@ -31,7 +39,7 @@ const PREFS = "ps.prefs";
 /** Global last-used AI + Shorts choices: what a brand-new project starts with after a restart, with or without a project open. */
 export function savePrefs(store: StorageLike, c: SetupChoices): void {
   try {
-    store.setItem(PREFS, JSON.stringify({ provider: c.provider, model: c.model, autoFree: c.autoFree, shorts: c.shorts, shortsOn: c.shortsOn }));
+    store.setItem(PREFS, JSON.stringify({ provider: c.provider, model: c.model, autoFree: c.autoFree, shorts: c.shorts, shortsOn: c.shortsOn, episode: c.episode }));
   } catch {
     /* ignore */
   }
@@ -52,6 +60,7 @@ function normalise(merged: SetupChoices): SetupChoices {
   merged.mode = "auto";                                  // one flow (AI auto-edit + Shorts) with a human review before the export: older saved choices are normalised
   merged.pauseForReview = true;
   merged.allowCloud = true;
+  merged.episode = { ...DEFAULT_CHOICES.episode, ...(merged.episode ?? {}) };      // choices saved before the episode length existed
   if (typeof merged.model !== "string") merged.model = null;
   if (typeof merged.autoFree !== "boolean") merged.autoFree = DEFAULT_CHOICES.autoFree;      // only an UNSET value takes the default; a saved false stays false
   return merged;
@@ -103,6 +112,7 @@ export function toRunSettings(c: SetupChoices): RunSettings {
   const s: RunSettings = {};
   if (c.mode === "auto") {
     s.shorts = c.shortsOn ? c.shorts : { ...c.shorts, min_count: 0, max_count: 0 };
+    s.episode = c.episode;
     s.llm = c.autoFree ? { provider: "gemini", model: null } : { provider: c.provider, model: c.model };
     s.auto_free = c.autoFree;               // the provider is ALWAYS sent: a null model means "that provider's default", never "the persona's provider"
   }

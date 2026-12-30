@@ -29,6 +29,19 @@ describe("topic map", () => {
     expect(toggleTopic(ad, none)).toBe(none);
     expect(toggleTopic(ad, { ...none, dropKeeps: new Set(["K03"]) }).dropKeeps.size).toBe(0);
   });
+  it("what was cut inside a kept topic is listed and can be put back alone", () => {
+    const onChange = vi.fn();
+    const gaps = [{ id: "G01", start_sec: 5, end_sec: 20, reason: "dry_small_talk" }, { id: "G02", start_sec: 600, end_sec: 900 }];
+    const { rerender } = render(<TopicMap topics={[kept, dropped]} picks={none} gaps={gaps} warnings={[]} notes={[]} onChange={onChange} onPlay={vi.fn()} />);
+    expect(screen.getByTestId("cuts-B01").textContent).toContain("סמול טוק");
+    expect(screen.queryByTestId("cuts-B02")).toBeNull();                       // a dropped topic comes back as a whole
+    fireEvent.click(screen.getByRole("button", { name: "החזרת G01" }));
+    const picks = onChange.mock.calls[0]![0];
+    expect([...picks.restoreGaps]).toEqual(["G01"]);
+    rerender(<TopicMap topics={[kept, dropped]} picks={picks} gaps={gaps} warnings={[]} notes={[]} onChange={onChange} onPlay={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "ביטול החזרת G01" }));
+    expect(onChange.mock.calls[1]![0].restoreGaps.size).toBe(0);
+  });
   it("shows the drop reason, the warning and the notes, and restores in one click", () => {
     const onChange = vi.fn();
     render(<TopicMap topics={[kept, dropped, ad]} picks={none} warnings={["W_EPISODE_OVER_TARGET", "W_OTHER"]} notes={[{ where: "episode", at_sec: 65, note_he: "חסר הקשר" }]} onChange={onChange} onPlay={vi.fn()} />);

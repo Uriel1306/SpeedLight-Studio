@@ -40,14 +40,16 @@ Replace blind 18-minute sliding-window editing with:
    - **Context slice:** `playbook` only.
 
 2. **`Episode Cutter`** (`tier="quality"` / paid `gemini-4-neon`):
-   - Target range: **55–70 min** (default 60 min). Skip compression if raw input is already `<= 70 min`.
-   - **Macro step (deterministic Python + LLM priority):** LLM assigns `keep`/`drop` + `drop_reason` per block; Python sorts non-sponsor blocks by `cut_priority` and drops whole blocks until total duration enters `[55, 70]` min (never dropping `is_sponsor=True`).
-   - **Micro step:** if still `> 70 min` after macro cuts, run silence/filler/tangent trimming within kept blocks. If still `> 70 min` (e.g., due to protected sponsor blocks), emit a clear warning flag for `Review` rather than forcibly truncating mid-sentence or dropping sponsors.
+   - Target range: the run's own (`Setup` -> `RunSettings.episode`, default `persona.Episode` = **55–70 min**, target 60 min). Skip compression if raw input is already at or under the maximum. `ai_decides` = no length target: only topics the model marks `drop` go, never a sponsor, and at least half of the episode stays.
+   - **Macro step (deterministic Python + LLM priority):** LLM assigns `keep`/`drop` + `drop_reason` per block; Python sorts non-sponsor blocks by `cut_priority` and drops whole blocks until the total is at or under the maximum, then keeps going only while that brings it closer to the target and never under the minimum (never dropping `is_sponsor=True`).
+   - **Invariant:** once the total is inside `[min, max]`, a topic the model marked `keep` is never dropped just to get closer to the target.
+   - **Micro step:** if still above the maximum after macro cuts, run silence/filler/tangent trimming within kept blocks. If still above it (e.g., due to protected sponsor blocks), emit a clear warning flag for `Review` rather than forcibly truncating mid-sentence or dropping sponsors.
    - **Context slice:** `editorial_persona.yaml` (long-form rules) + YouTube style guide only (no TikTok guide).
 
 3. **`Topic-to-Reel Assembler`** (`tier="quality"` / paid `gemini-4-neon`):
    - Takes ONE full topic block (5–15 min) + `audio_peaks` in that block.
-   - Outputs a multi-cut reel of **4–10 segments** (`Hook -> Setup -> Escalation -> Punchline`) totaling **60–90 sec**.
+   - Outputs a multi-cut reel of **1–10 segments** (`Hook -> Setup -> Escalation -> Punchline`; one strong continuous story may be a single segment), as long as the run's Shorts range (default 30–95 sec). The punchline is always last and its end is never trimmed.
+   - Unless `shorts.allow_from_dropped` is on, a dropped topic and words the episode removed never reach a Short.
    - **Context slice:** TikTok insights + top 2–3 `shorts_library` examples only (no long-form rules).
 
 ### Context Precedence
@@ -59,7 +61,7 @@ Replace blind 18-minute sliding-window editing with:
 
 ## 6. Seam & Visual Continuity Validator
 - **Deterministic enforcement (zero exceptions in Python):**
-  - Hard duration bounds: episode **55–70 min** (unless raw is shorter or protected sponsors prevent reaching 70 min); short **60–90 sec** (with sentence-completion margin).
+  - Hard duration bounds: episode = the run's range (unless raw is shorter, protected sponsors prevent reaching the maximum, or `ai_decides`); short = the run's Shorts range (with sentence-completion margin).
   - Word-boundary-only cuts using `transcript.json` word timestamps + configurable `pad_ms`.
   - `Sponsor Shield`: `is_sponsor=True` blocks are never dropped.
   - Zero overlapping or duplicate segments inside a single reel.
@@ -83,7 +85,7 @@ Replace blind 18-minute sliding-window editing with:
 Run and paste the raw output of:
 1. `pytest` covering:
    - Synthetic 110-min episode compresses to `55–70 min` and never drops `is_sponsor=True`.
-   - Multi-cut short outputs `segments[]` totaling `60–90s` (no overlaps, valid playback order) with backward-compatible top-level `start`/`end`.
+   - Multi-cut short outputs `segments[]` totaling the run's Shorts range (no overlaps, valid playback order) with backward-compatible top-level `start`/`end`.
    - Visual validator distinguishes `same_angle` vs `cross_angle`, handles `single_cam`/empty `scene_cuts.json` safely, snaps within `snap_window`, and emits `JUMP_CUT_CHECK` otherwise.
    - Routing confirms `Topic Map` + `Seam Check` use `paid_economy` (`helium`), and `Episode Cutter` + `Reel Assembler` use `quality` (`neon`).
 2. `gen_schemas.py --check`

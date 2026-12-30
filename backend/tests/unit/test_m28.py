@@ -32,12 +32,16 @@ def test_views_per_day_is_age_normalised_and_new_videos_are_flagged(monkeypatch)
 def test_the_rubric_and_the_split_cache_stamps(tmp_path, monkeypatch):
     assert "15%" in cs.RATE_SYSTEM and "5 = " in cs.RATE_SYSTEM
     monkeypatch.setattr(cs.ch, "ci_dir", lambda: tmp_path)
-    a = cs.cut_stamp()
+    a, short = cs.cut_stamp(True), cs.cut_stamp(False)
     (tmp_path / "youtube_style_guide.md").write_text("חדש", encoding="utf-8")
     (tmp_path / "youtube_catalog.json").write_text("[]", encoding="utf-8")
-    assert cs.cut_stamp() == a                                  # style guide / ratings never invalidate the expensive cut ...
+    assert cs.cut_stamp(True) != a                              # the Episode Cutter reads the style guide: a new guide is a new cut ...
+    assert cs.cut_stamp(False) == short                         # ... but the window pass of a short recording never sees it
+    b = cs.cut_stamp(True)
+    (tmp_path / "youtube_catalog.json").write_text("[ ]", encoding="utf-8")
+    assert cs.cut_stamp(True) == b                              # a metrics refresh alone changes nothing
     (tmp_path / "editor_thinking_playbook.md").write_text("x", encoding="utf-8")
-    assert cs.cut_stamp() != a                                  # ... the playbook does
+    assert cs.cut_stamp(True) != b and cs.cut_stamp(False) != short      # both read the playbook
     assert cs.ideas_stamp()
 
 

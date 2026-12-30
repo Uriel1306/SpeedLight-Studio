@@ -203,3 +203,18 @@ class OffsetMap(Model):
     markers: list[dict] = []                     # {category, master_frame, note}
     audio_patches: list[dict] = []               # {master_in, frames}: mute + room tone, picture untouched
     roomtone_path: str | None = None
+
+
+def gaps_of(dec: Decisions, n: int) -> list[dict]:
+    """The stretches of words the cut removed (before, between and after the keeps), in order: `G01`.. = what the Review list shows as 'הוסר'."""
+    spans, prev = [], -1
+    for k in sorted(dec.keeps, key=lambda k: k.w_start):
+        if k.w_start > prev + 1:
+            spans.append((prev + 1, k.w_start - 1))
+        prev = max(prev, k.w_end)
+    if n and prev < n - 1:
+        spans.append((prev + 1, n - 1))
+    edges = [t.w_start for t in dec.topic_map]                       # a mapped episode: a gap never spans two topics, so one topic can be put back alone
+    if edges:
+        spans = [(x, y - 1) for a, b in spans for cuts in [[a, *[e for e in edges if a < e <= b], b + 1]] for x, y in zip(cuts, cuts[1:])]
+    return [{"id": f"G{i:02d}", "w_start": a, "w_end": b} for i, (a, b) in enumerate(spans, 1)]

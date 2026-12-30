@@ -1444,6 +1444,83 @@ describe("Re-run retry, re-export gating and block order", () => {
     expect(bridge.commands("submit_review")).toHaveLength(1);
   });
 
+  it("a Short whose stretch is dropped gets a live warning, and loses it when the stretch is back or the Short is not exported", async () => {
+    await open("awaiting_review");
+    await emit(data({ shorts: [{ id: "Short_01", title_he: "א", virality: 90, start_sec: 0, end_sec: 30, fit: "in_range", rationale_line: "", w_start: 10, w_end: 60, keeps: [[10, 60]] }] }));
+    const sent = bridge.sent.length;
+    const box = screen.getByLabelText("לכלול K01");
+    expect(screen.queryByTestId("coverage-Short_01")).toBeNull();
+    fireEvent.click(box);
+    expect(screen.getByTestId("coverage-Short_01").getAttribute("aria-label")).toContain("כל הקטע");
+    fireEvent.click(box);
+    expect(screen.queryByTestId("coverage-Short_01")).toBeNull();
+    fireEvent.click(box);
+    expect(bridge.sent).toHaveLength(sent);                                                         // local only
+    fireEvent.click(screen.getByTestId("playlist-Short_01"));
+    expect(screen.getByTestId("coverage-detail-Short_01")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("לכלול Short_01"));
+    expect(screen.queryByTestId("coverage-Short_01")).toBeNull();
+  });
+
+  const refuseExport = async (details: Record<string, unknown>) => {
+    await open("done");
+    await emit(data());
+    fireEvent.click(screen.getByLabelText("לכלול K01"));
+    fireEvent.click(cta());
+    await flush();
+    await emit({ type: "ack", re: bridge.commands("submit_review")[0]!["id"] });
+    await flush();
+    await emit({ type: "job_accepted", job: "j", stages: [], memory_tier: "standard", warnings: [] });
+    await emit({ type: "error", job: "j", code: "E_CUT_OUTDATED", he_message: "החיתוך לא מעודכן", retryable: false, stage: "decide", details });
+    await flush();
+    await emit(data({ drop_keeps: ["K01"] }));                                                     // the engine answers with the saved edits
+  };
+  const EXPORT_AS_IS = "ייצא את החיתוך כמו שהוא";
+  const RERUN = "הרץ מחדש החלטות AI";
+
+  it("an outdated cut returns to Review with the edits, and exporting it as it is needs an explicit yes", async () => {
+    await refuseExport({ reason: "inputs", can_accept: true });
+    expect(useApp.getState().screen).toBe("review");
+    expect(bridge.commands("start_job")).toHaveLength(1);                                          // nothing runs by itself
+    expect(bridge.commands("start_job")[0]).not.toHaveProperty("accept_outdated_cut");
+    expect((screen.getByLabelText("לכלול K01") as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(within(screen.getByTestId("outdated-cut")).getByRole("button", { name: EXPORT_AS_IS }));
+    await flush();
+    expect(bridge.commands("start_job")).toHaveLength(2);
+    expect(bridge.commands("start_job")[1]).toMatchObject({ from_stage: "review", accept_outdated_cut: true });
+    expect(bridge.commands("submit_review")).toHaveLength(1);
+    expect(screen.queryByTestId("outdated-cut")).toBeNull();
+  });
+
+  it("the other choice asks the AI again, and closing the dialog runs nothing", async () => {
+    await refuseExport({ reason: "inputs", can_accept: true });
+    fireEvent.click(screen.getByRole("button", { name: "סגירה" }));
+    expect(screen.queryByTestId("outdated-cut")).toBeNull();
+    expect(bridge.commands("start_job")).toHaveLength(1);
+    await emit({ type: "project_scan", summary: { ...useApp.getState().projects.find((x) => x.dir === DIR)!, stage: "awaiting_review" } });      // the engine marked the old export stale
+    expect(cta()).toBeEnabled();
+    expect(screen.getByTestId("stale-export")).toBeInTheDocument();
+    await act(async () => { useApp.setState({ outdatedCut: { dir: DIR, canAccept: true } }); });
+    fireEvent.click(within(screen.getByTestId("outdated-cut")).getByRole("button", { name: RERUN }));
+    await flush();
+    expect(bridge.commands("start_job")[1]).toMatchObject({ from_stage: "decide", until_stage: "decide", fresh_ai: true });
+  });
+
+  it("retrying an accepted export that failed does not ask again", async () => {
+    await refuseExport({ reason: "inputs", can_accept: true });
+    fireEvent.click(within(screen.getByTestId("outdated-cut")).getByRole("button", { name: EXPORT_AS_IS }));
+    await flush();
+    await act(async () => { await actions.resume(); });
+    expect(bridge.commands("start_job").at(-1)).toMatchObject({ from_stage: "review", accept_outdated_cut: true });
+  });
+
+  it("a changed source video cannot be exported as it is", async () => {
+    await refuseExport({ reason: "source" });
+    const box = within(screen.getByTestId("outdated-cut"));
+    expect(box.queryByRole("button", { name: EXPORT_AS_IS })).toBeNull();
+    expect(box.getByRole("button", { name: RERUN })).toBeInTheDocument();
+  });
+
   it("B3: when the last AI run did not finish, nothing can be exported even after an edit, and the banner says what to do", async () => {
     await open("transcribed");
     await emit(data({ cut_ready: false }));

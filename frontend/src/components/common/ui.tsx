@@ -89,14 +89,18 @@ export function NumberRange({ min, max, step = 1, low, high, onChange, label, un
   clamp?: boolean;
   onChange: (low: number, high: number) => void;
 }) {
+  // Typing "90" passes through "9": the other bound is clamped against what it was when typing began, so a half-typed number never destroys it.
+  const held = useRef<{ low: number; high: number } | null>(null);
+  const otherHigh = () => (clamp && held.current ? held.current.high : high);
+  const otherLow = () => (clamp && held.current ? held.current.low : low);
   return (
-    <div className="space-y-1" role="group" aria-label={label}>
+    <div className="space-y-1" role="group" aria-label={label} onFocus={() => { held.current = { low, high }; }} onBlur={() => { held.current = null; }}>
       <div className="text-[12px] text-slate-300">{label}{unit && <span className="text-slate-500"> ({unit.trim()})</span>}</div>
       <div className="flex items-center gap-2 text-[12px] text-slate-400">
         <span>מ־</span>
-        <NumberBox label={`${label}: מינימום`} value={low} min={min} max={max} step={step} onCommit={(v) => (v <= high ? onChange(v, high) : clamp && onChange(v, v))} />
+        <NumberBox label={`${label}: מינימום`} value={low} min={min} max={max} step={step} onCommit={(v) => (v <= otherHigh() ? onChange(v, otherHigh()) : clamp && onChange(v, v))} />
         <span>עד</span>
-        <NumberBox label={`${label}: מקסימום`} value={high} min={min} max={max} step={step} onCommit={(v) => (v >= low ? onChange(low, v) : clamp && onChange(v, v))} />
+        <NumberBox label={`${label}: מקסימום`} value={high} min={min} max={max} step={step} onCommit={(v) => (v >= otherLow() ? onChange(otherLow(), v) : clamp && onChange(v, v))} />
       </div>
     </div>
   );

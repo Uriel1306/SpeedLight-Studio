@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import root as ws
-from ..core import paths
+from ..core import paths, procs
 from ..core.atomic import ProjectLock, read_json, write_json_atomic
 from ..core.errors import EngineError
 from ..core.ids import new_ulid
@@ -382,8 +382,29 @@ def list_inputs(project_dir: Path, min_age_sec: float = 5.0) -> list[InputFileIn
         except OSError:
             continue
         out.append(InputFileInfo(name=p.name, path=rel_path(project_dir, p), size=st.st_size, mtime=st.st_mtime,
-                                 settled=paths.looks_settled(p, min_age_sec), kind=classify_input(p, project_dir)))  # type: ignore[arg-type]
+                                 settled=paths.looks_settled(p, min_age_sec), kind=classify_input(p, project_dir),  # type: ignore[arg-type]
+                                 duration_sec=_durations.get((str(p), st.st_size, st.st_mtime))))
     return out
+
+
+_durations: dict[tuple[str, int, float], float | None] = {}      # (path, size, mtime) -> seconds, None = could not be read
+
+
+def probe_durations(project_dir: Path, inputs: list[InputFileInfo]) -> list[InputFileInfo]:
+    """Read the length of every settled video that was not probed yet (ffprobe: slow, never on the dispatcher thread). -> the inputs whose length is new."""
+    found: list[InputFileInfo] = []
+    for i in inputs:
+        key = (str(resolve_path(project_dir, i.path)), i.size, i.mtime)
+        if i.kind != "video" or not i.settled or key in _durations:
+            continue
+        try:
+            sec = float(procs.ffprobe_json(key[0])["format"]["duration"])
+        except (EngineError, KeyError, TypeError, ValueError):
+            sec = 0.0
+        _durations[key] = sec if math.isfinite(sec) and sec > 0 else None
+        if _durations[key] is not None:
+            found.append(i.model_copy(update={"duration_sec": _durations[key]}))
+    return found
 
 
 def shorts_exported(project_dir: Path) -> int:

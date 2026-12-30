@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 
+import { EpisodeLength } from "../components/common/EpisodeLength";
 import { Badge, Bidi, Button, Card, Loading, NumberField, NumberRange, Progress, Skeleton } from "../components/common/ui";
 import { ExamplePicker } from "../components/settings/ExamplePicker";
 import { ModelPicker } from "../components/settings/ModelPicker";
 import { codeText, formatBytes } from "../i18n/he";
 import { isUrlSource, validateYoutubeVideoUrl } from "../lib/youtube";
 import { actions, nav, useApp } from "../stores/app";
+import defaults from "../types/generated/decisionDefaults.json";
 
 const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 const stem = (p: string) => fileName(p).replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim().slice(0, 80);
@@ -140,6 +142,10 @@ export function NewProject() {
         </div>
 
         <div className="space-y-5">
+          <Card className="space-y-3" data-testid="new-episode">
+            <h2 className="text-[15px] font-semibold">אורך הפרק הסופי</h2>
+            <EpisodeLength value={choices.episode} disabled={busy} onChange={(episode) => actions.setChoices({ episode })} />
+          </Card>
           <Card className="space-y-4" data-testid="new-shorts">
             <label className="flex items-center gap-2 text-[15px] font-semibold">
               <input type="checkbox" checked={choices.shortsOn} disabled={busy} onChange={(e) => actions.setChoices({ shortsOn: e.target.checked })} />
@@ -152,9 +158,9 @@ export function NewProject() {
                                onChange={(lo, hi) => actions.setChoices({ shorts: { ...choices.shorts, min_count: lo, max_count: hi } })} />
                   <NumberRange label="אורך שורט" unit=" שניות" min={15} max={180} step={5} low={choices.shorts.min_duration_sec} high={choices.shorts.max_duration_sec}
                                onChange={(lo, hi) => hi - lo >= 10 && actions.setChoices({ shorts: { ...choices.shorts, min_duration_sec: lo, max_duration_sec: hi } })} />
-                  <NumberField label="כמות רעיונות לכותרות פודקאסט" min={0} max={20} value={choices.shorts.episode_title_ideas_count ?? 5}
+                  <NumberField label="כמות רעיונות לכותרות פודקאסט" min={0} max={20} value={choices.shorts.episode_title_ideas_count ?? defaults.shorts.episode_title_ideas_count}
                                onChange={(v) => actions.setChoices({ shorts: { ...choices.shorts, episode_title_ideas_count: v } })} />
-                  <NumberField label="כמות רעיונות לכותרות לכל שורט" min={0} max={10} value={choices.shorts.short_title_ideas_count ?? 2}
+                  <NumberField label="כמות רעיונות לכותרות לכל שורט" min={0} max={10} value={choices.shorts.short_title_ideas_count ?? defaults.shorts.short_title_ideas_count}
                                onChange={(v) => actions.setChoices({ shorts: { ...choices.shorts, short_title_ideas_count: v } })} />
                 </div>
                 <ExamplePicker selected={selected} onSelect={setSelected} defaultOpen />

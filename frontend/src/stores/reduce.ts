@@ -187,6 +187,11 @@ export function reduce(s: AppData, e: Event): AppData {
                          sys: { cpuThreads: e.cpu_threads ?? d.job.sys.cpuThreads, encoder: e.encoder ?? d.job.sys.encoder } }, rawEvents: s.rawEvents } : d;
     case "project_scan":
       return { ...d, projects: upsertProject(d.projects, e.summary) };
+    case "source_durations":                          // only the lengths of the very same files: everything else on screen may be newer than this event
+      return { ...d, projects: d.projects.map((p) => (p.dir !== e.project_dir ? p : { ...p, inputs: p.inputs.map((i) => {
+        const m = e.inputs.find((x) => x.path === i.path && x.size === i.size && x.mtime === i.mtime);
+        return m ? { ...i, duration_sec: m.duration_sec } : i;
+      }) })) };
     case "input_copy_progress":
       return { ...d, inputCopy: { re: e.re ?? d.inputCopy?.re ?? "", name: e.name, copied: e.copied_bytes, total: e.total_bytes, phase: e.phase ?? d.inputCopy?.phase ?? "copy" } };
     case "input_copied":

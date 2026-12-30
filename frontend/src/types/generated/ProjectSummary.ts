@@ -5,6 +5,7 @@ export type CacheBytes = number;
 export type CreatedAt = string | null;
 export type Dir = string;
 export type DisplayName = string;
+export type DurationSec = number | null;
 export type Kind = "video" | "audio" | "report" | "insert" | "other";
 export type Mtime = number;
 export type Name = string;
@@ -63,6 +64,7 @@ export interface ProjectSummary {
   total_bytes: TotalBytes;
 }
 export interface InputFileInfo {
+  duration_sec: DurationSec;
   kind: Kind;
   mtime: Mtime;
   name: Name;

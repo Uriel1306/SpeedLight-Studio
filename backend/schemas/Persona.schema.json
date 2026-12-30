@@ -119,7 +119,7 @@
           "type": "boolean"
         },
         "remove_tangents": {
-          "default": false,
+          "default": true,
           "title": "Remove Tangents",
           "type": "boolean"
         },
@@ -246,7 +246,7 @@
     },
     "Episode": {
       "additionalProperties": false,
-      "description": "Final length of a long episode (auto mode). A recording already at or under `max_minutes` is never compressed.",
+      "description": "Final length of a long episode (auto mode). A recording already at or under `max_minutes` is never compressed.\n`ai_decides` = no length target: only topics the model itself marks for removal go.",
       "properties": {
         "max_minutes": {
           "default": 70,
@@ -259,6 +259,15 @@
           "exclusiveMinimum": 0,
           "title": "Min Minutes",
           "type": "number"
+        },
+        "mode": {
+          "default": "range",
+          "enum": [
+            "range",
+            "ai_decides"
+          ],
+          "title": "Mode",
+          "type": "string"
         },
         "target_minutes": {
           "default": 60,
@@ -508,6 +517,11 @@
     "Shorts": {
       "additionalProperties": false,
       "properties": {
+        "allow_from_dropped": {
+          "default": false,
+          "title": "Allow From Dropped",
+          "type": "boolean"
+        },
         "apply_cleanup": {
           "default": true,
           "title": "Apply Cleanup",
@@ -772,7 +786,7 @@
           "before_ms": 150
         },
         "remove_retakes": true,
-        "remove_tangents": false,
+        "remove_tangents": true,
         "target_pause_ms": 250
       }
     },
@@ -805,6 +819,7 @@
       "default": {
         "max_minutes": 70.0,
         "min_minutes": 55.0,
+        "mode": "range",
         "target_minutes": 60.0
       }
     },
@@ -857,6 +872,7 @@
     "shorts": {
       "$ref": "#/$defs/Shorts",
       "default": {
+        "allow_from_dropped": false,
         "apply_cleanup": true,
         "aspect": "16:9",
         "crop_9x16": {},

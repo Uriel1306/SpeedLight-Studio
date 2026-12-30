@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { inProject, Thumb } from "../components/common/Thumb";
-import { Badge, Bidi, Button, Card, Loading, Skeleton } from "../components/common/ui";
+import { WarnTip } from "../components/common/WarnTip";
+import { Badge, Bidi, Button, Card, Loading, Modal, Skeleton } from "../components/common/ui";
 import { MoreShortsPanel } from "../components/hub/MoreShortsPanel";
 import { ReadOnlyFileViewer } from "../components/hub/ReadOnlyFileViewer";
 import { EpisodeTitles, IdeaList } from "../components/review/TitleIdeas";
@@ -15,10 +16,11 @@ import { cutMarkers, parseSrt, type Cue } from "../lib/player";
 import { actions, nav, useApp } from "../stores/app";
 import { metricStrip } from "../stores/metrics";
 import type { ProjectSummary } from "../types/protocol";
-import { canMove, durationOf, editsPayload, timeOf, wordOf, type Edge, type Edits, type ReviewKeepT } from "./reviewEdit";
+import { canMove, durationOf, editsPayload, shortCoverage, timeOf, wordOf, type Edge, type Edits, type ReviewKeepT } from "./reviewEdit";
 
 const DOT = { green: "bg-ok", yellow: "bg-warn", red: "bg-bad" } as const;
 const FULL = "__full__";
+const COVERAGE_HE = { partial: "חלק מהשורט הזה כבר לא נמצא בפרק המלא. השורט עצמו עדיין ייוצא כמו שהוא.", full: "כל הקטע של השורט הזה הוסר מהפרק המלא. השורט עצמו עדיין ייוצא כמו שהוא." } as const;
 
 type Gap = { id: string; w_start: number; w_end: number; start_sec: number; end_sec: number; score?: number; category?: string; reason?: string };
 type Teaser = { id: string; start_sec: number; end_sec: number; angle_he: string; quote_he: string };
@@ -74,7 +76,7 @@ function PlaylistRow({ id, active, thumb, alt, sec, title, badge, dim, onClick }
 }
 
 export function Review() {
-  const { currentDir, projects, metrics, review, preview, submitting, pausedForReview, lastError } = useApp();
+  const { currentDir, projects, metrics, review, preview, submitting, pausedForReview, lastError, outdatedCut } = useApp();
   const p = projects.find((x) => x.dir === currentDir) ?? null;
   const m = currentDir ? metrics[currentDir] ?? null : null;
   const exportIsFresh = p?.stage === "done";                                       // the engine reports "done" only while stages.export.status === "done"
@@ -161,10 +163,18 @@ export function Review() {
   const chooseOrder = (m: "chrono" | "ai") => { setOrderMode(m); if (m === "ai" && !order.length) setOrder((suggested.length ? suggested : chronIds).filter((id) => !tIds.includes(id))); };
   const orderPayload = orderMode === "ai" ? normOrder : [];
   const shorts = review?.shorts ?? [];
+  const uncovered = useMemo(() => Object.fromEntries((review?.shorts ?? []).filter((s) => !dropShorts.has(s.id))      // live: recomputed from the edits on screen
+    .map((s) => [s.id, shortCoverage(s, all, dropKeeps, edits, gaps, restoreGaps, shortEdits).state])), [review, all, dropShorts, dropKeeps, edits, gaps, restoreGaps, shortEdits]);
+  const coverageTip = (id: string, focusable: boolean) => {
+    const state = uncovered[id];
+    return state === "partial" || state === "full" ? <WarnTip text={COVERAGE_HE[state]} focusable={focusable} testId={`${focusable ? "coverage-detail" : "coverage"}-${id}`} /> : null;
+  };
   const topics = review?.topic_map ?? [];
   const seamNotes = (review?.seam_notes ?? []) as unknown as SeamNote[];
   const shortWord = (s: (typeof shorts)[number], side: Edge) => shortEdits[s.id]?.[side] ?? (side === "start" ? s.w_start : s.w_end);
   const shortTime = (s: (typeof shorts)[number], side: Edge) => (((side === "start" ? s.start_opts : s.end_opts) ?? []) as unknown as Opt[]).find((o) => o.w === shortWord(s, side))?.t ?? (side === "start" ? s.start_sec : s.end_sec);
+  /** What really plays: the engine's figure (cut fillers, pauses and removed stretches do not count) plus the edges moved on screen. */
+  const shortSec = (s: (typeof shorts)[number]) => Math.max(0, (s.play_sec || s.end_sec - s.start_sec) + (s.segments?.length ? 0 : shortTime(s, "end") - s.end_sec - (shortTime(s, "start") - s.start_sec)));
   /** The offered word nearest to one second earlier/later than the current edge (null when none, or when the Short would drop under 3 s). */
   const trimTo = (s: (typeof shorts)[number], side: Edge, dir: -1 | 1): Opt | null => {
     const cur = shortTime(s, side);
@@ -308,6 +318,18 @@ export function Review() {
         </div>
       </header>
       {(staleExport || !cutReady) && <p role="status" dir="rtl" data-testid="stale-export" className="rounded-lg bg-yellow-500/10 p-3 text-sm text-yellow-200 ring-1 ring-inset ring-yellow-400/20">{cutReady ? "גרסה קודמת — יש לייצא מחדש כדי לראות את התוצאה העדכנית" : "הרצת ה-AI האחרונה לא הושלמה — יש ללחוץ על «הרץ מחדש החלטות AI» לפני הייצוא"}</p>}
+      {outdatedCut && outdatedCut.dir === currentDir && (
+        <Modal title="החיתוך הזה כבר לא מעודכן" onClose={actions.dismissOutdatedCut}>
+          <div dir="rtl" data-testid="outdated-cut" className="space-y-3 text-[13px]">
+            <p>{outdatedCut.canAccept ? "ההגדרות, התמלול או מדריכי הערוץ השתנו מאז שהחיתוך נוצר." : outdatedCut.reason === "not_ready" ? "התמלול או הרצת ה-AI האחרונה לא הושלמו, ולכן אי אפשר לייצא את החיתוך." : "סרטון המקור השתנה מאז שהחיתוך נוצר, ולכן אי אפשר לייצא אותו."} העריכות שלך נשמרו ושום דבר לא הופעל.</p>
+            <p className="text-slate-400">הרצה מחדש של ה-AI יוצרת חיתוך חדש, והעריכות הנוכחיות לא יחולו עליו.</p>
+            <div className="flex flex-wrap gap-2">
+              {outdatedCut.canAccept && <Button onClick={() => void actions.exportReviewed(true)}>ייצא את החיתוך כמו שהוא</Button>}
+              <Button variant="ghost" onClick={() => void actions.rerunDecide()}>הרץ מחדש החלטות AI</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {moreOpen && p && <MoreShortsPanel p={p} onClose={() => setMoreOpen(false)} />}
       {canMore && review && !(review.episode_title_ideas?.length || review.youtube_description || review.shorts.some((s) => (s.title_ideas ?? []).length)) && (
         <div data-testid="titles-missing" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-brand-500/10 p-3 text-sm text-slate-200 ring-1 ring-inset ring-brand-400/20">
@@ -342,6 +364,7 @@ export function Review() {
               <div className="flex flex-wrap items-center gap-2">
                 <Bidi mono>{short.id}</Bidi>
                 <Badge tone="info">ציון <Bidi>{short.virality}</Bidi></Badge>
+                {coverageTip(short.id, true)}
                 {short.archetype && <Badge tone="info">{ARCHETYPE_HE[short.archetype] ?? short.archetype}</Badge>}
                 <span data-testid={`short-range-${short.id}`} className="text-[12px] text-slate-500">{short.segments?.length ? <><Bidi>{short.segments.length}</Bidi> קטעים, <Bidi mono>{formatClock(short.play_sec ?? 0)}</Bidi></> : <Bidi mono>{formatClock(shortTime(short, "start"))} – {formatClock(shortTime(short, "end"))}</Bidi>}</span>
               </div>
@@ -400,7 +423,7 @@ export function Review() {
                              onSeek={seekSource} onSelect={playKeep} onPreview={playKeep} onToggle={(id) => toggle(dropKeeps, id, setDropKeeps)} />
               </Card>
               {topics.length > 0 && (
-                <TopicMap topics={topics} picks={{ dropKeeps, restoreGaps }} warnings={review.warnings ?? []} notes={seamNotes.filter((n) => n.where === "episode")}
+                <TopicMap topics={topics} gaps={gaps} picks={{ dropKeeps, restoreGaps }} warnings={review.warnings ?? []} notes={seamNotes.filter((n) => n.where === "episode")}
                           onChange={(n) => { setDropKeeps(n.dropKeeps); setRestoreGaps(n.restoreGaps); }} onPlay={(a, b) => playSource(a, b, false)} />
               )}
               {exportedView && <div><Button variant="ghost" aria-pressed={editOpen} onClick={() => setEditOpen((v) => !v)}>ערוך קטעים וייצא מחדש</Button></div>}
@@ -559,9 +582,9 @@ export function Review() {
               {shorts.length > 0 && <li className="px-2 pb-1 pt-3 text-[11px] font-medium text-slate-500">שורטס</li>}
               {shorts.map((s) => (
                 <PlaylistRow key={s.id} id={s.id} active={sel === s.id} thumb={s.thumbnail_path && p ? inProject(p.dir, s.thumbnail_path) : null} alt={titles[s.id] ?? s.title_he}
-                             sec={s.segments?.length ? s.play_sec ?? 0 : shortTime(s, "end") - shortTime(s, "start")} dim={dropShorts.has(s.id)} onClick={() => select(s.id)}
+                             sec={shortSec(s)} dim={dropShorts.has(s.id)} onClick={() => select(s.id)}
                              title={(titles[s.id] ?? s.title_he) || s.id}
-                             badge={<><Badge tone={s.virality >= 80 ? "ok" : "info"}>ציון <Bidi>{s.virality}</Bidi></Badge>{exportIsFresh && fileOf(p, s.id) ? <Badge>מוכן</Badge> : null}{dropShorts.has(s.id) && <Badge tone="warn">לא ייוצא</Badge>}</>} />
+                             badge={<>{coverageTip(s.id, false)}<Badge tone={s.virality >= 80 ? "ok" : "info"}>ציון <Bidi>{s.virality}</Bidi></Badge>{exportIsFresh && fileOf(p, s.id) ? <Badge>מוכן</Badge> : null}{dropShorts.has(s.id) && <Badge tone="warn">לא ייוצא</Badge>}</>} />
               ))}
             </ul>
           )}

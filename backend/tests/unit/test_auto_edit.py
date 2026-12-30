@@ -113,8 +113,10 @@ def test_trim_isolated_keeps_fillers_glued_into_fluent_speech():
 def test_persona_flags_filter_llm_removals():
     plan = ae.AutoEditPlan(removals=[ae.Removal(from_id="U0002", to_id="U0002", reason="major_stutter_retake"),
                                      ae.Removal(from_id="U0004", to_id="U0004", reason="tangent")])
-    d1, _ = ae.build(transcript(), persona(), plan, None)               # defaults: retakes yes, tangents no
-    assert cut_words(d1) == set(range(5, 10))
+    d1, _ = ae.build(transcript(), persona(), plan, None)               # defaults: both go
+    assert cut_words(d1) == set(range(5, 10)) | set(range(15, 20))
+    d3, _ = ae.build(transcript(), persona(cleanup={"remove_tangents": False}), plan, None)
+    assert cut_words(d3) == set(range(5, 10))
     d2, _ = ae.build(transcript(), persona(cleanup={"remove_retakes": False, "remove_tangents": True}), plan, None)
     assert cut_words(d2) == set(range(15, 20))
 
@@ -532,3 +534,66 @@ def test_wav_energy_tells_silence_from_a_loud_burst(tmp_path):
         w.writeframes(pcm.tobytes())
     probe = ae.wav_energy(p)
     assert probe(0.0, 1.0) < -45 and probe(1.0, 2.0) > -45
+
+
+# ---------------------------------------------------------------- graceful removal cap, Short endings, removed words
+def rem(a: int, b: int, reason: str) -> ae.Removal:
+    return ae.Removal(from_id=f"U{a:04d}", to_id=f"U{b:04d}", reason=reason)
+
+
+def test_the_cap_keeps_the_removals_that_fit_and_reports_only_those():
+    plan = ae.AutoEditPlan(removals=[rem(1, 50, "dry_small_talk"), rem(60, 100, "dry_small_talk"), rem(110, 112, "major_stutter_retake")])      # 50 + 41 + 3 of 120 sentences
+    dec, w = ae.build(transcript(), persona(), plan, None)
+    assert cut_words(dec) == set(range(0, 250)) | set(range(545, 560)) and "W_LLM_REMOVAL_CAP" in w                  # retake first, then the longer small talk
+    assert dec.cut_reasons["dry_small_talk"] == 1 and dec.cut_reasons["major_stutter_retake"] == 1
+    assert sorted(s["w_start"] for s in dec.removed_spans) == [0, 545]
+    dec, w = ae.build(transcript(), persona(), ae.AutoEditPlan(removals=[rem(1, 60, "dry_small_talk")]), None)
+    assert cut_words(dec) == set(range(0, 300)) and "W_LLM_REMOVAL_CAP" not in w                                     # exactly half is allowed
+
+
+def test_the_cap_is_measured_on_what_is_left_after_whole_topics_went():
+    plan = ae.AutoEditPlan(removals=[rem(61, 100, "dry_small_talk")])                                                # 40 of the 60 sentences that remain
+    dec, w = ae.build(transcript(), persona(), plan, None, drop_spans=[(0, 299)])
+    assert cut_words(dec) == set(range(0, 300)) and "W_LLM_REMOVAL_CAP" in w
+
+
+def test_a_long_short_keeps_its_ending_and_quotes_its_new_opening():
+    one = ae.ShortsPlan(shorts=[ae.ShortOut(from_id="U0001", to_id="U0030", virality=90, title_he="א", hook_quote_he="הציטוט הישן")])       # 75 s
+    s = ae.build(transcript(), persona(shorts={"min_duration_sec": 30, "max_duration_sec": 60}), None, one)[0].shorts[0]
+    assert s["w_end"] == 149 and s["w_start"] > 0
+    assert s["hook_quote_he"].startswith(f"מילה{s['w_start']} ")
+    fits = ae.ShortsPlan(shorts=[ae.ShortOut(from_id="U0001", to_id="U0016", virality=90, title_he="א", hook_quote_he="הציטוט המקורי")])
+    assert ae.build(transcript(), persona(), None, fits)[0].shorts[0]["hook_quote_he"] == "הציטוט המקורי"
+
+
+@pytest.mark.parametrize("allowed", [False, True])
+def test_a_short_plays_words_the_episode_removed_only_when_allowed(allowed):
+    plan = ae.AutoEditPlan(removals=[rem(5, 10, "dry_small_talk"), rem(40, 60, "dry_small_talk")])
+    shorts = ae.ShortsPlan(shorts=[ae.ShortOut(from_id="U0001", to_id="U0022", virality=90, title_he="א"), ae.ShortOut(from_id="U0041", to_id="U0055", virality=80, title_he="ב")])
+    dec, _ = ae.build(transcript(), persona(shorts={"allow_from_dropped": allowed, "min_duration_sec": 30, "max_duration_sec": 60}), plan, shorts)
+    played = {i for s in dec.shorts for a, b in s["keeps"] for i in range(a, b + 1)}
+    assert len(dec.shorts) == (2 if allowed else 1) and bool(played & cut_words(dec)) is allowed
+    assert any(r["reason"] == "removed_from_episode" for r in dec.rejected_shorts) is not allowed
+
+
+# ---------------------------------------------------------------- coherence pass on a very long episode
+def test_the_second_half_of_a_long_episode_reaches_the_coherence_pass():
+    t = long_transcript(150)
+    n = 260                                                                       # 260 blocks: far above the old limits of 40 joins / 60 blocks
+    size = len(t.words) // n
+    keeps = [ae.Keep(id=f"K{i + 1:02d}", w_start=i * size, w_end=i * size + size - 7, confidence="green") for i in range(n)]
+    seen = {}
+
+    class C:
+        def generate(self, system, user, schema, **kw):
+            seen["user"] = user
+            return ae.BoundaryPlan(joins=[ae.JoinVerdict(after_keep=f"K{i:02d}", verdict="restore") for i in (100, 11, 250)])
+    dec, _ = ae.coherence_pass(t, ae.Decisions(mode="auto", keeps=keeps), persona(), C())
+    joins = seen["user"].split("בלוקים:")[0]
+    asked = [int(x.split(":")[0][1:]) for x in joins.split("\n") if x.startswith("K")]
+    assert len(asked) == ae.MAX_JOINS and asked[0] == 1 and asked[-1] == n - 1 and max(b - a for a, b in zip(asked, asked[1:])) <= 2      # thinned evenly, never cut off
+    assert f"\nK{n} [" in seen["user"] and len(dec.keeps) == n - 3
+
+
+def test_spread_keeps_the_ends_and_the_order():
+    assert ae.spread([1, 2, 3], 5) == [1, 2, 3] and ae.spread(list(range(10)), 4) == [0, 3, 6, 9]

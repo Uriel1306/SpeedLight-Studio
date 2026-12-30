@@ -51,16 +51,31 @@ class Inputs(Model):
 
 
 class ShortsRange(Model):
-    min_count: int = Field(3, ge=0, le=50)
-    max_count: int = Field(8, ge=0, le=50)
-    min_duration_sec: int = Field(30, ge=5, le=180)
-    max_duration_sec: int = Field(60, ge=5, le=180)
-    episode_title_ideas_count: int | None = Field(None, ge=0, le=20)     # None = the persona's value
+    """Per-run override of `Persona.shorts`. None = the persona's value: the defaults live in `models/persona.py` and nowhere else."""
+    min_count: int | None = Field(None, ge=0, le=50)
+    max_count: int | None = Field(None, ge=0, le=50)
+    min_duration_sec: int | None = Field(None, ge=5, le=180)
+    max_duration_sec: int | None = Field(None, ge=5, le=180)
+    episode_title_ideas_count: int | None = Field(None, ge=0, le=20)
     short_title_ideas_count: int | None = Field(None, ge=0, le=10)
 
     @model_validator(mode="after")
     def _ordered(self) -> "ShortsRange":
-        if self.min_count > self.max_count or self.min_duration_sec > self.max_duration_sec:
+        for lo, hi in ((self.min_count, self.max_count), (self.min_duration_sec, self.max_duration_sec)):
+            if lo is not None and hi is not None and lo > hi:
+                raise ValueError("min must not exceed max")
+        return self
+
+
+class EpisodeTarget(Model):
+    """Per-project final length of the episode, in minutes. None = the persona's `episode` value."""
+    mode: Literal["range", "ai_decides"] = "range"
+    min_min: float | None = Field(None, gt=0, le=600)
+    max_min: float | None = Field(None, gt=0, le=600)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "EpisodeTarget":
+        if self.min_min is not None and self.max_min is not None and self.min_min > self.max_min:
             raise ValueError("min must not exceed max")
         return self
 
@@ -83,6 +98,7 @@ class RunSettings(Model):
     assets_map_path: str | None = None
     assets_map_sha256: str | None = None
     shorts: ShortsRange | None = None      # per-run override of the persona's Shorts range (None = use the persona)
+    episode: EpisodeTarget | None = None   # per-project episode length (None = use the persona)
     outputs: list[str] = ["master", "srt_full", "transcript_txt", "xmeml", "fcpxml", "otio", "edl_markers", "report", "shorts"]
     allow_cloud: bool = True        # SNAPSHOT of project.json at job start; never the source of truth
     llm: LlmRef | None = None
@@ -154,6 +170,7 @@ class InputFileInfo(Model):
     mtime: float
     settled: bool
     kind: Literal["video", "audio", "report", "insert", "other"]
+    duration_sec: float | None = None      # videos only, once an opened project was probed (None = not known)
 
 
 class OutputFileInfo(Model):

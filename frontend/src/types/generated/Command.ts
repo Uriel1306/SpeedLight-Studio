@@ -386,6 +386,7 @@ export type Ts46 = string | null;
 export type Type46 = "save_assets_map";
 export type V46 = number;
 export type YamlText2 = string;
+export type AcceptOutdatedCut = boolean;
 export type Force = boolean;
 export type FreshAi = boolean;
 export type FromStage = ("ingest" | "transcribe" | "decide" | "review" | "optimize" | "export") | null;
@@ -398,6 +399,9 @@ export type AsrChunkSec = number | null;
 export type AssetsMapPath = string | null;
 export type AssetsMapSha256 = string | null;
 export type AutoFree3 = boolean;
+export type MaxMin = number | null;
+export type MinMin = number | null;
+export type Mode1 = "range" | "ai_decides";
 export type Model = string | null;
 export type Provider2 = "gemini" | "anthropic";
 export type Outputs = string[];
@@ -405,10 +409,10 @@ export type PersonaPath = string | null;
 export type PersonaSha256 = string | null;
 export type PreflightSettleSec = number;
 export type EpisodeTitleIdeasCount = number | null;
-export type MaxCount = number;
-export type MaxDurationSec = number;
-export type MinCount = number;
-export type MinDurationSec = number;
+export type MaxCount = number | null;
+export type MaxDurationSec = number | null;
+export type MinCount = number | null;
+export type MinDurationSec = number | null;
 export type ShortTitleIdeasCount = number | null;
 export type Ts47 = string | null;
 export type Type47 = "start_job";
@@ -915,6 +919,7 @@ export interface SaveAssetsMap {
   yaml_text: YamlText2;
 }
 export interface StartJob {
+  accept_outdated_cut?: AcceptOutdatedCut;
   force?: Force;
   fresh_ai?: FreshAi;
   from_stage?: FromStage;
@@ -934,6 +939,7 @@ export interface RunSettings {
   assets_map_path?: AssetsMapPath;
   assets_map_sha256?: AssetsMapSha256;
   auto_free?: AutoFree3;
+  episode?: EpisodeTarget | null;
   llm?: LlmRef | null;
   outputs?: Outputs;
   persona_path?: PersonaPath;
@@ -941,10 +947,21 @@ export interface RunSettings {
   preflight_settle_sec?: PreflightSettleSec;
   shorts?: ShortsRange | null;
 }
+/**
+ * Per-project final length of the episode, in minutes. None = the persona's `episode` value.
+ */
+export interface EpisodeTarget {
+  max_min?: MaxMin;
+  min_min?: MinMin;
+  mode?: Mode1;
+}
 export interface LlmRef {
   model?: Model;
   provider: Provider2;
 }
+/**
+ * Per-run override of `Persona.shorts`. None = the persona's value: the defaults live in `models/persona.py` and nowhere else.
+ */
 export interface ShortsRange {
   episode_title_ideas_count?: EpisodeTitleIdeasCount;
   max_count?: MaxCount;
