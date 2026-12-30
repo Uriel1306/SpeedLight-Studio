@@ -180,3 +180,10 @@ Notes (M10): brand string lives in `frontend/src/i18n/he.ts` (`APP_NAME`, `COPYR
 - [x] **LLM daily quota & live resolution:** `E_API_DAILY_QUOTA` in `errors.py`, `FreeAutoClient` rotation/exhaustion + `on_wait` cooldown messages, `LlmClient._resolve_live()`, atomic cache writes (`write_json_atomic`).
 - [x] **Windows paths, CUDA probe, packaging, Rust:** `workspace/root.py` (`normalize_path`, `ensure_dir` with `GetFileAttributesW` fallback, `is_accessible_dir`), `hardware.py` (`_cuda_runtime_available` checking `cublas64_12.dll`), `bundle_sidecar.py` (`tokenizers`, `yt_dlp`), `sidecar.rs` `wait_for_exit` lock guard cleanup, `Cargo.lock` added, `binaries/*/.gitkeep` removed.
 - [ ] **Git hygiene & Rust verification:** Review/commit the 56 modified + 4 untracked files; resolve `cargo check` `Access is denied (os error 5)` in `frontend/src-tauri` build script and run `cargo test` / `cargo clippy` before packaging.
+
+## Subtitles in the playlist sync, Unit 2 (2026-12-31)
+- [x] `intelligence/transcripts.py`: cleaning, language gate, track choice, per-video files + index, reason codes.
+- [x] `channel_scrape.sync`: pool per platform, backoff, single links, Instagram metadata, subtitles for older videos, `item_issues`.
+- [x] `get_video_transcript`, transcript flags in `learning_catalog`, `subtitle_lang` in `save_playlist_sources`.
+- [x] Library subtitle window, yellow per-video warnings, language choice in Settings.
+- [ ] Manual live check: one Hebrew YouTube video, one TikTok video, one public reel.

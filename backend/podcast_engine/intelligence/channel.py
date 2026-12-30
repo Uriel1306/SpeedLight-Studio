@@ -1,10 +1,13 @@
 """Channel Style Intelligence: the persistent playlist sources, the incremental sync state and the scraped catalogs.
 
 Everything lives in `profiles/channel_intelligence/` of the app data dir (outside any episode, shared by every project):
-`sources.json`, `sync_state.json`, `youtube_catalog.json`, `tiktok_catalog.json` + the three generated Markdown guides."""
+`sources.json`, `sync_prefs.json`, `sync_state.json`, one `<platform>_catalog.json` each + the three generated Markdown guides.
+The subtitles live next to them, see `transcripts.py`."""
 from __future__ import annotations
 
+import functools
 import re
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -17,12 +20,27 @@ DIR_NAME = "channel_intelligence"
 THUMBS_DIR = "thumbs"
 _THUMB_EXTS = (".jpg", ".webp", ".png")
 _SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")
-MAX_SOURCES = 12
+MAX_SOURCES = 12                                    # playlists
+MAX_SINGLES = 50                                    # single videos
 GUIDES = ("youtube_style_guide", "tiktok_shorts_insights", "editor_thinking_playbook")
-CATALOGS = {"youtube": "youtube_catalog.json", "tiktok": "tiktok_catalog.json"}
+CATALOGS = {"youtube": "youtube_catalog.json", "tiktok": "tiktok_catalog.json", "instagram": "instagram_catalog.json"}
+AI_PLATFORMS = ("youtube", "tiktok")                # what the ratings, guides and prompts are built from; Instagram is only shown in the library
+SUBTITLE_LANGS = ("he", "en")
 _YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 _TT_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}
+_IG_HOSTS = {"instagram.com", "www.instagram.com", "m.instagram.com"}
 _LIST_ID = re.compile(r"^[A-Za-z0-9_-]{10,64}$")
+
+
+_LOCK = threading.RLock()                           # every read-modify-write of a catalog: a star given during a sync must survive it
+
+
+def _locked(fn):
+    @functools.wraps(fn)
+    def inner(*a, **k):
+        with _LOCK:
+            return fn(*a, **k)
+    return inner
 
 
 def ci_dir() -> Path:
@@ -62,21 +80,45 @@ def now_iso() -> str:
 
 # --------------------------------------------------------------------------- sources
 def normalize_url(raw: str) -> tuple[str, str]:
-    """-> (platform, canonical playlist url). YouTube `watch?v=..&list=PL..` -> `playlist?list=PL..`; TikTok loses every query param."""
+    """-> (platform, canonical url) of a public playlist or single video. YouTube `watch?v=..&list=PL..` -> `playlist?list=PL..`; every other query param is dropped."""
     u = urlparse((raw or "").strip())
     host = (u.hostname or "").lower()
     if u.scheme not in ("http", "https"):
         raise EngineError("E_INVALID_ARGUMENT", "הכתובת חייבת להתחיל ב-https", details={"field": "url"})
     if host in _YT_HOSTS:
         lid = (parse_qs(u.query).get("list") or [""])[0]
-        if not _LIST_ID.match(lid):
-            raise EngineError("E_INVALID_ARGUMENT", "בכתובת היוטיוב חסר מזהה פלייליסט (list=...)", details={"field": "url"})
-        return "youtube", f"https://www.youtube.com/playlist?list={lid}"
+        if _LIST_ID.match(lid):
+            return "youtube", f"https://www.youtube.com/playlist?list={lid}"
+        from ..workspace.projects import parse_youtube_video_url
+
+        try:
+            return "youtube", parse_youtube_video_url(raw)[1]
+        except EngineError:
+            raise EngineError("E_INVALID_ARGUMENT", "זו לא כתובת של פלייליסט או סרטון ביוטיוב", details={"field": "url"}) from None
     if host in _TT_HOSTS:
+        if m := _TT_SINGLE.match(u.path):
+            return "tiktok", f"https://www.tiktok.com/@{m.group(1)}/video/{m.group(2)}"
         if not re.search(r"/@[^/]+/(playlist|collection)/[^/]+", u.path):
-            raise EngineError("E_INVALID_ARGUMENT", "זו לא כתובת של פלייליסט בטיקטוק (…/@משתמש/playlist/…)", details={"field": "url"})
+            raise EngineError("E_INVALID_ARGUMENT", "זו לא כתובת של פלייליסט או סרטון בטיקטוק (…/@משתמש/playlist/… או …/video/…)", details={"field": "url"})
         return "tiktok", f"https://www.tiktok.com{u.path.rstrip('/')}"
-    raise EngineError("E_INVALID_ARGUMENT", "נתמכים רק פלייליסטים של YouTube ו-TikTok", details={"field": "url"})
+    if host in _IG_HOSTS:
+        if m := _IG_SINGLE.match(u.path):
+            return "instagram", f"https://www.instagram.com/{'p' if m.group(1) == 'p' else 'reel'}/{m.group(2)}/"
+        raise EngineError("E_INVALID_ARGUMENT", "באינסטגרם אפשר להוסיף רק קישור לסרטון ציבורי בודד (…/reel/… או …/p/…)", details={"field": "url"})
+    raise EngineError("E_INVALID_ARGUMENT", "נתמכים רק קישורים ציבוריים של YouTube, TikTok ו-Instagram", details={"field": "url"})
+
+
+_TT_SINGLE = re.compile(r"^/@([\w.\-]+)/video/(\d{10,})/?$")
+_IG_SINGLE = re.compile(r"^(?:/[\w.]+)?/(p|reels?|tv)/([A-Za-z0-9_-]{5,40})/?$")
+
+
+def single_id(url: str) -> str | None:
+    """The video id of a canonical single-video url, None for a playlist."""
+    u = urlparse(url)
+    if u.path == "/watch":
+        return (parse_qs(u.query).get("v") or [None])[0]
+    m = _TT_SINGLE.match(u.path) or (_IG_SINGLE.match(u.path) if (u.hostname or "") in _IG_HOSTS else None)
+    return m.group(2) if m else None
 
 
 def read_sources() -> list[str]:
@@ -95,16 +137,32 @@ def read_sources() -> list[str]:
 
 def save_sources(urls: list[str]) -> list[str]:
     """Normalises, de-duplicates and persists; any invalid URL refuses the whole save (the UI shows which)."""
-    if len(urls) > MAX_SOURCES:
-        raise EngineError("E_INVALID_ARGUMENT", details={"field": "urls"})
     seen, out = set(), []
     for u in urls:
         _, n = normalize_url(u)
         if n not in seen:
             seen.add(n)
             out.append(n)
+    singles = sum(1 for n in out if single_id(n))
+    if len(out) - singles > MAX_SOURCES or singles > MAX_SINGLES:
+        raise EngineError("E_INVALID_ARGUMENT", f"אפשר לשמור עד {MAX_SOURCES} פלייליסטים ועד {MAX_SINGLES} סרטונים בודדים", details={"field": "urls"})
     write_json_atomic(ci_dir() / "sources.json", {"urls": out})
     return out
+
+
+def subtitle_lang() -> str:
+    """The language subtitles are collected in. A sync preference only: it never enters the persona or a cut's key."""
+    try:
+        v = read_json(ci_dir() / "sync_prefs.json")["subtitle_lang"]
+    except (EngineError, OSError, KeyError, TypeError):
+        return "he"
+    return v if v in SUBTITLE_LANGS else "he"
+
+
+def set_subtitle_lang(lang: str) -> None:
+    if lang not in SUBTITLE_LANGS:
+        raise EngineError("E_INVALID_ARGUMENT", details={"field": "subtitle_lang"})
+    write_json_atomic(ci_dir() / "sync_prefs.json", {"subtitle_lang": lang})
 
 
 def sources_view() -> list[dict]:
@@ -176,10 +234,13 @@ def writable_catalog(platform: str) -> list[dict]:
 PRESERVED = ("editor_rating", "editor_note", "ai_rating", "ai_explanation", "ai_rated_at")     # a re-scrape never touches the ratings
 
 
+@_locked
 def append_catalog(platform: str, item: dict) -> None:
     have = writable_catalog(platform)
     old = next((i for i in have if i.get("id") == item.get("id")), {})
     item = {**item, **{k: old[k] for k in PRESERVED if k in old}}
+    if not item.get("transcript") and old.get("transcript"):              # a re-scrape without text never erases text
+        item |= {k: old[k] for k in ("transcript", "text_source") if k in old}
     items = [i for i in have if i.get("id") != item.get("id")]
     items.append(item)
     write_json_atomic(ci_dir() / CATALOGS[platform], {"items": items}, indent=None)
@@ -188,6 +249,7 @@ def append_catalog(platform: str, item: dict) -> None:
 AI_FIELDS = ("ai_rating", "ai_explanation", "ai_rated_at")
 
 
+@_locked
 def reset_ai_ratings(include_editor_overrides: bool = False) -> int:
     """Drop the AI rating/explanation from every catalog item (metadata, transcripts and top_comments stay). Editor fields only on request.
     The catalog files are rewritten, so the decide cache key (which stamps them) changes. -> items changed."""
@@ -219,6 +281,7 @@ def reset_ai_insights() -> dict:
     return {"ratings": ratings, "guides": guides}
 
 
+@_locked
 def update_catalog_item(platform: str, vid: str, fields: dict) -> bool:
     """Read-modify-write one catalog entry in place (rating / metadata updates). -> whether the id exists."""
     items = writable_catalog(platform)
@@ -271,12 +334,12 @@ def views_per_day(item: dict, today: "datetime | None" = None) -> float | None:
     return v / max(a, MIN_AGE_DAYS) if a is not None else float(v)
 
 
-def catalog_all() -> list[dict]:
-    """Both catalogs, each item tagged with its platform, `age_days` / `is_new` / `views_per_day` and with `rel_views` (views per day, age-normalised)
+def catalog_all(platforms: tuple[str, ...] = AI_PLATFORMS) -> list[dict]:
+    """The catalogs of `platforms`, each item tagged with its platform, `age_days` / `is_new` / `views_per_day` and with `rel_views` (views per day, age-normalised)
     / `rel_engagement` vs. the channel (per-platform) median."""
     out: list[dict] = []
     now = datetime.now(timezone.utc)
-    for plat in ("youtube", "tiktok"):
+    for plat in platforms:
         items = [{**i, "platform": plat} for i in read_catalog(plat)]
         for i in items:
             lp = local_thumb_path(plat, str(i.get("id") or ""))
@@ -344,12 +407,12 @@ def read_file(name: str) -> dict:
         return {"name": name, "text": f.read_text(encoding="utf-8") if f.is_file() else "", "items": [], "mtime": f.stat().st_mtime if f.is_file() else None}
     if name == "catalog":
         items = []
-        for plat in ("youtube", "tiktok"):
+        for plat in CATALOGS:
             for i in read_catalog(plat):
                 body = str(i.get("description") or i.get("transcript") or "")
                 items.append({"id": i.get("id", ""), "platform": plat, "title": str(i.get("title") or "")[:200], "url": i.get("url", ""),
                               "preview": body[:400], "source": i.get("text_source", "")})
-        stamps = [f.stat().st_mtime for plat in ("youtube", "tiktok") if (f := ci_dir() / f"{plat}_catalog.json").is_file()]
+        stamps = [f.stat().st_mtime for plat in CATALOGS if (f := ci_dir() / f"{plat}_catalog.json").is_file()]
         return {"name": name, "text": "", "items": items, "mtime": max(stamps) if stamps else None}
     raise EngineError("E_INVALID_ARGUMENT", details={"field": "name"})
 

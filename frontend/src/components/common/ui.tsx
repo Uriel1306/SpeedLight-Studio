@@ -19,6 +19,36 @@ export function Badge({ tone = "neutral", children, title, testId }: { tone?: To
   );
 }
 
+export type Platform = "youtube" | "tiktok" | "instagram";
+const PLATFORMS: Record<Platform, [string, Tone]> = { youtube: ["YouTube", "info"], tiktok: ["TikTok", "warn"], instagram: ["Instagram", "neutral"] };
+
+export function PlatformBadge({ platform }: { platform: Platform }) {
+  const [name, tone] = PLATFORMS[platform];
+  return <Badge tone={tone}><Bidi>{name}</Bidi></Badge>;
+}
+
+const ISSUES_SHOWN = 5;
+
+/** The videos a sync could not read in full, by reason: what happened, then which videos. */
+export function ItemIssues({ issues }: { issues: { video_id: string; title: string; platform: Platform; reason_code: string; user_message: string }[] }) {
+  const [all, setAll] = useState(false);
+  const groups = new Map<string, typeof issues>();
+  for (const i of issues) groups.set(i.user_message, [...(groups.get(i.user_message) ?? []), i]);
+  return (
+    <div data-testid="item-issues" className="max-h-60 space-y-2 overflow-auto">
+      {[...groups].map(([message, rows]) => (
+        <div key={message}>
+          <p>{message}{rows.length > 1 && <> (<Bidi mono>{rows.length}</Bidi> סרטונים)</>}</p>
+          <ul className="mt-1 space-y-0.5 ps-3 text-yellow-100/90">
+            {(all ? rows : rows.slice(0, ISSUES_SHOWN)).map((r) => <li key={`${r.platform}:${r.video_id}`} className="flex items-center gap-1.5"><PlatformBadge platform={r.platform} /><span className="min-w-0 truncate" title={r.title}>{r.title}</span></li>)}
+          </ul>
+        </div>
+      ))}
+      {!all && [...groups.values()].some((r) => r.length > ISSUES_SHOWN) && <button type="button" onClick={() => setAll(true)} className="underline">הצג את כולם</button>}
+    </div>
+  );
+}
+
 /** `glow` = the screen's ONE primary action (docs/DESIGN_SYSTEM.md: glow is never decoration). */
 export function Button({ variant = "primary", glow = false, className = "", ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger" | "quiet"; glow?: boolean }) {
   const v = {

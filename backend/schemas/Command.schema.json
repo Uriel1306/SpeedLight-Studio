@@ -1270,6 +1270,77 @@
       "title": "GetReview",
       "type": "object"
     },
+    "GetVideoTranscript": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "platform": {
+          "enum": [
+            "youtube",
+            "tiktok",
+            "instagram"
+          ],
+          "title": "Platform",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "get_video_transcript",
+          "default": "get_video_transcript",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "video_id": {
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "platform",
+        "video_id"
+      ],
+      "title": "GetVideoTranscript",
+      "type": "object"
+    },
     "ImportInputVideo": {
       "additionalProperties": false,
       "description": "Pick a raw video from anywhere on the PC: it is copied into <project>/input/ (progress events), then selected.",
@@ -2721,7 +2792,8 @@
         "platform": {
           "enum": [
             "youtube",
-            "tiktok"
+            "tiktok",
+            "instagram"
           ],
           "title": "Platform",
           "type": "string"
@@ -2854,6 +2926,22 @@
           "default": null,
           "title": "Job"
         },
+        "subtitle_lang": {
+          "anyOf": [
+            {
+              "enum": [
+                "he",
+                "en"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle Lang"
+        },
         "ts": {
           "anyOf": [
             {
@@ -2873,11 +2961,19 @@
           "type": "string"
         },
         "urls": {
-          "items": {
-            "type": "string"
-          },
-          "title": "Urls",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Urls"
         },
         "v": {
           "default": 1,
@@ -2885,9 +2981,6 @@
           "type": "integer"
         }
       },
-      "required": [
-        "urls"
-      ],
       "title": "SavePlaylistSources",
       "type": "object"
     },
@@ -4216,6 +4309,7 @@
       "get_learning_catalog": "#/$defs/GetLearningCatalog",
       "get_persona": "#/$defs/GetPersona",
       "get_review": "#/$defs/GetReview",
+      "get_video_transcript": "#/$defs/GetVideoTranscript",
       "import_input_video": "#/$defs/ImportInputVideo",
       "import_short_examples": "#/$defs/ImportShortExamples",
       "init": "#/$defs/Init",
@@ -4344,6 +4438,9 @@
     },
     {
       "$ref": "#/$defs/SavePlaylistSources"
+    },
+    {
+      "$ref": "#/$defs/GetVideoTranscript"
     },
     {
       "$ref": "#/$defs/SyncPlaylists"

@@ -380,6 +380,14 @@
           "default": null,
           "title": "Id"
         },
+        "item_issues": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SyncItemIssue"
+          },
+          "title": "Item Issues",
+          "type": "array"
+        },
         "job": {
           "anyOf": [
             {
@@ -2081,6 +2089,14 @@
           "default": null,
           "title": "Id"
         },
+        "item_issues": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SyncItemIssue"
+          },
+          "title": "Item Issues",
+          "type": "array"
+        },
         "job": {
           "anyOf": [
             {
@@ -2092,6 +2108,11 @@
           ],
           "default": null,
           "title": "Job"
+        },
+        "listing_failed": {
+          "default": 0,
+          "title": "Listing Failed",
+          "type": "integer"
         },
         "new": {
           "default": 0,
@@ -2464,6 +2485,11 @@
           "default": null,
           "title": "Id"
         },
+        "instagram_items": {
+          "default": 0,
+          "title": "Instagram Items",
+          "type": "integer"
+        },
         "job": {
           "anyOf": [
             {
@@ -2495,6 +2521,15 @@
           },
           "title": "Sources",
           "type": "array"
+        },
+        "subtitle_lang": {
+          "default": "he",
+          "enum": [
+            "he",
+            "en"
+          ],
+          "title": "Subtitle Lang",
+          "type": "string"
         },
         "synced_at": {
           "anyOf": [
@@ -2825,6 +2860,11 @@
           ],
           "default": null,
           "title": "Id"
+        },
+        "instagram": {
+          "default": 0,
+          "title": "Instagram",
+          "type": "integer"
         },
         "items": {
           "items": {
@@ -6194,6 +6234,56 @@
       "title": "StageEv",
       "type": "object"
     },
+    "SyncItemIssue": {
+      "additionalProperties": false,
+      "description": "One video the sync could not read in full: what the yellow warning lists.",
+      "properties": {
+        "platform": {
+          "enum": [
+            "youtube",
+            "tiktok",
+            "instagram"
+          ],
+          "title": "Platform",
+          "type": "string"
+        },
+        "reason_code": {
+          "enum": [
+            "video_unavailable",
+            "login_required",
+            "captions_missing",
+            "captions_wrong_language",
+            "captions_unreadable",
+            "rate_limited",
+            "network",
+            "unknown"
+          ],
+          "title": "Reason Code",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "user_message": {
+          "title": "User Message",
+          "type": "string"
+        },
+        "video_id": {
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "video_id",
+        "title",
+        "platform",
+        "reason_code",
+        "user_message"
+      ],
+      "title": "SyncItemIssue",
+      "type": "object"
+    },
     "Text": {
       "additionalProperties": false,
       "properties": {
@@ -6361,6 +6451,167 @@
         "summary"
       ],
       "title": "TitlesReady",
+      "type": "object"
+    },
+    "VideoTranscriptEv": {
+      "additionalProperties": false,
+      "properties": {
+        "char_count": {
+          "default": 0,
+          "title": "Char Count",
+          "type": "integer"
+        },
+        "checked_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Checked At"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job"
+        },
+        "lang": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lang"
+        },
+        "platform": {
+          "enum": [
+            "youtube",
+            "tiktok",
+            "instagram"
+          ],
+          "title": "Platform",
+          "type": "string"
+        },
+        "re": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Re"
+        },
+        "source_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "manual",
+                "auto",
+                "embedded",
+                "fallback"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Kind"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "missing",
+            "lang_mismatch",
+            "error",
+            "none"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "style_only": {
+          "default": true,
+          "title": "Style Only",
+          "type": "boolean"
+        },
+        "target_lang": {
+          "enum": [
+            "he",
+            "en"
+          ],
+          "title": "Target Lang",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "ts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ts"
+        },
+        "type": {
+          "const": "video_transcript",
+          "default": "video_transcript",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "video_id": {
+          "title": "Video Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "platform",
+        "video_id",
+        "target_lang",
+        "status"
+      ],
+      "title": "VideoTranscriptEv",
       "type": "object"
     },
     "Warning_": {
@@ -6783,6 +7034,7 @@
       "stage": "#/$defs/StageEv",
       "text": "#/$defs/Text",
       "titles_ready": "#/$defs/TitlesReady",
+      "video_transcript": "#/$defs/VideoTranscriptEv",
       "warning": "#/$defs/Warning_",
       "workspace_found": "#/$defs/WorkspaceFound",
       "workspace_info": "#/$defs/WorkspaceInfo",
@@ -6913,6 +7165,9 @@
     },
     {
       "$ref": "#/$defs/IntelligenceFileEv"
+    },
+    {
+      "$ref": "#/$defs/VideoTranscriptEv"
     },
     {
       "$ref": "#/$defs/AutoSetupProgress"

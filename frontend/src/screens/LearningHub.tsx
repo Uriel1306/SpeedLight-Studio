@@ -3,15 +3,17 @@ import { useEffect, useState } from "react";
 import * as engine from "../engine";
 import { ErrorBanner } from "../components/common/ErrorBanner";
 import { PerformanceChart } from "../components/learning/PerformanceChart";
-import { Badge, Bidi, Button, Card, ConfirmDialog, Loading, StarRating } from "../components/common/ui";
+import { Badge, Bidi, Button, Card, ConfirmDialog, Loading, PlatformBadge, StarRating, type Platform } from "../components/common/ui";
+import { TranscriptModal } from "../components/learning/TranscriptModal";
 import { actions, intelligence, learning, nav, useApp } from "../stores/app";
 
 interface Row {
-  id: string; platform: "youtube" | "tiktok"; url: string; title: string; thumbnail_url: string | null; upload_date: string | null;
+  id: string; platform: Platform; url: string; title: string; thumbnail_url: string | null; upload_date: string | null;
   duration_sec: number | null; view_count: number | null; like_count: number | null; comment_count: number | null; engagement_rate: number | null;
   ai_rating: number | null; ai_explanation: string | null; editor_rating: number | null; editor_note: string | null; is_new?: boolean | null;
+  has_transcript?: boolean;
 }
-type Filter = "all" | "tiktok" | "youtube";
+type Filter = "all" | Platform;
 type Sort = "date" | "views" | "rating";
 
 const num = (n: number | null) => (n === null || n === undefined ? "—" : n.toLocaleString("en-US"));
@@ -62,7 +64,7 @@ function VideoRow({ r }: { r: Row }) {
       </a>
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={r.platform === "youtube" ? "info" : "warn"}>{r.platform === "youtube" ? <Bidi>YouTube</Bidi> : <Bidi>TikTok</Bidi>}</Badge>
+          <PlatformBadge platform={r.platform} />
           <h3 className="min-w-0 flex-1 truncate text-[14px] font-medium text-slate-100" title={r.title}>{r.title || r.id}</h3>
           <span className="text-[11px] text-slate-500"><Bidi mono>{date(r.upload_date)}</Bidi></span>
         </div>
@@ -76,6 +78,9 @@ function VideoRow({ r }: { r: Row }) {
           <StarRating label={`דירוג ${r.title || r.id}`} value={rating} onChange={(n) => void learning.rate(r.platform, r.id, { editor_rating: n })} />
           {r.editor_rating !== null && <Badge tone="ok" testId="editor-badge">נערך ע״י העורכת</Badge>}
           {r.editor_rating === null && r.ai_rating !== null && <span className="text-[11px] text-slate-500">דירוג <Bidi>AI</Bidi></span>}
+          <span className="flex-1" />
+          <Button variant={r.has_transcript ? "ghost" : "quiet"} aria-label={`כתוביות ${r.title || r.id}`} title={r.has_transcript ? undefined : "אין כתוביות שמורות לסרטון"}
+                  onClick={() => void learning.openTranscript(r.platform, r.id, r.title || r.id)}>כתוביות</Button>
         </div>
         {r.ai_explanation && <p data-testid="ai-explanation" className="text-[12px] leading-relaxed text-slate-300">{r.ai_explanation}</p>}
         <textarea aria-label={`הערת העורכת ${r.title || r.id}`} rows={1} placeholder="ההערה שלי (נשמרת מיד)" value={note} maxLength={600}
@@ -98,10 +103,12 @@ export function LearningHub() {
   const items = ((cat?.items ?? []) as unknown as Row[]).filter((r) => filter === "all" || r.platform === filter);
   const sorted = [...items].sort((a, b) => sort === "views" ? (b.view_count ?? 0) - (a.view_count ?? 0) : sort === "rating" ? eff(b) - eff(a) : String(b.upload_date ?? "").localeCompare(String(a.upload_date ?? "")));
   const all = (cat?.items ?? []) as unknown as Row[];
-  const unrated = all.filter((r) => r.editor_rating == null && r.ai_rating == null);
+  const ratable = all.filter((r) => r.platform !== "instagram");         // the AI rates YouTube and TikTok only
+  const unrated = ratable.filter((r) => r.editor_rating == null && r.ai_rating == null);
   const waiting = unrated.filter((r) => r.is_new).length;                 // under 7 days old: the engine rates them once they mature
   const nothingToRate = all.length === (cat?.total ?? 0) && unrated.length > 0 && unrated.length === waiting;
-  const FILTERS: [Filter, string][] = [["all", "הכול"], ["tiktok", "TikTok"], ["youtube", "YouTube"]];
+  const allRated = all.length > ratable.length && unrated.length === 0;
+  const FILTERS: [Filter, string][] = [["all", "הכול"], ["tiktok", "TikTok"], ["youtube", "YouTube"], ...((cat?.instagram ?? 0) > 0 ? [["instagram", "Instagram"] as [Filter, string]] : [])];
   const budgetHit = lastError?.code === "E_BUDGET_CAP_REACHED" || (!intel.running && intel.error?.code === "E_BUDGET_CAP_REACHED");
   const showIntelErr = Boolean(intel.error && !intel.running && intel.error.code !== "E_BUDGET_CAP_REACHED");
 
@@ -110,7 +117,7 @@ export function LearningHub() {
       <header className="space-y-3">
         <h1 className="text-2xl font-bold">מאגר למידה</h1>
         <p data-testid="learning-summary" className="text-[13px] text-slate-400">
-          סה״כ סרטונים <Bidi mono>{cat?.total ?? 0}</Bidi> · <Bidi>TikTok</Bidi> <Bidi mono>{cat?.tiktok ?? 0}</Bidi> · <Bidi>YouTube</Bidi> <Bidi mono>{cat?.youtube ?? 0}</Bidi> · מדורגים <Bidi mono>{cat?.rated ?? 0}</Bidi>
+          סה״כ סרטונים <Bidi mono>{cat?.total ?? 0}</Bidi> · <Bidi>TikTok</Bidi> <Bidi mono>{cat?.tiktok ?? 0}</Bidi> · <Bidi>YouTube</Bidi> <Bidi mono>{cat?.youtube ?? 0}</Bidi>{(cat?.instagram ?? 0) > 0 && <> · <Bidi>Instagram</Bidi> <Bidi mono>{cat?.instagram}</Bidi></>} · מדורגים <Bidi mono>{cat?.rated ?? 0}</Bidi>
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <div role="group" aria-label="סינון לפי פלטפורמה" className="inline-flex gap-1 rounded-lg bg-ink-950 p-1 shadow-hair">
@@ -130,7 +137,7 @@ export function LearningHub() {
           <Button variant="ghost" aria-pressed={showChart} onClick={() => setShowChart((v) => !v)}>{showChart ? "הסתר גרף" : "הצג גרף"}</Button>
           <Button variant="ghost" onClick={() => void intelligence.openFolder()}>פתח תיקיית מאגר</Button>
           <Button variant="ghost" disabled={intel.running || (cat?.total ?? 0) === 0} onClick={() => setConfirmReset(true)}>אפס דירוגי <Bidi>AI</Bidi></Button>
-          <Button glow disabled={intel.running || (cat?.total ?? 0) === 0 || (cat?.rated ?? 0) >= (cat?.total ?? 0) || nothingToRate} title={nothingToRate ? `${waiting} סרטונים חדשים (פחות מ-7 ימים) ידורגו כשיתבגרו` : undefined} data-testid="ai-rate" onClick={() => void learning.aiRate()}>דרג ונתח עם <Bidi>AI</Bidi></Button>
+          <Button glow disabled={intel.running || (cat?.total ?? 0) === 0 || (cat?.rated ?? 0) >= (cat?.total ?? 0) || allRated || nothingToRate} title={nothingToRate ? `${waiting} סרטונים חדשים (פחות מ-7 ימים) ידורגו כשיתבגרו` : undefined} data-testid="ai-rate" onClick={() => void learning.aiRate()}>דרג ונתח עם <Bidi>AI</Bidi></Button>
         </div>
         {confirmReset && (
           <ConfirmDialog testId="reset-confirm" title="אפס דירוגי AI" confirmLabel="כן, אפס" onCancel={() => { setConfirmReset(false); setAlsoEditor(false); }}
@@ -156,6 +163,7 @@ export function LearningHub() {
       {!cat ? <Loading label="טוען את מאגר הלמידה"><div className="h-24" /></Loading>
         : sorted.length === 0 ? <Card className="text-[13px] text-slate-400">אין עדיין סרטונים במאגר. סנכרנו פלייליסטים במסך ההגדרות (למידת סגנון).</Card>
         : <ul data-testid="learning-list" className="space-y-2.5">{sorted.map((r) => <VideoRow key={`${r.platform}:${r.id}`} r={r} />)}</ul>}
+      <TranscriptModal />
     </div>
   );
 }

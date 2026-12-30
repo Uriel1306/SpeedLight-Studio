@@ -4,7 +4,7 @@ import { actions, intelligence, useApp } from "../../stores/app";
 import { keyTierSuffix } from "../../stores/geminiKeys";
 import type { StepRef } from "../../stores/onboarding";
 import { ErrorBanner } from "../common/ErrorBanner";
-import { Badge, Bidi, Button, Card, SyncLive } from "../common/ui";
+import { Bidi, Button, Card, ItemIssues, PlatformBadge, SyncLive, type Platform } from "../common/ui";
 
 const TABS = [
   { id: "youtube_style_guide", label: "מדריך סגנון יוטיוב" },
@@ -13,8 +13,8 @@ const TABS = [
   { id: "catalog", label: "סרטונים שנסרקו" },
 ] as const;
 
-interface Src { url: string; platform: "youtube" | "tiktok"; last_count: number; seen: number }
-interface Item { id: string; platform: "youtube" | "tiktok"; title: string; url: string; preview: string }
+interface Src { url: string; platform: Platform; last_count: number; seen: number }
+interface Item { id: string; platform: Platform; title: string; url: string; preview: string }
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" }) : "טרם סונכרן");
 
@@ -73,11 +73,11 @@ export function IntelligenceSection({ step }: { step?: StepRef } = {}) {
   const urls = sources.map((s) => s.url);
   const items = (intel.file && intel.file.name === "catalog" ? intel.file.items : []) as unknown as Item[];
   const open = (id: (typeof TABS)[number]["id"]) => { setTab(id); void intelligence.read(id); };
-  const ready = (id: string) => id === "catalog" ? (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) > 0 : !!st?.files.some((f) => (f as unknown as { name: string; exists: boolean }).name === id && (f as unknown as { exists: boolean }).exists);
+  const ready = (id: string) => id === "catalog" ? (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) + (st?.instagram_items ?? 0) > 0 : !!st?.files.some((f) => (f as unknown as { name: string; exists: boolean }).name === id && (f as unknown as { exists: boolean }).exists);
   const firstReady = TABS.find((t) => ready(t.id))?.id ?? null;
   useEffect(() => { if (!step && tab === null && firstReady) open(firstReady); }, [tab, firstReady]);       // eslint-disable-line react-hooks/exhaustive-deps
   const statusStamp = st
-    ? `${st.synced_at ?? ""}:${st.youtube_items}:${st.tiktok_items}:${st.files.map((f) => `${(f as { name?: string }).name ?? ""}=${(f as { mtime?: number | null }).mtime ?? ""}`).join(",")}`
+    ? `${st.synced_at ?? ""}:${st.youtube_items}:${st.tiktok_items}:${st.instagram_items ?? 0}:${st.files.map((f) => `${(f as { name?: string }).name ?? ""}=${(f as { mtime?: number | null }).mtime ?? ""}`).join(",")}`
     : "";
   const prevStamp = useRef("");
   useEffect(() => {
@@ -117,6 +117,8 @@ export function IntelligenceSection({ step }: { step?: StepRef } = {}) {
   });
   const file = intel.file && intel.file.name === tab ? intel.file : null;
   const fileMtime = (file as unknown as { mtime?: number | null } | null)?.mtime ?? (st?.files.find((f) => (f as unknown as { name: string }).name === tab) as unknown as { mtime?: number | null } | undefined)?.mtime ?? null;
+  const issues = intel.done?.item_issues ?? [];
+  const noneRead = !!intel.done && intel.done.failed > 0 && intel.done.new === 0 && ((intel.done.listing_failed ?? 0) > 0 || issues.length === 0);      // a playlist failed: more than single videos
   const catalogText = items.map((i) => `${i.title || i.id}\n${i.url}`).join("\n\n");
 
   return (
@@ -124,14 +126,14 @@ export function IntelligenceSection({ step }: { step?: StepRef } = {}) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">למידת סגנון מהפלייליסטים (<Bidi>YouTube</Bidi> + <Bidi>TikTok</Bidi>)</h2>
         <span data-testid="intel-summary" className="text-[12px] text-slate-400">
-          <Bidi>YouTube</Bidi>: <Bidi mono>{st?.youtube_items ?? 0}</Bidi> · <Bidi>TikTok</Bidi>: <Bidi mono>{st?.tiktok_items ?? 0}</Bidi> · סונכרן לאחרונה: {when(st?.synced_at ?? null)}
+          <Bidi>YouTube</Bidi>: <Bidi mono>{st?.youtube_items ?? 0}</Bidi> · <Bidi>TikTok</Bidi>: <Bidi mono>{st?.tiktok_items ?? 0}</Bidi>{(st?.instagram_items ?? 0) > 0 && <> · <Bidi>Instagram</Bidi>: <Bidi mono>{st?.instagram_items}</Bidi></>} · סונכרן לאחרונה: {when(st?.synced_at ?? null)}
         </span>
       </div>
 
       <ul className="space-y-1.5">
         {sources.map((s) => (
           <li key={s.url} className="flex items-center gap-2 rounded-md bg-ink-950 px-2.5 py-1.5 text-[12px] shadow-hair">
-            <Badge tone={s.platform === "youtube" ? "info" : "warn"}>{s.platform === "youtube" ? <Bidi>YouTube</Bidi> : <Bidi>TikTok</Bidi>}</Badge>
+            <PlatformBadge platform={s.platform} />
             <span dir="ltr" className="min-w-0 flex-1 truncate font-mono text-slate-300" title={s.url}>{decodeURIComponent(s.url)}</span>
             <span className="text-slate-500"><Bidi mono>{s.seen}</Bidi>/<Bidi mono>{s.last_count}</Bidi></span>
             <Button variant="ghost" aria-label="הסר פלייליסט" disabled={busy} onClick={() => void save(urls.filter((u) => u !== s.url))}>✕</Button>
@@ -139,15 +141,23 @@ export function IntelligenceSection({ step }: { step?: StepRef } = {}) {
         ))}
       </ul>
       <div className="flex gap-2">
-        <input aria-label="כתובת פלייליסט" dir="ltr" placeholder="הדביקו כתובת פלייליסט" value={url} onChange={(e) => { setUrl(e.target.value); setUrlError(null); }} onKeyDown={(e) => e.key === "Enter" && void add()} aria-invalid={!!urlError} className="min-w-0 flex-1 px-2 py-1.5 text-[13px]" />
+        <input aria-label="כתובת פלייליסט" dir="ltr" placeholder="הדביקו כתובת של פלייליסט או סרטון בודד" value={url} onChange={(e) => { setUrl(e.target.value); setUrlError(null); }} onKeyDown={(e) => e.key === "Enter" && void add()} aria-invalid={!!urlError} className="min-w-0 flex-1 px-2 py-1.5 text-[13px]" />
         <Button variant="ghost" disabled={!url.trim() || busy} onClick={() => void add()}>הוסף פלייליסט</Button>
       </div>
       {urlError && <p role="alert" data-testid="playlist-url-error" className="text-[12px] text-red-300">{urlError}</p>}
 
+      {!step && (
+        <label className="flex flex-wrap items-center gap-2 text-[12px] text-slate-400">שפת הכתוביות
+          <select aria-label="שפת הכתוביות" value={st?.subtitle_lang ?? "he"} disabled={busy || !st} onChange={(e) => void intelligence.setSubtitleLang(e.target.value as "he" | "en").then(setUrlError)} className="px-2 py-1 text-[12px]">
+            <option value="he">עברית</option><option value="en">אנגלית</option>
+          </select>
+          <span className="text-slate-500">אחרי שינוי השפה, הכתוביות נאספות בסנכרון הבא.</span>
+        </label>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {!step && <><Button glow disabled={busy || urls.length === 0} onClick={() => void intelligence.sync(false)}>בדוק וסנכרן סרטונים חדשים</Button>
         <Button variant="ghost" disabled={busy} onClick={() => void intelligence.sync(true)}>רענן תובנות</Button>
-        <Button variant="ghost" disabled={busy || (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) === 0} onClick={() => void intelligence.refreshMetrics()}>רענן מדדים לכל הסרטונים</Button>
+        <Button variant="ghost" disabled={busy || (st?.youtube_items ?? 0) + (st?.tiktok_items ?? 0) + (st?.instagram_items ?? 0) === 0} onClick={() => void intelligence.refreshMetrics()}>רענן מדדים לכל הסרטונים</Button>
         <Button variant="ghost" onClick={() => void intelligence.openFolder()} title={st?.dir || undefined}>פתח תיקיית תובנות</Button></>}
         {intel.running && <Button variant="ghost" onClick={() => void actions.cancel()}>ביטול</Button>}
         <span role="status" data-testid="intel-progress" className="text-[12px] text-slate-300">
@@ -158,13 +168,19 @@ export function IntelligenceSection({ step }: { step?: StepRef } = {}) {
         <SyncLive testId="intel-sync-live" current={Math.min(intel.total ?? 0, (intel.index ?? 0) + 1)} total={intel.total ?? 0} title={intel.currentTitle} stage={intel.itemStage} percent={intel.itemPercent} model={intel.activeModel} />
       )}
       {intel.error && !intel.running && <ErrorBanner testId="intel-error" code={intel.error.code} message={intel.error.he_message} technical={intel.error.technical} onRetry={() => void intelligence.sync(false)} />}
-      {intel.done && intel.done.failed > 0 && intel.done.new === 0 && !intel.running && (
+      {intel.done && noneRead && !intel.running && (
         <ErrorBanner testId="intel-sync-failed" message={intel.done.he_message} technical={intel.done.errors?.length ? intel.done.errors.join("\n") : null} onRetry={() => void intelligence.sync(false)} />
       )}
-      {intel.done && intel.done.failed > 0 && intel.done.new > 0 && !intel.running && (
-        <div role="alert" data-testid="intel-sync-partial" className="rounded-md bg-yellow-500/10 p-2.5 text-[12px] text-yellow-200 shadow-hair">
-          <p>⚠ {intel.done.failed} סרטונים נכשלו בסנכרון.</p>
-          {intel.done.errors?.length ? <pre dir="ltr" className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-yellow-100/90">{intel.done.errors.join("\n")}</pre> : null}
+      {intel.done && (issues.length > 0 || (intel.done.failed > 0 && intel.done.new > 0)) && !intel.running && (
+        <div role="alert" data-testid="intel-sync-partial" className="space-y-2 rounded-md bg-yellow-500/10 p-2.5 text-[12px] text-yellow-200 shadow-hair">
+          <p>{issues.length > 0 ? "⚠ חלק מהסרטונים לא נקראו במלואם. שאר הסרטונים נשמרו." : `⚠ ${intel.done.failed} סרטונים נכשלו בסנכרון.`}</p>
+          {issues.length > 0 && <ItemIssues issues={issues} />}
+          {!noneRead && intel.done.errors?.length ? (
+            <details open={issues.length === 0 || (intel.done.listing_failed ?? 0) > 0}>
+              <summary className="cursor-pointer">פרטים טכניים</summary>
+              <pre dir="ltr" className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-yellow-100/90">{intel.done.errors.join("\n")}</pre>
+            </details>
+          ) : null}
         </div>
       )}
       {intel.done && intel.done.warnings.includes("E_BUDGET_CAP_REACHED") && !intel.running && <ErrorBanner testId="intel-budget" code="E_BUDGET_CAP_REACHED" message={step ? "הגעת לתקרת התקציב שהגדרת. אפשר להמשיך ולשנות אותה אחר כך בהגדרות." : "הגעת לתקרת התקציב שהגדרת. ניתן להגדיל או לאפס בכרטיס תקרת התקציב למעלה."} />}
@@ -194,7 +210,7 @@ export function IntelligenceSection({ step }: { step?: StepRef } = {}) {
           {items.map((i) => (
             <li key={`${i.platform}${i.id}`} className="space-y-0.5 rounded-md bg-ink-950 p-2 text-[12px] shadow-hair">
               <div className="flex items-center gap-2">
-                <Badge tone={i.platform === "youtube" ? "info" : "warn"}>{i.platform === "youtube" ? <Bidi>YouTube</Bidi> : <Bidi>TikTok</Bidi>}</Badge>
+                <PlatformBadge platform={i.platform} />
                 <a href={i.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-brand-400 hover:underline">{i.title || i.id}</a>
               </div>
               {i.preview && <p className="line-clamp-2 text-slate-400">{i.preview}</p>}

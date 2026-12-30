@@ -349,3 +349,12 @@ Hub: connect the workspace, open a project; add your Gemini key in Settings (kep
   - `frontend`: `npm.cmd run typecheck` (`tsc --noEmit`) **0**, `npm.cmd test` (**13 files, 307 tests passed**), `npm.cmd run build` **0** (4.42 s). Note: use `npm.cmd` in PowerShell because `npm.ps1` is blocked by execution policy.
   - `frontend/src-tauri`: `cargo.exe` is installed (`C:\Users\עוזר\.cargo\bin\cargo.exe`), but `cargo check` failed on `podcaststudio` build script with `Access is denied. (os error 5)` (`cargo test` / `cargo clippy` not run).
 - **Next for fresh session:** Inspect/commit (or split-commit) the uncommitted working tree changes, investigate the `podcaststudio` build-script `Access is denied (os error 5)` under `frontend/src-tauri`, and run `cargo test` / `cargo clippy` before packaging.
+
+## Subtitles in the playlist sync, Unit 2 (2026-12-31, not committed)
+- Behaviour and contracts: `SPEC.md` section 11.
+- The first sync after the update also collects subtitles for every YouTube video already saved. Older TikTok text is adopted from the catalog as `fallback`, with no network call.
+- `--ignore-no-formats-error` is needed: without it yt-dlp returned nothing for a probed video ("No video formats found") and only the watch page was used.
+- TikTok caption codes look like `heb-IL`; the old `--sub-langs he,iw` could not match them.
+- yt-dlp does not say whether a TikTok caption was machine-translated, so those are only labelled `embedded`.
+- `SubtitlePolicy` numbers are starting values, not calibrated on real playlists.
+- Known gap: with no Whisper model installed, TikTok videos collected in English get their Hebrew captions only once the model is installed (trying without it would ask TikTok again on every sync).

@@ -114,3 +114,20 @@ Three kinds of input, never mixed. The app is local-first: nothing here leaves t
 - **Tiers** (`channel.tier_of`): effective rating (editor before AI) 4-5 = `top`, 3 = `mid`, 1-2 = `avoid`, none = unrated. Derived, never stored.
 - **Guides per platform:** YouTube guide -> topic map + episode cutter. TikTok insights + playbook -> reels. **Deferred:** a recording under 18 minutes is cut in one pass that also picks its Shorts, so there the TikTok insights and the playbook are still visible to the episode cut.
 - **Failures:** a playlist or video that fails is skipped and reported. An empty guide answer never replaces a guide. An unreadable catalog or playlist list is an error and is never overwritten by a sync.
+
+## 11. Subtitles in the Playlist Sync
+Three separate entities, all under `<app home>/profiles/channel_intelligence/`:
+
+| Entity | Home |
+|---|---|
+| Source | `sources.json`: up to 12 playlists (YouTube, TikTok) and 50 single public videos (YouTube, TikTok, Instagram). A YouTube link with `list=` is a playlist |
+| ItemMeta | `<platform>_catalog.json`. TikTok rows keep only a 400-character excerpt of the text, which covers what the prompts read |
+| Transcript | `transcripts/<platform>/<id>.<target_lang>.json` + `transcripts/index.json` (flags only, rebuilt from the files) |
+
+- **Record:** `lang`, `source_kind` (`manual` / `auto` / `embedded` / `fallback`), `style_only`, `status` (`ok` / `missing` / `lang_mismatch` / `error`), `reason_code`, `text`, `checked_at`. Only `manual` is not `style_only`. Timings are never stored and no editing or export code reads these files.
+- **Language:** `sync_prefs.json` (`he` default, `en`). It never enters the persona, `decide_key` or `cut_stamp`. The subtitle window always gets the current language.
+- **Sources of text:** YouTube = uploaded, else automatic subtitles in the video's own language (machine translations do not count). TikTok = platform captions, else the existing local Whisper (Hebrew only); the Hebrew text is kept up to date for the prompts whatever language is chosen. Instagram = none. No other transcription is added.
+- **AI:** the new subtitles are stored and shown only. Prompts are unchanged, and Instagram rows are never rated by the AI or used in prompts.
+- **Pool:** workers only fetch; the sync thread alone writes, in playlist order. Every child process belongs to the sync's cancel token. All numbers live in `transcripts.SubtitlePolicy`.
+- **Cache:** `ok` is never fetched again, `missing` / `lang_mismatch` after 7 days, `error` on the next sync (a removed or private video after 7 days). Rate limits and network failures give a video no strike; after 3 in a row the platform waits for the next sync. Blocked subtitles never hold back metadata.
+- **Warnings:** `item_issues[]` (`video_id`, `title`, `platform`, `reason_code`, `user_message`) in the yellow box. Temporary site or network failures are not blamed on the video. A red banner means a whole playlist could not be read.

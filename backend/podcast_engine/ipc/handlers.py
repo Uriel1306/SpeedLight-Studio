@@ -619,7 +619,7 @@ class Engine:
             sources = []
             self.emit("error", re=getattr(c, "id", None), **e.to_payload())
         self.emit("intelligence_status", re=getattr(c, "id", None), sources=sources, files=ch.file_status(), youtube_items=len(ch.read_catalog("youtube")),
-                  tiktok_items=len(ch.read_catalog("tiktok")), synced_at=max(stamps) if stamps else None, busy=busy, dir=str(ch.ci_dir()))
+                  tiktok_items=len(ch.read_catalog("tiktok")), instagram_items=len(ch.read_catalog("instagram")), subtitle_lang=ch.subtitle_lang(), synced_at=max(stamps) if stamps else None, busy=busy, dir=str(ch.ci_dir()))
 
     def _emit_budget(self, c=None) -> None:
         from ..intelligence import budget
@@ -633,11 +633,14 @@ class Engine:
 
     def _emit_catalog(self, c=None) -> None:
         from ..intelligence import channel as ch
+        from ..intelligence import transcripts
 
-        items = ch.catalog_all()
-        slim = [{k: i.get(k) for k in self.CATALOG_KEYS} for i in items]
+        items = ch.catalog_all(tuple(ch.CATALOGS))
+        flags = transcripts.flags(ch.subtitle_lang())
+        none = {"has_transcript": False, "transcript_status": None, "transcript_lang": None, "transcript_kind": None, "char_count": 0}
+        slim = [{**{k: i.get(k) for k in self.CATALOG_KEYS}, **flags.get((i["platform"], str(i.get("id"))), none)} for i in items]
         self.emit("learning_catalog", re=getattr(c, "id", None), items=slim, total=len(items), youtube=sum(1 for i in items if i["platform"] == "youtube"),
-                  tiktok=sum(1 for i in items if i["platform"] == "tiktok"), rated=sum(1 for i in items if ch.effective_rating(i) is not None))
+                  tiktok=sum(1 for i in items if i["platform"] == "tiktok"), instagram=sum(1 for i in items if i["platform"] == "instagram"), rated=sum(1 for i in items if ch.effective_rating(i) is not None))
 
     def on_get_learning_catalog(self, c: m.GetLearningCatalog) -> None:
         self._emit_catalog(c)
@@ -753,8 +756,30 @@ class Engine:
         from ..intelligence import channel as ch
 
         ch.ci_dir()                                         # the dedicated folder exists before anything is read or written
-        ch.save_sources(c.urls)
+        if c.urls is not None:
+            ch.save_sources(c.urls)
+        changed = c.subtitle_lang is not None and c.subtitle_lang != ch.subtitle_lang()
+        if changed:
+            ch.set_subtitle_lang(c.subtitle_lang)
         self._emit_intelligence(c)
+        if changed:                                         # the subtitle flags of every row belong to the old language
+            self._emit_catalog(c)
+
+    def on_get_video_transcript(self, c: m.GetVideoTranscript) -> None:
+        """Always the record of the CURRENT subtitle language, whatever the list showed when it was drawn. Damaged = an `error` status, not a failure."""
+        from ..intelligence import channel as ch
+        from ..intelligence import transcripts
+
+        lang = ch.subtitle_lang()
+        try:
+            rec = transcripts.load(c.platform, c.video_id, lang)
+        except EngineError as e:
+            if e.code != "E_STATE_CORRUPT":
+                raise
+            log("intelligence", "transcript file unreadable", level="WARN", exc=e, platform=c.platform, video=c.video_id)
+            rec = {"status": "error"}
+        fields = {k: rec[k] for k in ("lang", "source_kind", "style_only", "text", "char_count", "checked_at") if k in rec} if rec else {}
+        self.emit("video_transcript", re=c.id, platform=c.platform, video_id=c.video_id, target_lang=lang, status=rec["status"] if rec else "none", **fields)
 
     def on_read_intelligence_file(self, c: m.ReadIntelligenceFile) -> None:
         from ..intelligence import channel as ch
@@ -854,7 +879,7 @@ class Engine:
                     self._emit_intelligence(c)
                     msg = res["he_message"] or ("התובנות עודכנו" if written else ("עדכון התובנות נכשל (הסרטונים נשארו שמורים)" if warns else "אין עדיין סרטונים שנסרקו"))
                     self.emit("intelligence_done", re=c.id, he_message=msg, up_to_date=bool(res.get("up_to_date")), new=int(res["new"]), failed=int(res["failed"]),
-                              written=written, warnings=warns, errors=list(res.get("errors") or []))
+                              written=written, warnings=warns, errors=list(res.get("errors") or []), listing_failed=int(res.get("listing_failed") or 0), item_issues=list(res.get("item_issues") or []))
                 finally:
                     live.update(stage=None, pct=None, model=None)
                     self._emit_intelligence(c)
@@ -919,6 +944,7 @@ class Engine:
                 ai_skipped_no_key = False
                 warns: list[str] = []
                 errors: list[str] = []
+                item_issues: list[dict] = []
                 cur = threading.current_thread()
                 try:
                     paths.inject_truststore()
@@ -1036,6 +1062,7 @@ class Engine:
                             synced_tiktok = int(sync_res.get("tiktok", 0))
                             synced_failed = int(sync_res.get("failed", 0))
                             errors.extend(list(sync_res.get("errors") or []))
+                            item_issues.extend(sync_res.get("item_issues") or [])
                             s3["detail_he"] = str(sync_res.get("he_message") or "")
                             fatal = int(sync_res.get("listing_failed", synced_failed))       # unreadable playlists are failures; skipped/blocked videos only warn
                             s3["status"] = "error" if (fatal > 0 and synced_new == 0) else "done"
@@ -1162,6 +1189,7 @@ class Engine:
                         ai_skipped_no_key=ai_skipped_no_key,
                         warnings=warns,
                         errors=errors[:10],
+                        item_issues=item_issues,
                     )
                 finally:
                     cleared = False

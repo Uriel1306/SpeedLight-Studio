@@ -176,6 +176,14 @@ export const learning = {
     await engine.send({ type: "reset_ai_insights" } as never);
     useApp.setState((s) => ({ intel: { ...s.intel, done: null, file: s.intel.file && s.intel.file.name !== "catalog" ? { ...s.intel.file, text: "", mtime: null } : s.intel.file } }));
   },
+  /** Opens the subtitle window; the text itself is asked for only now. */
+  openTranscript: async (platform: string, video_id: string, title: string) => {
+    const mine = { platform, id: video_id, title, data: null, error: null };
+    useApp.setState({ transcript: mine });
+    const error = await confirmed({ type: "get_video_transcript", platform, video_id } as never, "video_transcript");
+    if (error) useApp.setState((s) => (s.transcript === mine ? { transcript: { ...mine, error } } : s));
+  },
+  closeTranscript: () => useApp.setState({ transcript: null }),
   rate: (platform: string, video_id: string, f: { editor_rating?: number; editor_note?: string }) => engine.send({ type: "save_catalog_rating", platform, video_id, ...f } as never),
 };
 
@@ -199,6 +207,8 @@ export const intelligence = {
   status: () => engine.send({ type: "get_intelligence_status" } as never),
   /** Resolves with null once the engine saved the list, or with the reason it was refused (the saved list is then unchanged). */
   save: (urls: string[]) => confirmed({ type: "save_playlist_sources", urls } as never, "intelligence_status"),
+  /** The language subtitles are collected and shown in (a sync preference, not part of the profile). */
+  setSubtitleLang: (subtitle_lang: "he" | "en") => confirmed({ type: "save_playlist_sources", subtitle_lang } as never, "intelligence_status"),
   sync: (insightsOnly = false) => sendIntel({ type: "sync_playlists", insights_only: insightsOnly }),
   read: (name: string) => engine.send({ type: "read_intelligence_file", name } as never),
   /** Waits for the running sync to end: done, failed, cancelled or the engine went down (the store clears `running` in every one of them). */

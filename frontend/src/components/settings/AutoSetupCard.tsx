@@ -4,7 +4,7 @@ import { actions, learning, useApp } from "../../stores/app";
 import { keyTierSuffix } from "../../stores/geminiKeys";
 import type { AutoSetupStep } from "../../stores/reduce";
 import { ErrorBanner } from "../common/ErrorBanner";
-import { Badge, Bidi, Button, Card, ConfirmDialog, Progress, SyncLive } from "../common/ui";
+import { Badge, Bidi, Button, Card, ConfirmDialog, ItemIssues, Progress, SyncLive } from "../common/ui";
 
 const STATUS_META: Record<AutoSetupStep["status"], { icon: string; label: string; tone: "neutral" | "info" | "ok" | "warn" | "bad" }> = {
   pending: { icon: "○", label: "ממתין", tone: "neutral" },
@@ -143,6 +143,12 @@ export function AutoSetupCard() {
         <ErrorBanner testId="auto-setup-auth" code="E_API_AUTH" message="מפתח ה-API של Gemini נדחה. הסרטונים והשלבים שהושלמו נשמרו — הזינו מפתח תקין בכרטיס ״בינה מלאכותית״ למטה." />
       )}
 
+      {done && (done.item_issues?.length ?? 0) > 0 && !autoSetup.running && (
+        <div role="alert" data-testid="auto-setup-issues" className="space-y-2 rounded-md bg-yellow-500/10 p-2.5 text-[12px] text-yellow-200 shadow-hair">
+          <p>⚠ חלק מהסרטונים לא נקראו במלואם.</p>
+          <ItemIssues issues={done.item_issues!} />
+        </div>
+      )}
       {done && done.errors.length > 0 && !autoSetup.running && (
         <div role="alert" data-testid="auto-setup-warnings" className="rounded-md bg-yellow-500/10 p-2.5 text-[12px] text-yellow-200 shadow-hair">
           <p>⚠ חלק מהפעולות הסתיימו עם שגיאות:</p>
